@@ -21,9 +21,10 @@ import {
   FolderLock,
   GraduationCap,
   Target,
-  ClipboardCheck,
   FolderArchive,
-  Scale
+  Scale,
+  QrCode,
+  ClipboardCheck
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -43,6 +44,7 @@ interface SstStandardDetailModalProps {
   onOpenDocumentation?: (tab?: 'REPOSITORY' | 'PROCEDURE' | 'CODING' | 'RETENTION') => void;
   onOpenAccountability?: () => void;
   onOpenLegalMatrix?: (tab?: string) => void;
+  onOpenCommunication?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -59,7 +61,8 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenEvaluation,
   onOpenDocumentation,
   onOpenAccountability,
-  onOpenLegalMatrix
+  onOpenLegalMatrix,
+  onOpenCommunication
 }) => {
   const {
     evidences,
@@ -88,6 +91,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isDocumentationStandard = standard.code === '2.2.1' || standard.actionType === 'DOCUMENTATION';
   const isAccountabilityStandard = standard.code === '2.3.1' || standard.actionType === 'ACCOUNTABILITY';
   const isLegalMatrixStandard = standard.code === '2.4.1' || standard.actionType === 'LEGAL_MATRIX';
+  const isCommunicationStandard = standard.code === '2.5.1' || standard.actionType === 'COMMUNICATION';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -209,7 +213,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
           </div>
 
           {/* Quick Action Trigger if standard has specialized tool */}
-          {(standard.actionType || isPilaStandard || isCopasstStandard || isCclStandard || isTrainingStandard || isCourse50Standard || isPolicyStandard || isObjectivesStandard || isEvaluationStandard || isDocumentationStandard || isAccountabilityStandard || isLegalMatrixStandard) && (
+          {(standard.actionType || isPilaStandard || isCopasstStandard || isCclStandard || isTrainingStandard || isCourse50Standard || isPolicyStandard || isObjectivesStandard || isEvaluationStandard || isDocumentationStandard || isAccountabilityStandard || isLegalMatrixStandard || isCommunicationStandard) && (
             <div className="p-3.5 rounded-xl bg-gradient-to-r from-orange-50 via-white to-slate-50 border border-orange-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="font-bold text-slate-900 block">Herramienta Integrada Disponible</span>
@@ -225,6 +229,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                    isDocumentationStandard ? 'Gestione el Procedimiento de Control Documental editable (PR-SGSST-GEN-001), la codificación por serie, el repositorio centralizado transversal y la matriz de retención legal de 20 años (Art. 2.2.4.6.13).' :
                    isAccountabilityStandard ? 'Gestione la Rendición de Cuentas anual sobre el desempeño en SST (Dec. 1072 Art. 2.2.4.6.8 Num. 3) articulada con el Plan Anual de Trabajo, comités, firma electrónica y archivo central.' :
                    isLegalMatrixStandard ? 'Gestione la Matriz de Requisitos Legales dinámica e inteligente (Dec. 1072 Art. 2.2.4.6.8 y 2.2.4.6.12 Num. 15), con distinción de estado jurídico vs cumplimiento, procedimiento de 18 secciones (PR-SGSST-LEG-001), evaluación periódica y diagnóstico PDF.' :
+                   isCommunicationStandard ? 'Gestione la Matriz de Comunicaciones (Dec. 1072 Art. 2.2.4.6.14), Procedimiento editable PR-SGSST-COM-001, Centro de Reportes Móviles mediante Código QR articulado con la Matriz Central de ACPM y evaluación de eficacia.' :
                    standard.actionType === 'RESPONSIBLE' ? 'Gestione la hoja de vida, licencia y la Carta de Asignación formal generada en vivo.' :
                    standard.actionType === 'BUDGET' ? 'Configure el presupuesto integrado SST + Vial PESV con aprobación de gerencia.' :
                    standard.actionType === 'HAZARDS' ? 'Identifique peligros y valore riesgos según la matriz GTC 45.' :
@@ -462,6 +467,22 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <Scale className="w-3.5 h-3.5" />
                   <span>Ir a Matriz Legal & Procedimiento (2.4.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {isCommunicationStandard && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenCommunication) onOpenCommunication();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Ir a Mecanismos de Comunicación (2.5.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

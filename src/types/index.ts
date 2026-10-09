@@ -10,6 +10,7 @@ export * from './initial-evaluation';
 export * from './document-management';
 export * from './accountability';
 export * from './legal-matrix';
+export * from './communication';
 
 export type ModuleType = 
   | 'SST'

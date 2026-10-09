@@ -620,8 +620,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar procedimiento y canales de comunicación (buzones, carteleras, intranet) con registros de respuestas a inquietudes.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-procedimiento-com-001', 'evi-matriz-comunicaciones-2026', 'evi-qr-reportes-sst'],
+    actionType: 'COMMUNICATION',
+    notes: 'Procedimiento PR-SGSST-COM-001 aprobado, Matriz de Comunicaciones dinámica en operación y Centro de Reportes Móviles QR articulado con Matriz Central de ACPM.'
   },
   {
     id: 'std-2.6.1',

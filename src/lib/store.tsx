@@ -98,7 +98,16 @@ import {
   LegalRequirementsProcedure,
   LegalProcedureSection,
   LegalChangeAlert,
-  LegalMatrixMetrics
+  LegalMatrixMetrics,
+  CommunicationState,
+  CommunicationMatrixItem,
+  CommunicationStakeholder,
+  CommunicationChannel,
+  SstQrReport,
+  CommunicationProcedure,
+  CommunicationProcedureSection,
+  CommunicationEffectivenessEvaluation,
+  CommunicationMetrics
 } from '@/types';
 import { initialPilaRecords } from './mock-pila-data';
 import { initialCopasstGlobalState } from './copasst-mock-data';
@@ -122,6 +131,10 @@ import {
   calculateLegalMatrixMetrics,
   DEFAULT_LEGAL_PROCEDURE
 } from './legal-matrix-mock';
+import {
+  initialCommunicationState,
+  calculateCommunicationMetrics
+} from './communication-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -492,6 +505,34 @@ interface AppContextType {
   approveLegalProcedure: (approverName: string, approverPosition: string) => void;
   registerLegalMatrixInRepository: (type: 'MATRIZ' | 'PROCEDIMIENTO' | 'DIAGNOSTICO') => void;
 
+  // Mecanismos de Comunicación Interna y Externa en SST (Estándar 2.5.1, Dec. 1072 Art. 2.2.4.6.14)
+  communicationState: CommunicationState;
+  addCommunicationItem: (item: Omit<CommunicationMatrixItem, 'id' | 'updatedAt'>) => void;
+  updateCommunicationItem: (itemId: string, updates: Partial<CommunicationMatrixItem>) => void;
+  deleteCommunicationItem: (itemId: string) => void;
+  addCommunicationStakeholder: (stakeholder: Omit<CommunicationStakeholder, 'id'>) => void;
+  updateCommunicationStakeholder: (id: string, updates: Partial<CommunicationStakeholder>) => void;
+  addCommunicationChannel: (channel: Omit<CommunicationChannel, 'id'>) => void;
+  updateCommunicationChannel: (id: string, updates: Partial<CommunicationChannel>) => void;
+  createQrReport: (reportData: Omit<SstQrReport, 'id' | 'consecutive' | 'updatedAt' | 'internalNotes'>) => SstQrReport;
+  updateQrReport: (reportId: string, updates: Partial<SstQrReport>) => void;
+  addQrReportInternalNote: (reportId: string, noteText: string, author?: string) => void;
+  generateAcpmFromQrReport: (reportId: string, acpmData: {
+    title: string;
+    immediateAction: string;
+    correctiveAction: string;
+    responsibleName: string;
+    responsibleEmail: string;
+    dueDate: string;
+    priority: 'ALTA' | 'MEDIA' | 'BAJA';
+    rootCauses?: string[];
+  }) => string;
+  updateCommunicationProcedureSection: (sectionId: string, content: string) => void;
+  resetCommunicationProcedureSectionToDefault: (sectionId: string) => void;
+  approveCommunicationProcedure: (approverName: string) => void;
+  addCommunicationEffectivenessEvaluation: (evalData: Omit<CommunicationEffectivenessEvaluation, 'id'>) => void;
+  registerCommunicationInRepository: (type: 'MATRIZ' | 'PROCEDIMIENTO' | 'INFORME_DIAGNOSTICO') => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -568,6 +609,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Matriz de Requisitos Legales (Estándar 2.4.1, Dec. 1072 Art. 2.2.4.6.8 Num. 2 y Art. 2.2.4.6.12 Num. 15)
   const [legalMatrixState, setLegalMatrixState] = useState<LegalMatrixState>(INITIAL_LEGAL_MATRIX_STATE);
+
+  // Mecanismos de Comunicación Interna y Externa en SST (Estándar 2.5.1, Dec. 1072 Art. 2.2.4.6.14)
+  const [communicationState, setCommunicationState] = useState<CommunicationState>(initialCommunicationState);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -5154,6 +5198,427 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Documento ${docCode} registrado exitosamente en el Repositorio Documental Central`, 'success');
   };
 
+  // --- Mecanismos de Comunicación Interna y Externa en SST (Estándar 2.5.1, Dec. 1072 Art. 2.2.4.6.14) ---
+  const addCommunicationItem = (itemData: Omit<CommunicationMatrixItem, 'id' | 'updatedAt'>) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    const newItem: CommunicationMatrixItem = {
+      ...itemData,
+      id: `com-${Date.now()}`,
+      updatedAt: nowStr
+    };
+    setCommunicationState(prev => ({
+      ...prev,
+      matrix: [newItem, ...prev.matrix],
+      lastUpdated: nowStr
+    }));
+    showNotification(`Comunicación ${newItem.code} registrada exitosamente en la Matriz`, 'success');
+  };
+
+  const updateCommunicationItem = (itemId: string, updates: Partial<CommunicationMatrixItem>) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setCommunicationState(prev => ({
+      ...prev,
+      matrix: prev.matrix.map(m => m.id === itemId ? { ...m, ...updates, updatedAt: nowStr } : m),
+      lastUpdated: nowStr
+    }));
+    showNotification('Registro de comunicación actualizado', 'success');
+  };
+
+  const deleteCommunicationItem = (itemId: string) => {
+    setCommunicationState(prev => ({
+      ...prev,
+      matrix: prev.matrix.map(m => m.id === itemId ? { ...m, isActive: false } : m)
+    }));
+    showNotification('Registro inactivado en la matriz para auditoría', 'info');
+  };
+
+  const addCommunicationStakeholder = (stakeholderData: Omit<CommunicationStakeholder, 'id'>) => {
+    const newStk: CommunicationStakeholder = {
+      ...stakeholderData,
+      id: `stk-${Date.now()}`
+    };
+    setCommunicationState(prev => ({
+      ...prev,
+      stakeholders: [...prev.stakeholders, newStk]
+    }));
+    showNotification(`Parte interesada "${newStk.name}" agregada`, 'success');
+  };
+
+  const updateCommunicationStakeholder = (id: string, updates: Partial<CommunicationStakeholder>) => {
+    setCommunicationState(prev => ({
+      ...prev,
+      stakeholders: prev.stakeholders.map(s => s.id === id ? { ...s, ...updates } : s)
+    }));
+    showNotification('Parte interesada actualizada', 'success');
+  };
+
+  const addCommunicationChannel = (channelData: Omit<CommunicationChannel, 'id'>) => {
+    const newChn: CommunicationChannel = {
+      ...channelData,
+      id: `chn-${Date.now()}`
+    };
+    setCommunicationState(prev => ({
+      ...prev,
+      channels: [...prev.channels, newChn]
+    }));
+    showNotification(`Canal "${newChn.name}" agregado al catálogo`, 'success');
+  };
+
+  const updateCommunicationChannel = (id: string, updates: Partial<CommunicationChannel>) => {
+    setCommunicationState(prev => ({
+      ...prev,
+      channels: prev.channels.map(c => c.id === id ? { ...c, ...updates } : c)
+    }));
+    showNotification('Canal de comunicación actualizado', 'success');
+  };
+
+  const createQrReport = (reportData: Omit<SstQrReport, 'id' | 'consecutive' | 'updatedAt' | 'internalNotes'>): SstQrReport => {
+    const now = new Date();
+    const nowStr = now.toISOString().substring(0, 16).replace('T', ' ');
+    const year = now.getFullYear();
+    const nextNum = communicationState.reports.length + 1;
+    const consecutive = `REP-${year}-${String(nextNum).padStart(3, '0')}`;
+
+    const newReport: SstQrReport = {
+      ...reportData,
+      id: `rep-${Date.now()}`,
+      consecutive,
+      internalNotes: [
+        {
+          id: `note-init-${Date.now()}`,
+          author: 'Sistema AGAE (Recepción Móvil QR)',
+          date: nowStr,
+          comment: `Reporte radicado con éxito mediante Código QR para la sede "${reportData.siteName}". Nivel de prioridad inicial: ${reportData.priority}.`
+        }
+      ],
+      updatedAt: nowStr
+    };
+
+    setCommunicationState(prev => ({
+      ...prev,
+      reports: [newReport, ...prev.reports],
+      lastUpdated: nowStr
+    }));
+
+    // Actualizar estándar 2.5.1 a CUMPLE
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.5.1' || s.id === 'std-2.5.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-qr-reportes-sst']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`✓ Reporte ${consecutive} radicado exitosamente en el Centro de Reportes SST`, 'success');
+    return newReport;
+  };
+
+  const updateQrReport = (reportId: string, updates: Partial<SstQrReport>) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setCommunicationState(prev => ({
+      ...prev,
+      reports: prev.reports.map(r => r.id === reportId ? { ...r, ...updates, updatedAt: nowStr } : r),
+      lastUpdated: nowStr
+    }));
+    showNotification('Reporte SST actualizado', 'success');
+  };
+
+  const addQrReportInternalNote = (reportId: string, noteText: string, author = 'Responsable SG-SST') => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setCommunicationState(prev => ({
+      ...prev,
+      reports: prev.reports.map(r => {
+        if (r.id !== reportId) return r;
+        return {
+          ...r,
+          internalNotes: [
+            ...r.internalNotes,
+            {
+              id: `note-${Date.now()}`,
+              author,
+              date: nowStr,
+              comment: noteText
+            }
+          ],
+          updatedAt: nowStr
+        };
+      }),
+      lastUpdated: nowStr
+    }));
+    showNotification('Nota interna registrada en el historial del reporte', 'success');
+  };
+
+  const generateAcpmFromQrReport = (
+    reportId: string,
+    acpmData: {
+      title: string;
+      immediateAction: string;
+      correctiveAction: string;
+      responsibleName: string;
+      responsibleEmail: string;
+      dueDate: string;
+      priority: 'ALTA' | 'MEDIA' | 'BAJA';
+      rootCauses?: string[];
+    }
+  ): string => {
+    const targetReport = communicationState.reports.find(r => r.id === reportId);
+    if (!targetReport) return '';
+
+    const now = new Date();
+    const nowStr = now.toISOString().substring(0, 16).replace('T', ' ');
+    const year = now.getFullYear();
+    const acpmCode = `ACPM-${year}-${String(acpmActions.length + 1).padStart(3, '0')}`;
+    const acpmId = `acpm-qr-${Date.now()}`;
+
+    // Crear la acción en la Matriz Central ACPM de AGAE SOLUTIONS
+    const newAcpmAction: AcpmAction = {
+      id: acpmId,
+      code: acpmCode,
+      findingId: targetReport.id,
+      findingCode: targetReport.consecutive,
+      title: acpmData.title || `Acción Correctiva derivada de Reporte ${targetReport.consecutive} (${targetReport.reportType})`,
+      originModule: 'SST',
+      associatedRequirement: 'Estándar 2.5.1 / Dec. 1072 Art. 2.2.4.6.14 - Mecanismos de Comunicación y Reporte',
+      causeAnalysisMethod: '5_WHY',
+      rootCauses: acpmData.rootCauses || [
+        `Condición o comportamiento evidenciado en ${targetReport.location}.`,
+        'Falta de control operacional o mantenimiento preventivo detectado por reporte ciudadano.'
+      ],
+      immediateAction: acpmData.immediateAction || targetReport.immediateActionTaken || 'Aislamiento preventivo y señalización del área.',
+      correctiveAction: acpmData.correctiveAction,
+      responsibleName: acpmData.responsibleName || targetReport.assignedResponsible || 'Ing. Marcela Rincón Ortiz',
+      responsibleEmail: acpmData.responsibleEmail || 'sst@agaesolutions.com',
+      dueDate: acpmData.dueDate,
+      priority: acpmData.priority,
+      status: 'ABIERTA',
+      evidences: targetReport.evidencePhotoUrl ? [
+        {
+          id: `evi-rep-${Date.now()}`,
+          title: `Registro fotográfico soporte del Reporte QR ${targetReport.consecutive}`,
+          fileType: 'IMAGE',
+          fileName: `foto-${targetReport.consecutive}.jpg`,
+          fileSize: '1.2 MB',
+          uploadedAt: nowStr,
+          uploadedBy: 'Reporte Móvil QR',
+          url: targetReport.evidencePhotoUrl,
+          tags: ['REPORTE_QR', targetReport.consecutive, 'SST', 'ACPM'],
+          linkedEntityCount: 1
+        }
+      ] : [],
+      history: [
+        {
+          id: `hist-${Date.now()}`,
+          timestamp: nowStr,
+          userName: 'Ing. Marcela Rincón (SST)',
+          action: 'APERTURA',
+          newState: 'ABIERTA',
+          comment: `Acción ACPM generada y conectada automáticamente desde el Reporte Móvil ${targetReport.consecutive} (${targetReport.siteName}).`
+        }
+      ]
+    };
+
+    // Actualizar matriz central de ACPM
+    setAcpmActions(prev => [newAcpmAction, ...prev]);
+
+    // Vincular en el reporte QR y cambiar estado a VINCULADO_ACPM
+    setCommunicationState(prev => ({
+      ...prev,
+      reports: prev.reports.map(r => {
+        if (r.id !== reportId) return r;
+        return {
+          ...r,
+          status: 'VINCULADO_ACPM',
+          linkedAcpmId: acpmId,
+          linkedAcpmCode: acpmCode,
+          requiresAcpm: true,
+          internalNotes: [
+            ...r.internalNotes,
+            {
+              id: `note-${Date.now()}`,
+              author: 'Sistema AGAE (Integración ACPM)',
+              date: nowStr,
+              comment: `Se generó y vinculó la Acción Central ${acpmCode} en la Matriz de ACPM.`
+            }
+          ],
+          updatedAt: nowStr
+        };
+      }),
+      lastUpdated: nowStr
+    }));
+
+    showNotification(`✓ Acción ${acpmCode} creada en la Matriz Central de ACPM y vinculada al reporte ${targetReport.consecutive}`, 'success');
+    return acpmId;
+  };
+
+  const updateCommunicationProcedureSection = (sectionId: string, content: string) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setCommunicationState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(sec => {
+          if (sec.id !== sectionId) return sec;
+          return {
+            ...sec,
+            content,
+            isEdited: content.trim() !== sec.defaultContent.trim(),
+            updatedAt: nowStr
+          };
+        })
+      },
+      lastUpdated: nowStr
+    }));
+    showNotification('Sección del procedimiento de comunicación actualizada', 'success');
+  };
+
+  const resetCommunicationProcedureSectionToDefault = (sectionId: string) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setCommunicationState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(sec => {
+          if (sec.id !== sectionId) return sec;
+          return {
+            ...sec,
+            content: sec.defaultContent,
+            isEdited: false,
+            updatedAt: nowStr
+          };
+        })
+      },
+      lastUpdated: nowStr
+    }));
+    showNotification('Sección restablecida a su texto normativo original', 'info');
+  };
+
+  const approveCommunicationProcedure = (approverName: string) => {
+    const nowStr = new Date().toISOString().substring(0, 10);
+    setCommunicationState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        status: 'APROBADO',
+        approvedBy: approverName,
+        approvalDate: nowStr
+      },
+      lastUpdated: nowStr
+    }));
+
+    // Actualizar estándar 2.5.1 a CUMPLE
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.5.1' || s.id === 'std-2.5.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-com-001']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento PR-SGSST-COM-001 formalmente aprobado por ${approverName}`, 'success');
+  };
+
+  const addCommunicationEffectivenessEvaluation = (evalData: Omit<CommunicationEffectivenessEvaluation, 'id'>) => {
+    const newEval: CommunicationEffectivenessEvaluation = {
+      ...evalData,
+      id: `eval-${Date.now()}`
+    };
+    setCommunicationState(prev => ({
+      ...prev,
+      evaluations: [newEval, ...prev.evaluations],
+      lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+    }));
+    showNotification('Evaluación de eficacia de comunicación registrada', 'success');
+  };
+
+  const registerCommunicationInRepository = (type: 'MATRIZ' | 'PROCEDIMIENTO' | 'INFORME_DIAGNOSTICO') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    let docCode = 'PR-SGSST-COM-001';
+    let docTitle = 'Procedimiento de Mecanismos de Comunicación Interna y Externa en SST';
+    let docType: 'PR' | 'MT' | 'IF' = 'PR';
+    let docTypeName = 'Procedimiento';
+    let description = 'Procedimiento oficial conforme al Decreto 1072/15 Art. 2.2.4.6.14 y Res. 0312/19 Estándar 2.5.1.';
+
+    if (type === 'MATRIZ') {
+      docCode = 'MT-SGSST-COM-001';
+      docTitle = `Matriz Institucional de Comunicaciones Internas y Externas en SST (${nowIso.substring(0, 4)})`;
+      docType = 'MT';
+      docTypeName = 'Matriz';
+      description = 'Matriz dinámica de comunicaciones internas y externas, canales, partes interesadas y custodia de evidencias.';
+    } else if (type === 'INFORME_DIAGNOSTICO') {
+      docCode = 'IF-SGSST-COM-001';
+      docTitle = `Informe de Gestión del Centro de Reportes Móviles SST y Eficacia de Comunicación`;
+      docType = 'IF';
+      docTypeName = 'Informe';
+      description = 'Informe gerencial consolidado de reportes QR recibidos, tiempos de atención, vinculación a ACPM y eficacia.';
+    }
+
+    const newDoc: ControlledDocument = {
+      id: `doc-com-${type.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'COM',
+      processId: 'COM',
+      processName: 'Comunicación y Participación',
+      typeCode: docType,
+      documentTypeId: docType,
+      typeName: docTypeName,
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Responsable SG-SST',
+      responsible: 'Marcela Rincón Ortiz',
+      authorName: 'Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '001',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 y Art. 2.2.4.6.14',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Repositorio Documental Central AGAE SOLUTIONS',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Fernando Ortiz Salazar',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    // Actualizar estándar 2.5.1
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.5.1' || s.id === 'std-2.5.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-com-001', 'evi-matriz-comunicaciones-2026']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Documento ${docCode} registrado exitosamente en el Repositorio Documental Central (2.2.1)`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -5375,6 +5840,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetLegalProcedureSectionToDefault,
         approveLegalProcedure,
         registerLegalMatrixInRepository,
+
+        // Mecanismos de Comunicación Interna y Externa en SST (Estándar 2.5.1, Dec. 1072 Art. 2.2.4.6.14)
+        communicationState,
+        addCommunicationItem,
+        updateCommunicationItem,
+        deleteCommunicationItem,
+        addCommunicationStakeholder,
+        updateCommunicationStakeholder,
+        addCommunicationChannel,
+        updateCommunicationChannel,
+        createQrReport,
+        updateQrReport,
+        addQrReportInternalNote,
+        generateAcpmFromQrReport,
+        updateCommunicationProcedureSection,
+        resetCommunicationProcedureSectionToDefault,
+        approveCommunicationProcedure,
+        addCommunicationEffectivenessEvaluation,
+        registerCommunicationInRepository,
 
         searchQuery,
         setSearchQuery,
