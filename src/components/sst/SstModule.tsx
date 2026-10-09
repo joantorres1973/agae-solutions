@@ -59,6 +59,7 @@ import { ChangeManagementModule } from './change-management/ChangeManagementModu
 import { OccupationalHealthModule } from './health/OccupationalHealthModule';
 import { AtelInvestigationModule } from './atel/AtelInvestigationModule';
 import { EpidemiologyIndicatorsModule } from './epidemiology/EpidemiologyIndicatorsModule';
+import { HazardsIdentificationModule } from './hazards/HazardsIdentificationModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -757,6 +758,7 @@ export const SstModule: React.FC = () => {
               const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(std.code) || std.actionType === 'HEALTH';
               const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(std.code) || std.actionType === 'ATEL';
               const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(std.code) || std.actionType === 'EPIDEMIOLOGY';
+              const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(std.code) || std.actionType === 'HAZARDS';
 
               const action =
                 isPilaStandard ? (
@@ -975,9 +977,10 @@ export const SstModule: React.FC = () => {
                   <button type="button" onClick={() => setIsBudgetModalOpen(true)} className={`${actionBtn} bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm`}>
                     <DollarSign className="w-3.5 h-3.5" /> Presupuesto
                   </button>
-                ) : std.actionType === 'HAZARDS' ? (
-                  <button type="button" onClick={() => setActiveSubTab('MATRIX')} className={`${actionBtn} bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200`}>
-                    Matriz GTC 45
+                ) : isHazardsStandard ? (
+                  <button type="button" onClick={() => setActiveSubTab('MATRIX')} className={`${actionBtn} bg-orange-700 hover:bg-orange-600 text-white shadow-sm`}>
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>4.1 Peligros GTC 45</span>
                   </button>
                 ) : std.actionType === 'INSPECTION' ? (
                   <button type="button" onClick={() => setActiveSubTab('INSPECTIONS')} className={`${actionBtn} bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200`}>
@@ -1328,75 +1331,10 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 4: MATRIZ GTC 45 (IDENTIFICACIÓN DE PELIGROS) */}
+      {/* SUBTAB 4: MATRIZ GTC 45, RIESGO QUÍMICO SGA E HIGIENE (Estándares 4.1.1 al 4.1.4) */}
       {/* ============================================================== */}
       {activeSubTab === 'MATRIX' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                  Estándar 4.1.1 & 4.1.2 (Res. 0312)
-                </span>
-                <span className="text-[10px] font-semibold text-slate-600">
-                  Decreto 1072 de 2015 Art. 2.2.4.6.15
-                </span>
-              </div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 mt-1">
-                Identificación de Peligros, Evaluación y Valoración de Riesgos (GTC 45)
-              </h2>
-            </div>
-
-            <button
-              onClick={() => setShowHazardModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold transition-all shadow-md shadow-orange-600/20"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>+ Identificar Nuevo Peligro</span>
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {sstHazards.map((haz) => (
-              <div key={haz.id} className="glass-card rounded-xl p-4 border border-slate-300 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-orange-700 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                      {haz.hazardClass}
-                    </span>
-                    <span className="text-xs font-bold text-slate-900">{haz.process} — {haz.activity}</span>
-                  </div>
-
-                  <span className={`px-2 py-0.5 text-xs font-bold rounded ${
-                    haz.riskLevelInterpretation === 'I' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                    haz.riskLevelInterpretation === 'II' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                    'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  }`}>
-                    Nivel de Riesgo {haz.riskLevelInterpretation} ({haz.acceptability})
-                  </span>
-                </div>
-
-                <div className="text-xs text-slate-700 grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
-                    <span className="text-slate-600 block text-[10px] font-semibold">Descripción del Peligro y Efectos:</span>
-                    <p className="mt-0.5 font-medium">{haz.hazardDescription}</p>
-                    <span className="text-[10px] text-amber-700 block mt-1">Efecto: {haz.possibleEffects}</span>
-                  </div>
-
-                  <div className="bg-slate-50 p-2.5 rounded border border-slate-200">
-                    <span className="text-slate-600 block text-[10px] font-semibold">Controles Jerarquizados (Dec 1072 Art. 2.2.4.6.24):</span>
-                    <div className="space-y-0.5 mt-0.5 text-[11px]">
-                      {haz.controls.elimination && <div>• <strong className="text-rose-700">Eliminación:</strong> {haz.controls.elimination}</div>}
-                      {haz.controls.engineering && <div>• <strong className="text-teal-700">Ingeniería:</strong> {haz.controls.engineering}</div>}
-                      {haz.controls.administrative && <div>• <strong className="text-amber-700">Administrativo:</strong> {haz.controls.administrative}</div>}
-                      {haz.controls.epp && <div>• <strong className="text-emerald-700">EPP:</strong> {haz.controls.epp}</div>}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <HazardsIdentificationModule />
       )}
 
       {/* ============================================================== */}
@@ -1719,6 +1657,7 @@ export const SstModule: React.FC = () => {
         onOpenHealth={() => setActiveSubTab('HEALTH')}
         onOpenAtel={() => setActiveSubTab('ATEL')}
         onOpenEpidemiology={() => setActiveSubTab('EPIDEMIOLOGY')}
+        onOpenHazards={() => setActiveSubTab('MATRIX')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

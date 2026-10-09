@@ -55,6 +55,7 @@ interface SstStandardDetailModalProps {
   onOpenHealth?: () => void;
   onOpenAtel?: () => void;
   onOpenEpidemiology?: () => void;
+  onOpenHazards?: (tab?: string) => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -78,6 +79,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenHealth,
   onOpenAtel,
   onOpenEpidemiology,
+  onOpenHazards,
 }) => {
   const {
     evidences,
@@ -112,6 +114,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(standard.code) || standard.actionType === 'HEALTH';
   const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(standard.code) || standard.actionType === 'ATEL';
   const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(standard.code) || standard.actionType === 'EPIDEMIOLOGY';
+  const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(standard.code) || standard.actionType === 'HAZARDS';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -624,6 +627,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <Activity className="w-3.5 h-3.5" />
                   <span>Ir a Indicadores SG-SST (3.3)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isHazardsStandard && (
+            <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200 text-orange-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-orange-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 4.1 - Peligros & Riesgos):</strong> Metodología GTC 45, reportes de trabajadores, Sistema Globalmente Armonizado (SGA Dec. 1496/18), mediciones higiénicas (ONAC) y archivo a 20 años.
+                </span>
+              </div>
+              {(onOpenHazards || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenHazards) onOpenHazards();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>Ir a Gestión de Peligros (4.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

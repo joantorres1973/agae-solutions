@@ -287,3 +287,5 @@ export interface SstHazardItem {
     epp?: string;
   };
 }
+
+export * from './hazards-identification';

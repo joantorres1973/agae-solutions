@@ -175,6 +175,23 @@ import {
 import { initialOccupationalHealthState } from './occupational-health-mock';
 import { initialAtelGlobalState } from './atel-investigation-mock';
 import { initialEpidemiologyGlobalState } from './epidemiology-indicators-mock';
+import {
+  HazardsIdentificationGlobalState,
+  Gtc45HazardItem,
+  UnsafeConditionReport,
+  MatrixRevisionLog,
+  ChemicalSgaProduct,
+  IndustrialHygieneMeasurement
+} from '@/types/hazards-identification';
+import {
+  initialGtc45Hazards,
+  initialUnsafeReports,
+  initialRevisionLogs,
+  initialChemicalProducts,
+  initialHygieneMeasurements,
+  initialHazardsProcedure,
+  calculateGtc45Risk
+} from './hazards-identification-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -653,6 +670,23 @@ interface AppContextType {
   approveEpidemiologyProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
   registerEpidemiologyInRepository: () => void;
 
+  // Gestión de Peligros, Evaluación de Riesgos, SGA e Higiene (Estándares 4.1.1 al 4.1.4)
+  hazardsGlobalState: HazardsIdentificationGlobalState;
+  addGtc45Hazard: (item: Omit<Gtc45HazardItem, 'id'>) => void;
+  updateGtc45Hazard: (id: string, updates: Partial<Gtc45HazardItem>) => void;
+  deleteGtc45Hazard: (id: string) => void;
+  addUnsafeConditionReport: (report: Omit<UnsafeConditionReport, 'id' | 'consecutive'>) => void;
+  updateUnsafeConditionStatus: (id: string, status: UnsafeConditionReport['status'], copasstConcept?: string, linkedAcpmId?: string) => void;
+  recordMatrixUpdateTrigger: (log: Omit<MatrixRevisionLog, 'id' | 'revisionCode'>) => void;
+  addChemicalProduct: (product: Omit<ChemicalSgaProduct, 'id'>) => void;
+  updateChemicalProduct: (id: string, updates: Partial<ChemicalSgaProduct>) => void;
+  addHygieneMeasurement: (measurement: Omit<IndustrialHygieneMeasurement, 'id'>) => void;
+  updateHygieneMeasurement: (id: string, updates: Partial<IndustrialHygieneMeasurement>) => void;
+  updateHazardsProcedureSection: (id: number, content: string) => void;
+  resetHazardsProcedureSectionToDefault: (id: number) => void;
+  approveHazardsProcedure: (role: 'employer' | 'sstLeader' | 'copasstPresident') => void;
+  registerHazardsInRepository: () => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -748,6 +782,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Vigilancia Epidemiológica e Indicadores Mínimos (Estándares 3.3.1 y 3.3.2, Res. 0312 Art. 30)
   const [epidemiologyGlobalState, setEpidemiologyGlobalState] = useState<EpidemiologyGlobalState>(initialEpidemiologyGlobalState);
+
+  // Gestión de Peligros, Evaluación de Riesgos, SGA e Higiene (Estándares 4.1.1 al 4.1.4)
+  const [hazardsGlobalState, setHazardsGlobalState] = useState<HazardsIdentificationGlobalState>({
+    hazards: initialGtc45Hazards,
+    unsafeReports: initialUnsafeReports,
+    revisionLogs: initialRevisionLogs,
+    chemicals: initialChemicalProducts,
+    hygieneMeasurements: initialHygieneMeasurements,
+    procedure: initialHazardsProcedure
+  });
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -7650,6 +7694,329 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
   };
 
+  // ==============================================================
+  // GESTIÓN DE PELIGROS, EVALUACIÓN DE RIESGOS, SGA E HIGIENE (Estándares 4.1.1 al 4.1.4)
+  // ==============================================================
+
+  const addGtc45Hazard = (item: Omit<Gtc45HazardItem, 'id'>) => {
+    if (blockedByDemo()) return;
+    const calc = calculateGtc45Risk(item.deficiencyLevel, item.exposureLevel, item.consequenceLevel);
+    const newHazard: Gtc45HazardItem = {
+      ...item,
+      id: `gtc-${Date.now()}`,
+      probabilityLevel: calc.np,
+      probabilityInterpretation: calc.probInterpretation,
+      riskLevel: calc.nr,
+      riskInterpretation: calc.riskInterpretation,
+      acceptability: calc.acceptability
+    };
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      hazards: [newHazard, ...prev.hazards]
+    }));
+
+    showNotification(`Peligro ${newHazard.code} registrado en la Matriz IPEVR (GTC 45) con Nivel de Riesgo ${calc.riskInterpretation}`, 'success');
+  };
+
+  const updateGtc45Hazard = (id: string, updates: Partial<Gtc45HazardItem>) => {
+    if (blockedByDemo()) return;
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      hazards: prev.hazards.map(h => {
+        if (h.id !== id) return h;
+        const merged = { ...h, ...updates };
+        const calc = calculateGtc45Risk(merged.deficiencyLevel, merged.exposureLevel, merged.consequenceLevel);
+        return {
+          ...merged,
+          probabilityLevel: calc.np,
+          probabilityInterpretation: calc.probInterpretation,
+          riskLevel: calc.nr,
+          riskInterpretation: calc.riskInterpretation,
+          acceptability: calc.acceptability,
+          lastReviewDate: new Date().toISOString().substring(0, 10)
+        };
+      })
+    }));
+
+    showNotification('Peligro actualizado en la Matriz IPEVR bajo GTC 45', 'info');
+  };
+
+  const deleteGtc45Hazard = (id: string) => {
+    if (blockedByDemo()) return;
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      hazards: prev.hazards.filter(h => h.id !== id)
+    }));
+
+    showNotification('Peligro eliminado de la matriz', 'warning');
+  };
+
+  const addUnsafeConditionReport = (report: Omit<UnsafeConditionReport, 'id' | 'consecutive'>) => {
+    if (blockedByDemo()) return;
+    const year = new Date().getFullYear();
+    const count = hazardsGlobalState.unsafeReports.length + 1;
+    const consecutive = `REP-${year}-${String(count).padStart(3, '0')}`;
+    const newReport: UnsafeConditionReport = {
+      ...report,
+      id: `rep-${Date.now()}`,
+      consecutive
+    };
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      unsafeReports: [newReport, ...prev.unsafeReports]
+    }));
+
+    // Auto-generar tarea de revisión al COPASST
+    addTask({
+      title: `Revisar en COPASST: ${newReport.consecutive} (${newReport.reportType})`,
+      module: 'SST',
+      type: 'ACPM',
+      dueDate: new Date(Date.now() + 7 * 86400000).toISOString().substring(0, 10),
+      responsible: 'Presidente COPASST / Líder SST',
+      priority: newReport.severity === 'ALTA' ? 'CRITICA' : 'MEDIA',
+      status: 'PENDIENTE',
+      siteName: organization.sites[0]?.name || 'Sede Principal'
+    });
+
+    showNotification(`Reporte ${consecutive} radicado exitosamente por ${newReport.reportedBy}`, 'success');
+  };
+
+  const updateUnsafeConditionStatus = (
+    id: string,
+    status: UnsafeConditionReport['status'],
+    copasstConcept?: string,
+    linkedAcpmId?: string
+  ) => {
+    if (blockedByDemo()) return;
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      unsafeReports: prev.unsafeReports.map(r => {
+        if (r.id !== id) return r;
+        return {
+          ...r,
+          status,
+          copasstConcept: copasstConcept || r.copasstConcept,
+          copasstReviewDate: copasstConcept ? new Date().toISOString().substring(0, 10) : r.copasstReviewDate,
+          linkedAcpmId: linkedAcpmId || r.linkedAcpmId,
+          closedDate: status === 'CERRADO_EFECTIVO' ? new Date().toISOString().substring(0, 10) : r.closedDate
+        };
+      })
+    }));
+
+    showNotification(`Estado del reporte actualizado a ${status}`, 'info');
+  };
+
+  const recordMatrixUpdateTrigger = (log: Omit<MatrixRevisionLog, 'id' | 'revisionCode'>) => {
+    if (blockedByDemo()) return;
+    const year = new Date().getFullYear();
+    const count = hazardsGlobalState.revisionLogs.length + 1;
+    const revisionCode = `REV-IPEVR-${year}-${String(count).padStart(2, '0')}`;
+    const newLog: MatrixRevisionLog = {
+      ...log,
+      id: `rev-${Date.now()}`,
+      revisionCode
+    };
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      revisionLogs: [newLog, ...prev.revisionLogs]
+    }));
+
+    showNotification(`Actualización obligatoria ${revisionCode} registrada por motivo: ${log.triggerType}`, 'success');
+  };
+
+  const addChemicalProduct = (product: Omit<ChemicalSgaProduct, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newProduct: ChemicalSgaProduct = {
+      ...product,
+      id: `quim-${Date.now()}`
+    };
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      chemicals: [newProduct, ...prev.chemicals]
+    }));
+
+    showNotification(`Producto químico ${newProduct.commercialName} clasificado e incorporado al inventario SGA`, 'success');
+  };
+
+  const updateChemicalProduct = (id: string, updates: Partial<ChemicalSgaProduct>) => {
+    if (blockedByDemo()) return;
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      chemicals: prev.chemicals.map(c => c.id === id ? { ...c, ...updates } : c)
+    }));
+
+    showNotification('Ficha SGA de producto químico actualizada', 'info');
+  };
+
+  const addHygieneMeasurement = (measurement: Omit<IndustrialHygieneMeasurement, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newMeasurement: IndustrialHygieneMeasurement = {
+      ...measurement,
+      id: `hig-${Date.now()}`
+    };
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      hygieneMeasurements: [newMeasurement, ...prev.hygieneMeasurements]
+    }));
+
+    showNotification(`Estudio higiénico ${newMeasurement.reportCode} incorporado al sistema de monitoreo ambiental`, 'success');
+  };
+
+  const updateHygieneMeasurement = (id: string, updates: Partial<IndustrialHygieneMeasurement>) => {
+    if (blockedByDemo()) return;
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      hygieneMeasurements: prev.hygieneMeasurements.map(h => h.id === id ? { ...h, ...updates } : h)
+    }));
+
+    showNotification('Estudio higiénico ambiental actualizado', 'info');
+  };
+
+  const updateHazardsProcedureSection = (id: number, content: string) => {
+    if (blockedByDemo()) return;
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.id === id ? { ...s, content, isCustomized: true } : s)
+      }
+    }));
+
+    showNotification(`Sección ${id} del Procedimiento de Peligros actualizada`, 'info');
+  };
+
+  const resetHazardsProcedureSectionToDefault = (id: number) => {
+    if (blockedByDemo()) return;
+    const defaultSec = initialHazardsProcedure.sections.find(s => s.id === id);
+    if (!defaultSec) return;
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.id === id ? { ...defaultSec, isCustomized: false } : s)
+      }
+    }));
+
+    showNotification(`Sección ${id} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approveHazardsProcedure = (role: 'employer' | 'sstLeader' | 'copasstPresident') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const hash = `SHA256-${role.toUpperCase()}-${Date.now()}-PR-SGSST-PEL-001`;
+
+    setHazardsGlobalState(prev => {
+      const nextSigs = { ...prev.procedure.digitalSignatures };
+      if (role === 'employer') {
+        nextSigs.employer = { ...nextSigs.employer, signed: true, date: nowIso, signatureHash: hash };
+      } else if (role === 'sstLeader') {
+        nextSigs.sstLeader = { ...nextSigs.sstLeader, signed: true, date: nowIso, signatureHash: hash };
+      } else if (role === 'copasstPresident') {
+        nextSigs.copasstPresident = { ...nextSigs.copasstPresident, signed: true, date: nowIso, signatureHash: hash };
+      }
+      return {
+        ...prev,
+        procedure: {
+          ...prev.procedure,
+          digitalSignatures: nextSigs
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-pel-18sec']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma digital tripartita de ${role} registrada en el Procedimiento PR-SGSST-PEL-001`, 'success');
+  };
+
+  const registerHazardsInRepository = () => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const docCode = 'PR-SGSST-PEL-001';
+    const docTitle = 'Procedimiento Oficial para la Identificación de Peligros, Evaluación y Valoración de Riesgos (GTC 45), Gestión del Riesgo Químico (SGA) y Mediciones Ambientales Higiénicas (18 Secciones)';
+    const description = 'Procedimiento institucional de 18 secciones conforme al Decreto 1072/15 Art. 2.2.4.6.15 y 2.2.4.6.24, Res. 0312 Estándares 4.1.1 al 4.1.4 con conservación obligatoria a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'PEL',
+      processId: 'PEL',
+      processName: 'Identificación de Peligros y Control de Riesgos',
+      typeCode: 'PR',
+      documentTypeId: 'PR',
+      typeName: 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST',
+      responsible: 'Ing. Carlos Mendoza Vélez',
+      authorName: 'Ing. Carlos Mendoza Vélez',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '002',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 Numerales 1 y 2',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Dr. Roberto José Gómez Morales (Representante Legal)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setHazardsGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        archivedTo20YearsRepository: true,
+        repositoryRecordId: newDoc.id
+      }
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años (Dec. 1072 Art. 2.2.4.6.13)`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -7970,6 +8337,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetEpidemiologyProcedureSectionToDefault,
         approveEpidemiologyProcedure,
         registerEpidemiologyInRepository,
+
+        // Gestión de Peligros, Evaluación de Riesgos, SGA e Higiene (Estándares 4.1.1 al 4.1.4)
+        hazardsGlobalState,
+        addGtc45Hazard,
+        updateGtc45Hazard,
+        deleteGtc45Hazard,
+        addUnsafeConditionReport,
+        updateUnsafeConditionStatus,
+        recordMatrixUpdateTrigger,
+        addChemicalProduct,
+        updateChemicalProduct,
+        addHygieneMeasurement,
+        updateHygieneMeasurement,
+        updateHazardsProcedureSection,
+        resetHazardsProcedureSectionToDefault,
+        approveHazardsProcedure,
+        registerHazardsInRepository,
 
         searchQuery,
         setSearchQuery,

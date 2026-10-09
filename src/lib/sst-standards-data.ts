@@ -1027,8 +1027,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar matriz IPEVR bajo GTC 45 que cubra la totalidad de sedes, centros de trabajo y cargos.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'HAZARDS'
+    evidenceIds: ['evi-matriz-ipevr-gtc45-completa', 'evi-procedimiento-pel-18sec', 'evi-repositorio-gtc45-20y'],
+    actionType: 'HAZARDS',
+    notes: 'Matriz IPEVR formulada bajo la Guía Técnica Colombiana GTC 45 (Segunda Actualización) con cobertura del 100% de procesos, actividades rutinarias y no rutinarias, cálculo matemático de ND, NE, NP, NC y NR, jerarquía estricta de 5 controles (Dec. 1072 Art. 2.2.4.6.24) y procedimiento documentado PR-SGSST-PEL-001.'
   },
   {
     id: 'std-4.1.2',
@@ -1046,8 +1047,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Verificar actas o formatos de reporte de actos/condiciones inseguras diligenciados por trabajadores operativos.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'HAZARDS'
+    evidenceIds: ['evi-reportes-condiciones-copasst', 'evi-actualizaciones-matriz-moc-inv', 'evi-procedimiento-pel-18sec'],
+    actionType: 'HAZARDS',
+    notes: 'Mecanismo de reporte de actos y condiciones inseguras por trabajadores operativos con revisión vinculante y actas del COPASST (Decreto 1072 Art. 2.2.4.6.15 Parágrafo 1), y protocolo de actualización obligatoria ante accidentes graves (Res. 1401) y cambios de procesos (MOC 2.8.1).'
   },
   {
     id: 'std-4.1.3',
@@ -1065,8 +1067,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar inventario de químicos con Fichas de Datos de Seguridad (FDS de 16 secciones) etiquetadas bajo SGA.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-inventario-sga-fds-16sec', 'evi-fichas-seguridad-quimicas', 'evi-procedimiento-pel-18sec'],
+    actionType: 'HAZARDS',
+    notes: 'Inventario químico sistematizado bajo el Sistema Globalmente Armonizado (SGA - Decreto 1496 de 2018 y Res. 773 de 2021), identificación de sustancias cancerígenas IARC grupos 1, 2A y 2B, Fichas de Datos de Seguridad (FDS) de 16 secciones vigentes y matriz de compatibilidad de almacenamiento de Naciones Unidas.'
   },
   {
     id: 'std-4.1.4',
@@ -1084,8 +1087,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar informes de sonometría, dosimetría o luxometría ejecutados por laboratorio con calibración vigente.',
     status: 'CUMPLE',
-    evidenceIds: ['b-sst-05'],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-monitoreos-higienicos-onac', 'evi-dosimetrias-luxometrias-certificadas', 'evi-procedimiento-pel-18sec'],
+    actionType: 'HAZARDS',
+    notes: 'Monitoreos ambientales higiénicos periódicos (dosimetrías de ruido vs Res. 1792/90 TLV 85 dBA, luxometrías vs RETILAP/Res. 2400/79 y material particulado vs ACGIH) realizados por laboratorios con calibración de sonómetros y luxómetros acreditados ante el ONAC y conceptos técnicos con Licencia SST en Higiene Industrial.'
   },
   {
     id: 'std-4.2.1',
