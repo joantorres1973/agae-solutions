@@ -35,7 +35,8 @@ import {
   MessageSquareShare,
   ShoppingBag,
   GitCompare,
-  ShieldAlert
+  ShieldAlert,
+  Activity
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
 import { SstHazardItem } from '@/types';
@@ -57,6 +58,7 @@ import { ProcurementContractorsModule } from './procurement/ProcurementContracto
 import { ChangeManagementModule } from './change-management/ChangeManagementModule';
 import { OccupationalHealthModule } from './health/OccupationalHealthModule';
 import { AtelInvestigationModule } from './atel/AtelInvestigationModule';
+import { EpidemiologyIndicatorsModule } from './epidemiology/EpidemiologyIndicatorsModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -78,7 +80,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -502,6 +504,16 @@ export const SstModule: React.FC = () => {
             <ShieldAlert className="w-3.5 h-3.5" />
             <span>3.2 Investigación ATEL</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('EPIDEMIOLOGY')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'EPIDEMIOLOGY' ? 'bg-cyan-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span>3.3 Indicadores SG-SST</span>
+          </button>
         </div>
       </div>
 
@@ -744,6 +756,7 @@ export const SstModule: React.FC = () => {
               const isChangeManagementStandard = std.code === '2.8.1' || std.actionType === 'CHANGE_MANAGEMENT';
               const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(std.code) || std.actionType === 'HEALTH';
               const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(std.code) || std.actionType === 'ATEL';
+              const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(std.code) || std.actionType === 'EPIDEMIOLOGY';
 
               const action =
                 isPilaStandard ? (
@@ -942,6 +955,17 @@ export const SstModule: React.FC = () => {
                   >
                     <ShieldAlert className="w-3.5 h-3.5" />
                     <span>3.2 Investigación ATEL</span>
+                  </button>
+                ) : isEpidemiologyStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('EPIDEMIOLOGY');
+                    }}
+                    className={`${actionBtn} bg-cyan-700 hover:bg-cyan-600 text-white shadow-sm`}
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>3.3 Indicadores SG-SST</span>
                   </button>
                 ) : std.actionType === 'RESPONSIBLE' ? (
                   <button type="button" onClick={() => setIsResponsibleModalOpen(true)} className={`${actionBtn} bg-orange-600 hover:bg-orange-500 text-white shadow-sm`}>
@@ -1636,6 +1660,13 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 19: VIGILANCIA EPIDEMIOLÓGICA E INDICADORES (Estándares 3.3.1 y 3.3.2 - Res. 0312 Art. 30) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'EPIDEMIOLOGY' && (
+        <EpidemiologyIndicatorsModule />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1687,6 +1718,7 @@ export const SstModule: React.FC = () => {
         onOpenChangeManagement={() => setActiveSubTab('CHANGE_MANAGEMENT')}
         onOpenHealth={() => setActiveSubTab('HEALTH')}
         onOpenAtel={() => setActiveSubTab('ATEL')}
+        onOpenEpidemiology={() => setActiveSubTab('EPIDEMIOLOGY')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

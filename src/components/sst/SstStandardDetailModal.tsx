@@ -28,7 +28,8 @@ import {
   ShoppingBag,
   GitCompare,
   HeartPulse,
-  ShieldAlert
+  ShieldAlert,
+  Activity
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -53,6 +54,7 @@ interface SstStandardDetailModalProps {
   onOpenChangeManagement?: () => void;
   onOpenHealth?: () => void;
   onOpenAtel?: () => void;
+  onOpenEpidemiology?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -75,6 +77,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenChangeManagement,
   onOpenHealth,
   onOpenAtel,
+  onOpenEpidemiology,
 }) => {
   const {
     evidences,
@@ -108,6 +111,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isChangeManagementStandard = standard.code === '2.8.1' || standard.actionType === 'CHANGE_MANAGEMENT';
   const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(standard.code) || standard.actionType === 'HEALTH';
   const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(standard.code) || standard.actionType === 'ATEL';
+  const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(standard.code) || standard.actionType === 'EPIDEMIOLOGY';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -594,6 +598,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                   <span>Ir a Investigación ATEL (3.2)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isEpidemiologyStandard && (
+            <div className="p-3.5 rounded-xl bg-cyan-50 border border-cyan-200 text-cyan-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Activity className="w-5 h-5 text-cyan-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 3.3 - Vigilancia & Indicadores):</strong> 6 Fichas Técnicas mínimas (Res. 0312 Art. 30), ausentismo clasificado CIE-10, índices IFA/ISA (K=240.000 HHT), alarmas preventivas y archivo a 20 años.
+                </span>
+              </div>
+              {(onOpenEpidemiology || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenEpidemiology) onOpenEpidemiology();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Ir a Indicadores SG-SST (3.3)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

@@ -15,6 +15,7 @@ export * from './procurement';
 export * from './change-management';
 export * from './occupational-health';
 export * from './atel-investigation';
+export * from './epidemiology-indicators';
 
 export type ModuleType = 
   | 'SST'

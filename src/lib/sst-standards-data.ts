@@ -985,8 +985,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Verificar fichas técnicas de los indicadores con fórmulas del Artículo 30 de la Resolución 0312 de 2019.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-fichas-tecnicas-res0312-art30', 'evi-medicion-mensual-frecuencia-severidad', 'evi-procedimiento-indicadores-18sec', 'evi-repositorio-indicadores-20y'],
+    actionType: 'EPIDEMIOLOGY',
+    notes: 'Fichas técnicas normalizadas de los 6 indicadores mínimos del Artículo 30 de la Resolución 0312 de 2019 con medición mensual consolidada, semaforización y trazabilidad histórica.'
   },
   {
     id: 'std-3.3.2',
@@ -1004,8 +1005,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar registros mensuales de ausentismo con cálculo del índice de frecuencia y severidad del ausentismo.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-registro-ausentismo-cie10', 'evi-matriz-consolidada-ifa-isa', 'evi-control-costos-ausentismo-medico', 'evi-procedimiento-indicadores-18sec'],
+    actionType: 'EPIDEMIOLOGY',
+    notes: 'Registro sistematizado de ausentismo médico con codificación CIE-10, clasificación por contingencia (enfermedad común, AT, EL, maternidad), cálculo de índices IFA e ISA y costeo económico.'
   },
 
   // 4. GESTIÓN DE PELIGROS Y RIESGOS (30.0%)

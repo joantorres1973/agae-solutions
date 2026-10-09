@@ -132,7 +132,11 @@ import {
   HygieneSanitationInspection,
   AtelGlobalState,
   AtelRecord,
-  InvestigationRes1401Details
+  InvestigationRes1401Details,
+  EpidemiologyGlobalState,
+  AbsenteeismMedicalRecord,
+  MonthlyIndicatorValue,
+  MinIndicatorType
 } from '@/types';
 import { initialPilaRecords } from './mock-pila-data';
 import { initialCopasstGlobalState } from './copasst-mock-data';
@@ -170,6 +174,7 @@ import {
 } from './change-management-mock';
 import { initialOccupationalHealthState } from './occupational-health-mock';
 import { initialAtelGlobalState } from './atel-investigation-mock';
+import { initialEpidemiologyGlobalState } from './epidemiology-indicators-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -637,6 +642,17 @@ interface AppContextType {
   approveAtelProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
   registerAtelInRepository: (atelId?: string) => void;
 
+  // Vigilancia Epidemiológica e Indicadores Mínimos (Estándares 3.3.1 y 3.3.2, Res. 0312 Art. 30)
+  epidemiologyGlobalState: EpidemiologyGlobalState;
+  addAbsenteeismRecord: (recordData: Omit<AbsenteeismMedicalRecord, 'id' | 'code'>) => void;
+  updateAbsenteeismRecord: (id: string, updates: Partial<AbsenteeismMedicalRecord>) => void;
+  updateMonthlyIndicatorAnalysis: (indicatorType: MinIndicatorType, month: string, analysis: string, improvementAction?: string) => void;
+  generateAcpmFromIndicatorAlert: (indicatorType: MinIndicatorType, month: string, description: string, responsibleName: string, dueDate: string) => string;
+  updateEpidemiologyProcedureSection: (sectionNumber: number, content: string) => void;
+  resetEpidemiologyProcedureSectionToDefault: (sectionNumber: number) => void;
+  approveEpidemiologyProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
+  registerEpidemiologyInRepository: () => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -729,6 +745,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Registro, Reporte e Investigación de ATEL (Estándares 3.2.1 al 3.2.3, Res. 1401 de 2007)
   const [atelGlobalState, setAtelGlobalState] = useState<AtelGlobalState>(initialAtelGlobalState);
+
+  // Vigilancia Epidemiológica e Indicadores Mínimos (Estándares 3.3.1 y 3.3.2, Res. 0312 Art. 30)
+  const [epidemiologyGlobalState, setEpidemiologyGlobalState] = useState<EpidemiologyGlobalState>(initialEpidemiologyGlobalState);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -7317,6 +7336,320 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Expediente ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
   };
 
+  // Vigilancia Epidemiológica e Indicadores Mínimos (Estándares 3.3.1 y 3.3.2, Res. 0312 Art. 30)
+  const addAbsenteeismRecord = (recordData: Omit<AbsenteeismMedicalRecord, 'id' | 'code'>) => {
+    const count = epidemiologyGlobalState.absenteeismRecords.length + 1;
+    const code = `AUS-2026-${String(count).padStart(3, '0')}`;
+    const newRecord: AbsenteeismMedicalRecord = {
+      ...recordData,
+      id: `aus-${Date.now()}`,
+      code
+    };
+
+    setEpidemiologyGlobalState(prev => {
+      const updatedRecords = [newRecord, ...prev.absenteeismRecords];
+      const monthStr = newRecord.startDate.substring(0, 7);
+      const updatedConsolidated = prev.monthlyConsolidated.map(c => {
+        if (c.month !== monthStr) return c;
+        const newTotalDays = c.totalDaysLost + newRecord.daysOfAbsence;
+        const newCommonDays = newRecord.contingencyType === 'ENFERMEDAD_COMUN' ? c.commonDiseaseDays + newRecord.daysOfAbsence : c.commonDiseaseDays;
+        const newAtDays = newRecord.contingencyType === 'ACCIDENTE_TRABAJO' ? c.workAccidentDays + newRecord.daysOfAbsence : c.workAccidentDays;
+        const newElDays = newRecord.contingencyType === 'ENFERMEDAD_LABORAL' ? c.occupationalDiseaseDays + newRecord.daysOfAbsence : c.occupationalDiseaseDays;
+        const newMatDays = newRecord.contingencyType === 'MATERNIDAD_PATERNIDAD' ? c.maternityDays + newRecord.daysOfAbsence : c.maternityDays;
+        const newLostHours = newTotalDays * 8;
+        const newRate = Number(((newTotalDays / c.scheduledWorkDays) * 100).toFixed(2));
+        const newIfa = Number(((updatedRecords.filter(r => r.startDate.startsWith(monthStr)).length / c.scheduledManHours) * 240000).toFixed(2));
+        const newIsa = Number(((newTotalDays / c.scheduledManHours) * 240000).toFixed(2));
+        const newCost = c.totalEconomicCostCop + newRecord.directCostEstimateCop;
+        return {
+          ...c,
+          totalDaysLost: newTotalDays,
+          commonDiseaseDays: newCommonDays,
+          workAccidentDays: newAtDays,
+          occupationalDiseaseDays: newElDays,
+          maternityDays: newMatDays,
+          lostHoursTotal: newLostHours,
+          absenteeismRatePct: newRate,
+          ifaFrequencyIndex: newIfa,
+          isaSeverityIndex: newIsa,
+          totalEconomicCostCop: newCost
+        };
+      });
+
+      // Also update AUSENTISMO_CAUSA_MEDICA monthly indicator if present
+      const updatedValues = { ...prev.indicatorValues };
+      if (updatedValues.AUSENTISMO_CAUSA_MEDICA) {
+        updatedValues.AUSENTISMO_CAUSA_MEDICA = updatedValues.AUSENTISMO_CAUSA_MEDICA.map(v => {
+          if (v.month !== monthStr) return v;
+          const targetConsol = updatedConsolidated.find(c => c.month === monthStr);
+          const newNum = targetConsol ? targetConsol.totalDaysLost : v.numeratorValue + newRecord.daysOfAbsence;
+          const newCalc = Number(((newNum / v.denominatorValue) * 100).toFixed(2));
+          const newStatus = newCalc > 3.5 ? 'CRITICO' : newCalc > 2.8 ? 'ALERTA' : 'CUMPLE';
+          return {
+            ...v,
+            numeratorValue: newNum,
+            calculatedValue: newCalc,
+            status: newStatus
+          };
+        });
+      }
+
+      return {
+        ...prev,
+        absenteeismRecords: updatedRecords,
+        monthlyConsolidated: updatedConsolidated,
+        indicatorValues: updatedValues
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.3.2' || s.id === 'std-3.3.2') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-registro-ausentismo-cie10']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Incapacidad médica ${code} (${newRecord.cie10Code}) registrada exitosamente`, 'success');
+  };
+
+  const updateAbsenteeismRecord = (id: string, updates: Partial<AbsenteeismMedicalRecord>) => {
+    setEpidemiologyGlobalState(prev => ({
+      ...prev,
+      absenteeismRecords: prev.absenteeismRecords.map(r => r.id === id ? { ...r, ...updates } : r)
+    }));
+    showNotification('Registro de ausentismo médico actualizado', 'info');
+  };
+
+  const updateMonthlyIndicatorAnalysis = (
+    indicatorType: MinIndicatorType,
+    month: string,
+    analysis: string,
+    improvementAction?: string
+  ) => {
+    setEpidemiologyGlobalState(prev => {
+      const list = prev.indicatorValues[indicatorType] || [];
+      const updatedList = list.map(item => item.month === month ? {
+        ...item,
+        qualitativeAnalysis: analysis,
+        improvementAction: improvementAction || item.improvementAction
+      } : item);
+      return {
+        ...prev,
+        indicatorValues: {
+          ...prev.indicatorValues,
+          [indicatorType]: updatedList
+        }
+      };
+    });
+    showNotification(`Análisis cualitativo del indicador para ${month} guardado con éxito`, 'success');
+  };
+
+  const generateAcpmFromIndicatorAlert = (
+    indicatorType: MinIndicatorType,
+    month: string,
+    description: string,
+    responsibleName: string,
+    dueDate: string
+  ): string => {
+    const count = acpmActions.length + 1;
+    const newAcpmCode = `ACPM-IND-2026-${String(count).padStart(3, '0')}`;
+    const nowStr = new Date().toISOString().substring(0, 10);
+    const sheet = initialEpidemiologyGlobalState.technicalSheets.find(s => s.type === indicatorType);
+    const indicatorName = sheet ? sheet.name : indicatorType;
+
+    const newAcpmAction: AcpmAction = {
+      id: `acpm-ind-${Date.now()}`,
+      code: newAcpmCode,
+      findingId: `ind-${indicatorType.toLowerCase()}-${month}`,
+      findingCode: `IND-${month}`,
+      title: `Plan de Acción Correctivo por Desviación de Indicador: ${indicatorName} (${month})`,
+      originModule: 'SST',
+      associatedRequirement: 'Estándar 3.3.1 y 3.3.2 / Res. 0312 Art. 30 - Indicadores Mínimos del SG-SST',
+      causeAnalysisMethod: '5_WHY',
+      rootCauses: [
+        `Incremento estadístico en el valor del indicador ${indicatorName} por encima de los límites de tolerancia para ${month}.`,
+        'Fallas en la efectividad de las medidas preventivas en puestos de trabajo con alta morbilidad.'
+      ],
+      immediateAction: 'Revisión prioritaria en comité COPASST e intervención focalizada en área crítica.',
+      correctiveAction: description || 'Implementación de plan de intervención ergonómico/médico y reforzamiento de medidas de control.',
+      responsibleName: responsibleName || 'Ing. Marcela Rincón (Líder SST)',
+      responsibleEmail: 'sst@agaesolutions.com',
+      dueDate,
+      priority: 'ALTA',
+      status: 'ABIERTA',
+      evidences: [],
+      history: [
+        {
+          id: `hist-ind-${Date.now()}`,
+          timestamp: nowStr,
+          userName: 'Ing. Marcela Rincón (SST)',
+          action: 'APERTURA',
+          newState: 'ABIERTA',
+          comment: `ACPM generada automáticamente por desviación en indicador de SG-SST ${indicatorName}.`
+        }
+      ]
+    };
+
+    setAcpmActions(prev => [newAcpmAction, ...prev]);
+
+    setEpidemiologyGlobalState(prev => {
+      const list = prev.indicatorValues[indicatorType] || [];
+      const updatedList = list.map(item => item.month === month ? {
+        ...item,
+        linkedAcpmId: newAcpmAction.id
+      } : item);
+      return {
+        ...prev,
+        indicatorValues: {
+          ...prev.indicatorValues,
+          [indicatorType]: updatedList
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['3.3.1', '3.3.2'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-acpm-indicadores-minimos']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Acción Correctiva ${newAcpmCode} vinculada a la desviación de ${indicatorName}`, 'success');
+    return newAcpmAction.id;
+  };
+
+  const updateEpidemiologyProcedureSection = (sectionNumber: number, content: string) => {
+    setEpidemiologyGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.number === sectionNumber ? { ...s, content } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} del procedimiento de Indicadores actualizada`, 'success');
+  };
+
+  const resetEpidemiologyProcedureSectionToDefault = (sectionNumber: number) => {
+    const defaultSec = initialEpidemiologyGlobalState.procedure.sections.find(s => s.number === sectionNumber);
+    if (!defaultSec) return;
+    setEpidemiologyGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.number === sectionNumber ? { ...s, content: defaultSec.content } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approveEpidemiologyProcedure = (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setEpidemiologyGlobalState(prev => {
+      const nextApprovals = { ...prev.procedure.approvals };
+      if (role === 'MANAGER') {
+        nextApprovals.manager = { ...nextApprovals.manager, signed: true, signedAt: nowStr, token: `SIG-MGR-IND-${Date.now()}` };
+      } else if (role === 'SST_LEADER') {
+        nextApprovals.sstLeader = { ...nextApprovals.sstLeader, signed: true, signedAt: nowStr, token: `SIG-SST-IND-${Date.now()}` };
+      } else if (role === 'COPASST') {
+        nextApprovals.copasst = { ...nextApprovals.copasst, signed: true, signedAt: nowStr, token: `SIG-COP-IND-${Date.now()}` };
+      }
+      return {
+        ...prev,
+        procedure: {
+          ...prev.procedure,
+          approvals: nextApprovals
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['3.3.1', '3.3.2'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-indicadores-18sec']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma de aprobación de ${role} registrada en el Procedimiento PR-SGSST-IND-001`, 'success');
+  };
+
+  const registerEpidemiologyInRepository = () => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const docCode = 'PR-SGSST-IND-001';
+    const docTitle = 'Procedimiento Oficial para la Medición, Análisis y Divulgación de Indicadores Mínimos y Vigilancia del Ausentismo Laboral (18 Secciones)';
+    const description = 'Procedimiento normativo de 18 secciones conforme al Artículo 30 de la Resolución 0312 de 2019 y Decreto 1072/15 Art. 2.2.4.6.19-22 con archivo obligatorio a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'IND',
+      processId: 'IND',
+      processName: 'Medición de Indicadores y Vigilancia Epidemiológica',
+      typeCode: 'PR',
+      documentTypeId: 'PR',
+      typeName: 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST',
+      responsible: 'Marcela Rincón Ortiz',
+      authorName: 'Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '003',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 y Res. 0312 de 2019',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Fernando Ortiz Salazar (Gerente General)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['3.3.1', '3.3.2'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -7626,6 +7959,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetAtelProcedureSectionToDefault,
         approveAtelProcedure,
         registerAtelInRepository,
+
+        // Vigilancia Epidemiológica e Indicadores Mínimos (Estándares 3.3.1 y 3.3.2, Res. 0312 Art. 30)
+        epidemiologyGlobalState,
+        addAbsenteeismRecord,
+        updateAbsenteeismRecord,
+        updateMonthlyIndicatorAnalysis,
+        generateAcpmFromIndicatorAlert,
+        updateEpidemiologyProcedureSection,
+        resetEpidemiologyProcedureSectionToDefault,
+        approveEpidemiologyProcedure,
+        registerEpidemiologyInRepository,
 
         searchQuery,
         setSearchQuery,
