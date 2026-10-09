@@ -25,7 +25,8 @@ import {
   Scale,
   QrCode,
   ClipboardCheck,
-  ShoppingBag
+  ShoppingBag,
+  GitCompare
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -47,6 +48,7 @@ interface SstStandardDetailModalProps {
   onOpenLegalMatrix?: (tab?: string) => void;
   onOpenCommunication?: () => void;
   onOpenProcurement?: () => void;
+  onOpenChangeManagement?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -66,6 +68,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenLegalMatrix,
   onOpenCommunication,
   onOpenProcurement,
+  onOpenChangeManagement,
 }) => {
   const {
     evidences,
@@ -96,6 +99,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isLegalMatrixStandard = standard.code === '2.4.1' || standard.actionType === 'LEGAL_MATRIX';
   const isCommunicationStandard = standard.code === '2.5.1' || standard.actionType === 'COMMUNICATION';
   const isProcurementStandard = standard.code === '2.6.1' || standard.code === '2.7.1' || standard.actionType === 'PROCUREMENT';
+  const isChangeManagementStandard = standard.code === '2.8.1' || standard.actionType === 'CHANGE_MANAGEMENT';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -504,6 +508,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
                   <span>Ir a Adquisiciones & Contratistas (2.6.1 / 2.7.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isChangeManagementStandard && (
+            <div className="p-3.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <GitCompare className="w-5 h-5 text-purple-600 shrink-0" />
+                <span>
+                  <strong>Estándar 2.8.1 (Decreto 1072 Art. 2.2.4.6.26):</strong> Procedimiento de Gestión del Cambio (MOC), evaluación preliminar de peligros (GTC-45), concepto vinculante del COPASST, planes de transición y archivo a 20 años.
+                </span>
+              </div>
+              {(onOpenChangeManagement || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenChangeManagement) onOpenChangeManagement();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <GitCompare className="w-3.5 h-3.5" />
+                  <span>Ir a Gestión del Cambio (2.8.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

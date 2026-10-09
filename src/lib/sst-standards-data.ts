@@ -680,8 +680,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Solicitar procedimiento de gestión del cambio y formatos aplicados en modificaciones locativas o de maquinaria.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-procedimiento-cambio-001', 'evi-moc-records-2026', 'evi-repositorio-cambio-20y'],
+    actionType: 'CHANGE_MANAGEMENT',
+    notes: 'Procedimiento PR-SGSST-CAM-001 aprobado con firmas de Gerencia, Líder SST y COPASST. Solicitudes MOC con evaluación previa GTC-45 y verificación post-implementación.'
   },
   {
     id: 'std-2.9.1',

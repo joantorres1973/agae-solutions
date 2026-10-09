@@ -33,7 +33,8 @@ import {
   FolderArchive,
   Scale,
   MessageSquareShare,
-  ShoppingBag
+  ShoppingBag,
+  GitCompare
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
 import { SstHazardItem } from '@/types';
@@ -52,6 +53,7 @@ import { AccountabilityModule } from './accountability/AccountabilityModule';
 import { LegalMatrixModule } from './legal/LegalMatrixModule';
 import { CommunicationModule } from './communication/CommunicationModule';
 import { ProcurementContractorsModule } from './procurement/ProcurementContractorsModule';
+import { ChangeManagementModule } from './change-management/ChangeManagementModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -73,7 +75,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -467,6 +469,16 @@ export const SstModule: React.FC = () => {
             <ShoppingBag className="w-3.5 h-3.5" />
             <span>2.6 & 2.7 Compras y Contratistas</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('CHANGE_MANAGEMENT')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'CHANGE_MANAGEMENT' ? 'bg-purple-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <GitCompare className="w-3.5 h-3.5" />
+            <span>2.8.1 Gestión del Cambio</span>
+          </button>
         </div>
       </div>
 
@@ -706,6 +718,7 @@ export const SstModule: React.FC = () => {
               const isLegalMatrixStandard = std.code === '2.4.1' || std.actionType === 'LEGAL_MATRIX';
               const isCommunicationStandard = std.code === '2.5.1' || std.actionType === 'COMMUNICATION';
               const isProcurementStandard = std.code === '2.6.1' || std.code === '2.7.1' || std.actionType === 'PROCUREMENT';
+              const isChangeManagementStandard = std.code === '2.8.1' || std.actionType === 'CHANGE_MANAGEMENT';
 
               const action =
                 isPilaStandard ? (
@@ -871,6 +884,17 @@ export const SstModule: React.FC = () => {
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
                     <span>2.6 / 2.7 Compras & Contratistas</span>
+                  </button>
+                ) : isChangeManagementStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('CHANGE_MANAGEMENT');
+                    }}
+                    className={`${actionBtn} bg-purple-700 hover:bg-purple-600 text-white shadow-sm`}
+                  >
+                    <GitCompare className="w-3.5 h-3.5" />
+                    <span>2.8.1 Gestión del Cambio</span>
                   </button>
                 ) : std.actionType === 'RESPONSIBLE' ? (
                   <button type="button" onClick={() => setIsResponsibleModalOpen(true)} className={`${actionBtn} bg-orange-600 hover:bg-orange-500 text-white shadow-sm`}>
@@ -1544,6 +1568,13 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 16: GESTIÓN DEL CAMBIO (Estándar 2.8.1 - Dec. 1072 Art. 2.2.4.6.26) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'CHANGE_MANAGEMENT' && (
+        <ChangeManagementModule />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1592,6 +1623,7 @@ export const SstModule: React.FC = () => {
         onOpenLegalMatrix={() => setActiveSubTab('LEGAL_MATRIX')}
         onOpenCommunication={() => setActiveSubTab('COMMUNICATION')}
         onOpenProcurement={() => setActiveSubTab('PROCUREMENT')}
+        onOpenChangeManagement={() => setActiveSubTab('CHANGE_MANAGEMENT')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

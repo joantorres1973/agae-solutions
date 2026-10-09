@@ -116,7 +116,14 @@ import {
   ContractorWorker,
   HighRiskWorkPermit,
   ContractorPerformanceEvaluation,
-  SstConceptStatus
+  SstConceptStatus,
+  ChangeManagementRecord,
+  ChangeProcedure18Sections,
+  ChangeStatus,
+  PreChangeHazardAssessment,
+  CopasstConcept,
+  TransitionActionItem,
+  PostImplementationVerification
 } from '@/types';
 import { initialPilaRecords } from './mock-pila-data';
 import { initialCopasstGlobalState } from './copasst-mock-data';
@@ -148,6 +155,10 @@ import {
   initialProcurementState,
   calculateProcurementMetrics
 } from './procurement-mock';
+import {
+  initialChangeManagementRecords,
+  initialChangeProcedure18Sections
+} from './change-management-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -569,6 +580,23 @@ interface AppContextType {
   approveProcurementProcedure: (approverName: string) => void;
   registerProcurementInRepository: (type: 'PROCEDIMIENTO' | 'MANUAL_CONTRATISTAS' | 'EVALUACION_PERIODO') => void;
 
+  // Gestión del Cambio (Estándar 2.8.1, Dec. 1072 Art. 2.2.4.6.26)
+  changeManagementRecords: ChangeManagementRecord[];
+  changeProcedure: ChangeProcedure18Sections;
+  addChangeRequest: (request: Omit<ChangeManagementRecord, 'id' | 'code' | 'status' | 'hazardAssessments' | 'transitionPlan' | 'signatures' | 'retentionYears'>) => void;
+  updateChangeStatus: (id: string, newStatus: ChangeStatus) => void;
+  addHazardAssessmentToChange: (changeId: string, assessment: Omit<PreChangeHazardAssessment, 'id'>) => void;
+  registerCopasstConceptToChange: (changeId: string, concept: CopasstConcept) => void;
+  addTransitionActionItem: (changeId: string, item: Omit<TransitionActionItem, 'id' | 'status'>) => void;
+  toggleTransitionActionItem: (changeId: string, itemId: string, newStatus: TransitionActionItem['status']) => void;
+  completePostVerification: (changeId: string, verification: PostImplementationVerification) => void;
+  signChangeRequest: (changeId: string, role: 'MANAGER' | 'SST_LEADER') => void;
+  generateAcpmFromChange: (changeId: string, description: string, priority: 'ALTA' | 'CRITICA' | 'MEDIA', responsibleName: string, dueDate: string) => string;
+  updateChangeProcedureSection: (sectionNumber: number, content: string) => void;
+  resetChangeProcedureSectionToDefault: (sectionNumber: number) => void;
+  approveChangeProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
+  registerChangeInRepository: (changeId?: string) => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -651,6 +679,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Adquisiciones, Compras y Contratistas en SST (Estándares 2.6.1 y 2.7.1, Dec. 1072 Arts. 2.2.4.6.27 y 2.2.4.6.28)
   const [procurementState, setProcurementState] = useState<ProcurementContractorsState>(initialProcurementState);
+
+  // Gestión del Cambio (Estándar 2.8.1, Dec. 1072 Art. 2.2.4.6.26)
+  const [changeManagementRecords, setChangeManagementRecords] = useState<ChangeManagementRecord[]>(initialChangeManagementRecords);
+  const [changeProcedure, setChangeProcedure] = useState<ChangeProcedure18Sections>(initialChangeProcedure18Sections);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -6207,6 +6239,324 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Documento ${docCode} registrado exitosamente en el Repositorio Documental Central (2.2.1)`, 'success');
   };
 
+  // Gestión del Cambio (Estándar 2.8.1, Dec. 1072 Art. 2.2.4.6.26)
+  const addChangeRequest = (request: Omit<ChangeManagementRecord, 'id' | 'code' | 'status' | 'hazardAssessments' | 'transitionPlan' | 'signatures' | 'retentionYears'>) => {
+    const nextNum = changeManagementRecords.length + 1;
+    const code = `MOC-2026-${String(nextNum).padStart(3, '0')}`;
+    const newRecord: ChangeManagementRecord = {
+      ...request,
+      id: `moc-${Date.now()}`,
+      code,
+      status: 'SOLICITADO',
+      hazardAssessments: [],
+      transitionPlan: [],
+      retentionYears: 20,
+      signatures: {
+        managerSigned: false,
+        managerName: 'Lic. Fernando Ortiz Salazar',
+        sstLeaderSigned: false,
+        sstLeaderName: 'Ing. Marcela Rincón Ortiz',
+        sstLicense: 'LIC-SST-2023-08941'
+      }
+    };
+
+    setChangeManagementRecords(prev => [newRecord, ...prev]);
+    showNotification(`Solicitud de Cambio ${code} radicada exitosamente`, 'success');
+  };
+
+  const updateChangeStatus = (id: string, newStatus: ChangeStatus) => {
+    setChangeManagementRecords(prev => prev.map(c => c.id === id ? { ...c, status: newStatus } : c));
+    showNotification(`Estado de cambio actualizado a: ${newStatus}`, 'info');
+  };
+
+  const addHazardAssessmentToChange = (changeId: string, assessment: Omit<PreChangeHazardAssessment, 'id'>) => {
+    const newHazard: PreChangeHazardAssessment = {
+      ...assessment,
+      id: `hz-${Date.now()}`
+    };
+
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      const updatedHazards = [...c.hazardAssessments, newHazard];
+      return {
+        ...c,
+        hazardAssessments: updatedHazards,
+        status: c.status === 'SOLICITADO' ? 'EVALUACION_SST' : c.status
+      };
+    }));
+    showNotification('Evaluación de peligros pre-cambio agregada (GTC-45)', 'success');
+  };
+
+  const registerCopasstConceptToChange = (changeId: string, concept: CopasstConcept) => {
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      return {
+        ...c,
+        copasstConcept: concept,
+        status: concept.verdict === 'DESFAVORABLE' ? 'RECHAZADO' : 'APROBADO_CON_PLAN'
+      };
+    }));
+    showNotification(`Concepto del COPASST registrado (${concept.verdict})`, 'success');
+  };
+
+  const addTransitionActionItem = (changeId: string, item: Omit<TransitionActionItem, 'id' | 'status'>) => {
+    const newItem: TransitionActionItem = {
+      ...item,
+      id: `tra-${Date.now()}`,
+      status: 'PENDIENTE'
+    };
+
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      return {
+        ...c,
+        transitionPlan: [...c.transitionPlan, newItem]
+      };
+    }));
+    showNotification('Actividad de transición agregada al plan del cambio', 'success');
+  };
+
+  const toggleTransitionActionItem = (changeId: string, itemId: string, newStatus: TransitionActionItem['status']) => {
+    const nowStr = new Date().toISOString().substring(0, 10);
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      const updatedPlan = c.transitionPlan.map(item => {
+        if (item.id !== itemId) return item;
+        return {
+          ...item,
+          status: newStatus,
+          completionDate: newStatus === 'COMPLETADA' ? nowStr : undefined
+        };
+      });
+      const allCompleted = updatedPlan.every(i => i.status === 'COMPLETADA');
+      return {
+        ...c,
+        transitionPlan: updatedPlan,
+        status: allCompleted && c.status === 'APROBADO_CON_PLAN' ? 'EN_IMPLEMENTACION' : c.status
+      };
+    }));
+    showNotification(`Actividad de transición actualizada a: ${newStatus}`, 'info');
+  };
+
+  const completePostVerification = (changeId: string, verification: PostImplementationVerification) => {
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      return {
+        ...c,
+        postVerification: verification,
+        status: verification.isSuccessful ? 'CERRADO_EFECTIVO' : 'VERIFICACION_POST'
+      };
+    }));
+
+    if (verification.isSuccessful) {
+      setSstStandards(prev => prev.map(s => {
+        if (s.code === '2.8.1' || s.id === 'std-2.8.1') {
+          return {
+            ...s,
+            status: 'CUMPLE',
+            evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-cambio-001', 'evi-moc-records-2026']))
+          };
+        }
+        return s;
+      }));
+    }
+
+    showNotification('Verificación post-implementación guardada satisfactoriamente', 'success');
+  };
+
+  const signChangeRequest = (changeId: string, role: 'MANAGER' | 'SST_LEADER') => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      return {
+        ...c,
+        signatures: {
+          ...c.signatures,
+          ...(role === 'MANAGER' ? { managerSigned: true, managerDate: nowStr } : { sstLeaderSigned: true, sstLeaderDate: nowStr })
+        }
+      };
+    }));
+    showNotification(`Firma digital de ${role === 'MANAGER' ? 'Gerencia General' : 'Líder SST'} registrada`, 'success');
+  };
+
+  const generateAcpmFromChange = (changeId: string, description: string, priority: 'ALTA' | 'CRITICA' | 'MEDIA', responsibleName: string, dueDate: string): string => {
+    const targetMoc = changeManagementRecords.find(c => c.id === changeId);
+    if (!targetMoc) return '';
+
+    const nowStr = new Date().toISOString().substring(0, 10);
+    const newAcpmCode = `ACPM-MOC-2026-${String(acpmActions.length + 1).padStart(3, '0')}`;
+
+    const newAcpmAction: AcpmAction = {
+      id: `acpm-moc-${Date.now()}`,
+      code: newAcpmCode,
+      findingId: targetMoc.id,
+      findingCode: targetMoc.code,
+      title: `Plan de Acción Correctiva / Preventiva por Desviación en Gestión del Cambio (${targetMoc.code})`,
+      originModule: 'SST',
+      associatedRequirement: 'Estándar 2.8.1 / Dec. 1072 Art. 2.2.4.6.26 - Gestión del Cambio',
+      causeAnalysisMethod: '5_WHY',
+      rootCauses: [
+        `Desviación operativa o incidente presentado durante la ejecución del cambio ${targetMoc.code}: ${targetMoc.title}`,
+        'Falla o retraso en la implementación de barreras de ingeniería o administrativas previas al go-live.'
+      ],
+      immediateAction: 'Detención preventiva de operaciones del proceso modificado hasta validar re-adecuación de controles.',
+      correctiveAction: description,
+      responsibleName: responsibleName || 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
+      responsibleEmail: 'sst@agaesolutions.com',
+      dueDate,
+      priority: priority === 'CRITICA' ? 'ALTA' : priority,
+      status: 'ABIERTA',
+      evidences: [],
+      history: [
+        {
+          id: `hist-${Date.now()}`,
+          timestamp: nowStr,
+          userName: 'Ing. Marcela Rincón (SST)',
+          action: 'APERTURA',
+          newState: 'ABIERTA',
+          comment: `ACPM generada automáticamente desde la solicitud de cambio ${targetMoc.code}.`
+        }
+      ]
+    };
+
+    setAcpmActions(prev => [newAcpmAction, ...prev]);
+
+    setChangeManagementRecords(prev => prev.map(c => {
+      if (c.id !== changeId) return c;
+      return {
+        ...c,
+        linkedAcpmId: newAcpmAction.id
+      };
+    }));
+
+    showNotification(`Acción Correctiva ${newAcpmCode} vinculada al cambio ${targetMoc.code}`, 'success');
+    return newAcpmAction.id;
+  };
+
+  const updateChangeProcedureSection = (sectionNumber: number, content: string) => {
+    setChangeProcedure(prev => ({
+      ...prev,
+      sections: prev.sections.map(s => s.number === sectionNumber ? { ...s, content } : s)
+    }));
+    showNotification(`Sección ${sectionNumber} del procedimiento de Gestión del Cambio actualizada`, 'success');
+  };
+
+  const resetChangeProcedureSectionToDefault = (sectionNumber: number) => {
+    const defaultSec = initialChangeProcedure18Sections.sections.find(s => s.number === sectionNumber);
+    if (!defaultSec) return;
+    setChangeProcedure(prev => ({
+      ...prev,
+      sections: prev.sections.map(s => s.number === sectionNumber ? { ...s, content: defaultSec.content } : s)
+    }));
+    showNotification(`Sección ${sectionNumber} restablecida al texto normativo original`, 'info');
+  };
+
+  const approveChangeProcedure = (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setChangeProcedure(prev => {
+      const nextApprovals = { ...prev.approvals };
+      if (role === 'MANAGER') {
+        nextApprovals.manager = { ...nextApprovals.manager, signed: true, signedAt: nowStr, token: `SIG-MGR-CAM-${Date.now()}` };
+      } else if (role === 'SST_LEADER') {
+        nextApprovals.sstLeader = { ...nextApprovals.sstLeader, signed: true, signedAt: nowStr, token: `SIG-SST-CAM-${Date.now()}` };
+      } else if (role === 'COPASST') {
+        nextApprovals.copasst = { ...nextApprovals.copasst, signed: true, signedAt: nowStr, token: `SIG-COP-CAM-${Date.now()}` };
+      }
+      return {
+        ...prev,
+        approvals: nextApprovals
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.8.1' || s.id === 'std-2.8.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-cambio-001']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma de aprobación de ${role} registrada en el Procedimiento PR-SGSST-CAM-001`, 'success');
+  };
+
+  const registerChangeInRepository = (changeId?: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const targetMoc = changeId ? changeManagementRecords.find(c => c.id === changeId) : null;
+    const docCode = targetMoc ? `MOC-${targetMoc.code}` : 'PR-SGSST-CAM-001';
+    const docTitle = targetMoc
+      ? `Expediente Oficial de Gestión del Cambio: ${targetMoc.title} (${targetMoc.code})`
+      : 'Procedimiento Oficial para la Gestión del Cambio en SST (PR-SGSST-CAM-001)';
+    const description = targetMoc
+      ? `Expediente regulatorio completo de cambio ${targetMoc.category} con evaluación de peligros GTC-45, acta COPASST, plan de transición y verificación post-implementación.`
+      : 'Procedimiento de 18 secciones conforme al Decreto 1072/15 Art. 2.2.4.6.26 y Resolución 0312/19 Estándar 2.8.1.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-cambio-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'CAM',
+      processId: 'CAM',
+      processName: 'Gestión del Cambio',
+      typeCode: targetMoc ? 'RG' : 'PR',
+      documentTypeId: targetMoc ? 'RG' : 'PR',
+      typeName: targetMoc ? 'Registro MOC' : 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Responsable SG-SST',
+      responsible: 'Marcela Rincón Ortiz',
+      authorName: 'Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: targetMoc ? '001' : '003',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 y Art. 2.2.4.6.26',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Repositorio Documental Central AGAE SOLUTIONS',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Fernando Ortiz Salazar',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    if (changeId) {
+      setChangeManagementRecords(prev => prev.map(c => c.id === changeId ? { ...c, repositoryDocId: newDoc.id } : c));
+    }
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.8.1' || s.id === 'std-2.8.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-cambio-001', 'evi-repositorio-cambio-20y']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Expediente ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -6470,6 +6820,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetProcurementProcedureSectionToDefault,
         approveProcurementProcedure,
         registerProcurementInRepository,
+
+        // Gestión del Cambio (Estándar 2.8.1, Dec. 1072 Art. 2.2.4.6.26)
+        changeManagementRecords,
+        changeProcedure,
+        addChangeRequest,
+        updateChangeStatus,
+        addHazardAssessmentToChange,
+        registerCopasstConceptToChange,
+        addTransitionActionItem,
+        toggleTransitionActionItem,
+        completePostVerification,
+        signChangeRequest,
+        generateAcpmFromChange,
+        updateChangeProcedureSection,
+        resetChangeProcedureSectionToDefault,
+        approveChangeProcedure,
+        registerChangeInRepository,
 
         searchQuery,
         setSearchQuery,

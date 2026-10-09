@@ -12,6 +12,7 @@ export * from './accountability';
 export * from './legal-matrix';
 export * from './communication';
 export * from './procurement';
+export * from './change-management';
 
 export type ModuleType = 
   | 'SST'
