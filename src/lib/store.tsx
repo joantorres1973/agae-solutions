@@ -123,7 +123,13 @@ import {
   PreChangeHazardAssessment,
   CopasstConcept,
   TransitionActionItem,
-  PostImplementationVerification
+  PostImplementationVerification,
+  OccupationalHealthState,
+  OccupationalMedicalExamRecord,
+  ProfesiogramItem,
+  MedicalRestrictionCase,
+  HealthPromotionProgram,
+  HygieneSanitationInspection
 } from '@/types';
 import { initialPilaRecords } from './mock-pila-data';
 import { initialCopasstGlobalState } from './copasst-mock-data';
@@ -159,6 +165,7 @@ import {
   initialChangeManagementRecords,
   initialChangeProcedure18Sections
 } from './change-management-mock';
+import { initialOccupationalHealthState } from './occupational-health-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -597,6 +604,23 @@ interface AppContextType {
   approveChangeProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
   registerChangeInRepository: (changeId?: string) => void;
 
+  // Gestión de la Salud y Medicina Laboral (Estándares 3.1.1 al 3.1.9, Dec. 1072 Art. 2.2.4.6.24)
+  occupationalHealthState: OccupationalHealthState;
+  addOccupationalExam: (exam: Omit<OccupationalMedicalExamRecord, 'id' | 'status'>) => void;
+  updateOccupationalExam: (id: string, updates: Partial<OccupationalMedicalExamRecord>) => void;
+  addProfesiogramItem: (item: Omit<ProfesiogramItem, 'id'>) => void;
+  updateProfesiogramItem: (id: string, updates: Partial<ProfesiogramItem>) => void;
+  transmitProfesiogramToIps: (id: string) => void;
+  addMedicalRestriction: (res: Omit<MedicalRestrictionCase, 'id'>) => void;
+  updateMedicalRestriction: (id: string, updates: Partial<MedicalRestrictionCase>) => void;
+  generateAcpmFromRestriction: (restrictionId: string, description: string, responsibleName: string, dueDate: string) => string;
+  addHealthPromotionSession: (programId: string, participants: number) => void;
+  addHygieneInspection: (insp: Omit<HygieneSanitationInspection, 'id'>) => void;
+  updateHealthProcedureSection: (sectionNumber: number, content: string) => void;
+  resetHealthProcedureSectionToDefault: (sectionNumber: number) => void;
+  approveHealthProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
+  registerHealthInRepository: (type: 'DIAGNOSTICO' | 'PROFESIOGRAMA' | 'CONVENIO_CUSTODIA' | 'PROCEDIMIENTO') => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -683,6 +707,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Gestión del Cambio (Estándar 2.8.1, Dec. 1072 Art. 2.2.4.6.26)
   const [changeManagementRecords, setChangeManagementRecords] = useState<ChangeManagementRecord[]>(initialChangeManagementRecords);
   const [changeProcedure, setChangeProcedure] = useState<ChangeProcedure18Sections>(initialChangeProcedure18Sections);
+
+  // Gestión de la Salud y Medicina Laboral (Estándares 3.1.1 al 3.1.9, Dec. 1072 Art. 2.2.4.6.24)
+  const [occupationalHealthState, setOccupationalHealthState] = useState<OccupationalHealthState>(initialOccupationalHealthState);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -6557,6 +6584,401 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Expediente ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
   };
 
+  // Gestión de la Salud y Medicina Laboral (Estándares 3.1.1 al 3.1.9, Dec. 1072 Art. 2.2.4.6.24)
+  const addOccupationalExam = (examData: Omit<OccupationalMedicalExamRecord, 'id' | 'status'>) => {
+    const today = new Date().toISOString().substring(0, 10);
+    const dueDate = examData.nextDueDate;
+    let status: 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' = 'VIGENTE';
+    if (dueDate < today) {
+      status = 'VENCIDO';
+    } else {
+      const diffDays = Math.ceil((new Date(dueDate).getTime() - new Date(today).getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays <= 30) status = 'POR_VENCER';
+    }
+    const newExam: OccupationalMedicalExamRecord = {
+      ...examData,
+      id: `exam-${Date.now()}`,
+      status
+    };
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      exams: [newExam, ...prev.exams]
+    }));
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.1.2' || s.id === 'std-3.1.2' || s.code === '3.1.4' || s.id === 'std-3.1.4') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-eval-medica-reg']))
+        };
+      }
+      return s;
+    }));
+    showNotification(`Evaluación médica ocupacional para ${examData.workerName} registrada exitosamente`, 'success');
+  };
+
+  const updateOccupationalExam = (id: string, updates: Partial<OccupationalMedicalExamRecord>) => {
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      exams: prev.exams.map(e => e.id === id ? { ...e, ...updates } : e)
+    }));
+    showNotification('Evaluación médica actualizada exitosamente', 'info');
+  };
+
+  const addProfesiogramItem = (itemData: Omit<ProfesiogramItem, 'id'>) => {
+    const newItem: ProfesiogramItem = {
+      ...itemData,
+      id: `prof-${Date.now()}`
+    };
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      profesiograms: [...prev.profesiograms, newItem]
+    }));
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.1.3' || s.id === 'std-3.1.3') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-profesiograma-reg']))
+        };
+      }
+      return s;
+    }));
+    showNotification(`Perfil profesiográfico para ${itemData.positionTitle} añadido`, 'success');
+  };
+
+  const updateProfesiogramItem = (id: string, updates: Partial<ProfesiogramItem>) => {
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      profesiograms: prev.profesiograms.map(p => p.id === id ? { ...p, ...updates } : p)
+    }));
+    showNotification('Profesiograma actualizado', 'info');
+  };
+
+  const transmitProfesiogramToIps = (id: string) => {
+    const today = new Date().toISOString().substring(0, 10);
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      profesiograms: prev.profesiograms.map(p => p.id === id ? {
+        ...p,
+        formalTransmissionDate: today,
+        ipsAcknowledgementReceived: true
+      } : p)
+    }));
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.1.3' || s.id === 'std-3.1.3') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-radicacion-ips-profesiograma']))
+        };
+      }
+      return s;
+    }));
+    showNotification('Profesiograma formalmente transmitido y radicado ante la IPS con constancia legal', 'success');
+  };
+
+  const addMedicalRestriction = (resData: Omit<MedicalRestrictionCase, 'id'>) => {
+    const newRes: MedicalRestrictionCase = {
+      ...resData,
+      id: `rest-${Date.now()}`
+    };
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      restrictions: [newRes, ...prev.restrictions]
+    }));
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.1.5' || s.id === 'std-3.1.5') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-restriccion-medica-seguimiento']))
+        };
+      }
+      return s;
+    }));
+    showNotification(`Caso de restricción/recomendación médica para ${resData.workerName} registrado`, 'success');
+  };
+
+  const updateMedicalRestriction = (id: string, updates: Partial<MedicalRestrictionCase>) => {
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      restrictions: prev.restrictions.map(r => r.id === id ? { ...r, ...updates } : r)
+    }));
+    showNotification('Seguimiento de restricción actualizado', 'info');
+  };
+
+  const generateAcpmFromRestriction = (
+    restrictionId: string,
+    description: string,
+    responsibleName: string,
+    dueDate: string
+  ): string => {
+    const targetRest = occupationalHealthState.restrictions.find(r => r.id === restrictionId);
+    if (!targetRest) {
+      showNotification('Restricción médica no encontrada', 'warning');
+      return '';
+    }
+    const count = acpmActions.length + 1;
+    const newAcpmCode = `ACPM-MED-2026-${String(count).padStart(3, '0')}`;
+    const nowStr = new Date().toISOString().substring(0, 10);
+
+    const newAcpmAction: AcpmAction = {
+      id: `acpm-med-${Date.now()}`,
+      code: newAcpmCode,
+      findingId: targetRest.id,
+      findingCode: `MED-REST-${targetRest.workerId}`,
+      title: `Plan de Adaptación de Puesto / Subsanación de Restricciones: ${targetRest.workerName}`,
+      originModule: 'SST',
+      associatedRequirement: 'Estándar 3.1.5 / Dec. 1072 Art. 2.2.4.6.24 - Custodia y Restricciones Médicas',
+      causeAnalysisMethod: '5_WHY',
+      rootCauses: [
+        `Restricciones médicas emitidas por ${targetRest.issuingEntity} (${targetRest.entityName}) para el colaborador ${targetRest.workerName}: ${targetRest.detailedRestrictions}`,
+        'Necesidad de adecuación ergonómica y ajustes al puesto de trabajo para evitar progresión de patología o pérdida de capacidad laboral.'
+      ],
+      immediateAction: 'Notificación al jefe inmediato e implementación preventiva de pausas dirigidas y limitación de cargas.',
+      correctiveAction: description || `Ejecución de adaptación ergonómica: ${targetRest.adaptationsImplemented}`,
+      responsibleName: responsibleName || 'Ing. Marcela Rincón (Líder SST)',
+      responsibleEmail: 'sst@agaesolutions.com',
+      dueDate,
+      priority: 'ALTA',
+      status: 'ABIERTA',
+      evidences: [],
+      history: [
+        {
+          id: `hist-${Date.now()}`,
+          timestamp: nowStr,
+          userName: 'Ing. Marcela Rincón (SST)',
+          action: 'APERTURA',
+          newState: 'ABIERTA',
+          comment: `ACPM generada automáticamente desde el caso de restricción médica de ${targetRest.workerName}.`
+        }
+      ]
+    };
+
+    setAcpmActions(prev => [newAcpmAction, ...prev]);
+
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      restrictions: prev.restrictions.map(r => r.id === restrictionId ? {
+        ...r,
+        linkedAcpmId: newAcpmAction.id,
+        followUpStatus: 'ACPM_ABIERTA'
+      } : r)
+    }));
+
+    showNotification(`Acción Correctiva ${newAcpmCode} vinculada al caso médico de ${targetRest.workerName}`, 'success');
+    return newAcpmAction.id;
+  };
+
+  const addHealthPromotionSession = (programId: string, participants: number) => {
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      promotions: prev.promotions.map(p => {
+        if (p.id !== programId) return p;
+        const newExecuted = p.executedSessions + 1;
+        const newParticipants = p.participantsCount + participants;
+        const newCoverage = Math.min(100, Math.round((newParticipants / p.targetWorkers) * 100));
+        return {
+          ...p,
+          executedSessions: newExecuted,
+          participantsCount: newParticipants,
+          coveragePercentage: newCoverage,
+          status: newCoverage >= 90 ? 'COMPLETADO' : 'EN_EJECUCION'
+        };
+      })
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.1.7' || s.id === 'std-3.1.7') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-promocion-salud-sesion']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Sesión de programa de promoción de la salud registrada (+${participants} trabajadores)`, 'success');
+  };
+
+  const addHygieneInspection = (inspData: Omit<HygieneSanitationInspection, 'id'>) => {
+    const newInsp: HygieneSanitationInspection = {
+      ...inspData,
+      id: `hyg-${Date.now()}`
+    };
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      hygiene: [newInsp, ...prev.hygiene]
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.1.8' || s.id === 'std-3.1.8' || s.code === '3.1.9' || s.id === 'std-3.1.9') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-inspeccion-saneamiento-agua']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification('Inspección de saneamiento básico, agua potable y residuos registrada exitosamente', 'success');
+  };
+
+  const updateHealthProcedureSection = (sectionNumber: number, content: string) => {
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.number === sectionNumber ? { ...s, content } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} del procedimiento de Medicina Laboral actualizada`, 'success');
+  };
+
+  const resetHealthProcedureSectionToDefault = (sectionNumber: number) => {
+    const defaultSec = initialOccupationalHealthState.procedure.sections.find(s => s.number === sectionNumber);
+    if (!defaultSec) return;
+    setOccupationalHealthState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.number === sectionNumber ? { ...s, content: defaultSec.content } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approveHealthProcedure = (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setOccupationalHealthState(prev => {
+      const nextApprovals = { ...prev.procedure.approvals };
+      if (role === 'MANAGER') {
+        nextApprovals.manager = { ...nextApprovals.manager, signed: true, signedAt: nowStr, token: `SIG-MGR-MED-${Date.now()}` };
+      } else if (role === 'SST_LEADER') {
+        nextApprovals.sstLeader = { ...nextApprovals.sstLeader, signed: true, signedAt: nowStr, token: `SIG-SST-MED-${Date.now()}` };
+      } else if (role === 'COPASST') {
+        nextApprovals.copasst = { ...nextApprovals.copasst, signed: true, signedAt: nowStr, token: `SIG-COP-MED-${Date.now()}` };
+      }
+      return {
+        ...prev,
+        procedure: {
+          ...prev.procedure,
+          approvals: nextApprovals
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-salud-18sec']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma de aprobación de ${role} registrada en el Procedimiento PR-SGSST-MED-001`, 'success');
+  };
+
+  const registerHealthInRepository = (type: 'DIAGNOSTICO' | 'PROFESIOGRAMA' | 'CONVENIO_CUSTODIA' | 'PROCEDIMIENTO') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    let docCode = '';
+    let docTitle = '';
+    let description = '';
+    let stdCodes: string[] = [];
+
+    switch (type) {
+      case 'DIAGNOSTICO':
+        docCode = 'INF-SGSST-MED-001';
+        docTitle = 'Diagnóstico Integral de Condiciones de Salud y Perfil Sociodemográfico';
+        description = 'Informe epidemiológico institucional consolidado por IPS médica con perfil sociodemográfico, morbilidad sentida y pirámide de aptitud.';
+        stdCodes = ['3.1.1'];
+        break;
+      case 'PROFESIOGRAMA':
+        docCode = 'MAT-SGSST-MED-002';
+        docTitle = 'Matriz Institucional de Profesiogramas y Perfiles Médicos de Ingreso, Periódico y Egreso';
+        description = 'Matriz técnica de requerimientos médicos y paraclínicos por perfil de cargo transmitida formalmente a la IPS prestadora de servicios de salud.';
+        stdCodes = ['3.1.3', '3.1.4'];
+        break;
+      case 'CONVENIO_CUSTODIA':
+        docCode = 'CON-SGSST-MED-003';
+        docTitle = 'Convenio de Custodia y Reserva Legal de Historias Clínicas Ocupacionales';
+        description = 'Certificación formal y acuerdo de custodia de historias clínicas con IPS licenciada en cumplimiento estricto de la Resolución 1918 de 2009.';
+        stdCodes = ['3.1.6'];
+        break;
+      case 'PROCEDIMIENTO':
+        docCode = 'PR-SGSST-MED-001';
+        docTitle = 'Procedimiento Oficial para la Gestión de la Salud y Medicina Laboral (18 Secciones)';
+        description = 'Procedimiento normativo integral bajo Decreto 1072/15 Art. 2.2.4.6.24 y Resoluciones 2346/07, 1918/09, 2400/79 y 2184/19 con archivo a 20 años.';
+        stdCodes = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'];
+        break;
+    }
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'MED',
+      processId: 'MED',
+      processName: 'Medicina Laboral y Gestión de la Salud',
+      typeCode: docCode.startsWith('PR') ? 'PR' : (docCode.startsWith('MAT') ? 'MAT' : 'INF'),
+      documentTypeId: docCode.startsWith('PR') ? 'PR' : (docCode.startsWith('MAT') ? 'MAT' : 'INF'),
+      typeName: docCode.startsWith('PR') ? 'Procedimiento' : (docCode.startsWith('MAT') ? 'Matriz' : 'Informe Epidemiológico'),
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Médico Laboral / Líder SG-SST',
+      responsible: 'Dra. Carolina Villa Restrepo / Marcela Rincón',
+      authorName: 'Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '001',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 y Res. 2346 de 2007 Art. 13',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'CONFIDENCIAL_MEDICO',
+      physicalLocation: 'IPS Prestadora de Servicios de Salud Ocupacional (Historias Clínicas) / Repositorio Digital AGAE',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Fernando Ortiz Salazar (Gerente General)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (stdCodes.includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Expediente ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -6837,6 +7259,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetChangeProcedureSectionToDefault,
         approveChangeProcedure,
         registerChangeInRepository,
+
+        // Gestión de la Salud y Medicina Laboral (Estándares 3.1.1 al 3.1.9, Dec. 1072 Art. 2.2.4.6.24)
+        occupationalHealthState,
+        addOccupationalExam,
+        updateOccupationalExam,
+        addProfesiogramItem,
+        updateProfesiogramItem,
+        transmitProfesiogramToIps,
+        addMedicalRestriction,
+        updateMedicalRestriction,
+        generateAcpmFromRestriction,
+        addHealthPromotionSession,
+        addHygieneInspection,
+        updateHealthProcedureSection,
+        resetHealthProcedureSectionToDefault,
+        approveHealthProcedure,
+        registerHealthInRepository,
 
         searchQuery,
         setSearchQuery,

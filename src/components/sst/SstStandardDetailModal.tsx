@@ -26,7 +26,8 @@ import {
   QrCode,
   ClipboardCheck,
   ShoppingBag,
-  GitCompare
+  GitCompare,
+  HeartPulse
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -49,6 +50,7 @@ interface SstStandardDetailModalProps {
   onOpenCommunication?: () => void;
   onOpenProcurement?: () => void;
   onOpenChangeManagement?: () => void;
+  onOpenHealth?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -69,6 +71,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenCommunication,
   onOpenProcurement,
   onOpenChangeManagement,
+  onOpenHealth,
 }) => {
   const {
     evidences,
@@ -100,6 +103,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isCommunicationStandard = standard.code === '2.5.1' || standard.actionType === 'COMMUNICATION';
   const isProcurementStandard = standard.code === '2.6.1' || standard.code === '2.7.1' || standard.actionType === 'PROCUREMENT';
   const isChangeManagementStandard = standard.code === '2.8.1' || standard.actionType === 'CHANGE_MANAGEMENT';
+  const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(standard.code) || standard.actionType === 'HEALTH';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -534,6 +538,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <GitCompare className="w-3.5 h-3.5" />
                   <span>Ir a Gestión del Cambio (2.8.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isHealthStandard && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <HeartPulse className="w-5 h-5 text-emerald-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 3.1 - Medicina Laboral):</strong> Diagnóstico epidemiológico, profesiograma con radicación IPS, paraclínicos, custodia legal HC (Res. 1918/09), restricciones con ACPM y saneamiento básico (IRCA).
+                </span>
+              </div>
+              {(onOpenHealth || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenHealth) onOpenHealth();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <HeartPulse className="w-3.5 h-3.5" />
+                  <span>Ir a Salud & Medicina Laboral (3.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

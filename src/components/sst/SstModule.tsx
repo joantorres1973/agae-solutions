@@ -54,6 +54,7 @@ import { LegalMatrixModule } from './legal/LegalMatrixModule';
 import { CommunicationModule } from './communication/CommunicationModule';
 import { ProcurementContractorsModule } from './procurement/ProcurementContractorsModule';
 import { ChangeManagementModule } from './change-management/ChangeManagementModule';
+import { OccupationalHealthModule } from './health/OccupationalHealthModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -75,7 +76,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -479,6 +480,16 @@ export const SstModule: React.FC = () => {
             <GitCompare className="w-3.5 h-3.5" />
             <span>2.8.1 Gestión del Cambio</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('HEALTH')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'HEALTH' ? 'bg-emerald-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <HeartPulse className="w-3.5 h-3.5" />
+            <span>3.1 Salud & Medicina Laboral</span>
+          </button>
         </div>
       </div>
 
@@ -719,6 +730,7 @@ export const SstModule: React.FC = () => {
               const isCommunicationStandard = std.code === '2.5.1' || std.actionType === 'COMMUNICATION';
               const isProcurementStandard = std.code === '2.6.1' || std.code === '2.7.1' || std.actionType === 'PROCUREMENT';
               const isChangeManagementStandard = std.code === '2.8.1' || std.actionType === 'CHANGE_MANAGEMENT';
+              const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(std.code) || std.actionType === 'HEALTH';
 
               const action =
                 isPilaStandard ? (
@@ -895,6 +907,17 @@ export const SstModule: React.FC = () => {
                   >
                     <GitCompare className="w-3.5 h-3.5" />
                     <span>2.8.1 Gestión del Cambio</span>
+                  </button>
+                ) : isHealthStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('HEALTH');
+                    }}
+                    className={`${actionBtn} bg-emerald-700 hover:bg-emerald-600 text-white shadow-sm`}
+                  >
+                    <HeartPulse className="w-3.5 h-3.5" />
+                    <span>3.1 Salud & Medicina Laboral</span>
                   </button>
                 ) : std.actionType === 'RESPONSIBLE' ? (
                   <button type="button" onClick={() => setIsResponsibleModalOpen(true)} className={`${actionBtn} bg-orange-600 hover:bg-orange-500 text-white shadow-sm`}>
@@ -1575,6 +1598,13 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 17: GESTIÓN DE LA SALUD Y MEDICINA LABORAL (Estándares 3.1.1 al 3.1.9) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'HEALTH' && (
+        <OccupationalHealthModule />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1624,6 +1654,7 @@ export const SstModule: React.FC = () => {
         onOpenCommunication={() => setActiveSubTab('COMMUNICATION')}
         onOpenProcurement={() => setActiveSubTab('PROCUREMENT')}
         onOpenChangeManagement={() => setActiveSubTab('CHANGE_MANAGEMENT')}
+        onOpenHealth={() => setActiveSubTab('HEALTH')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

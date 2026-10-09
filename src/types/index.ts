@@ -13,6 +13,7 @@ export * from './legal-matrix';
 export * from './communication';
 export * from './procurement';
 export * from './change-management';
+export * from './occupational-health';
 
 export type ModuleType = 
   | 'SST'

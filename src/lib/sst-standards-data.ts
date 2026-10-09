@@ -700,8 +700,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar mecanismos físicos y digitales donde los trabajadores consultan el SG-SST.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-repositorio-documental-20y', 'evi-matriz-comunicacion-2026', 'evi-qr-consulta-trabajadores'],
+    actionType: 'COMMUNICATION',
+    notes: 'Garantizado el acceso digital mediante la app móvil y Centro Móvil QR, cartelera digital y terminales de consulta en sedes operativas.'
   },
   {
     id: 'std-2.10.1',
@@ -719,8 +720,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar manual de procedimientos operativos estandarizados (POE) de seguridad con registro de socialización.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-manual-poe-2026', 'evi-socializacion-instructivos-2026'],
+    actionType: 'DOCUMENTATION',
+    notes: 'Manual de Procedimientos Operativos Estandarizados (POE) y fichas técnicas de seguridad controladas en el repositorio y socializadas.'
   },
 
   // ==========================================
@@ -743,8 +745,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Solicitar informe consolidado de condiciones de salud anual emitido por la IPS médica con perfil sociodemográfico.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-diagnostico-salud-2026', 'evi-procedimiento-salud-001', 'evi-inf-sgsst-med-001-20y'],
+    actionType: 'HEALTH',
+    notes: 'Informe institucional de diagnóstico epidemiológico y sociodemográfico consolidado para 64 trabajadores (100% cobertura) con pirámide de aptitud y morbilidad sentida.'
   },
   {
     id: 'std-3.1.2',
@@ -762,8 +765,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar profesiograma y certificados de aptitud médica ocupacional emitidos por médico con licencia en SST.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-evaluaciones-medicas-2026', 'evi-certificados-aptitud-ips', 'evi-procedimiento-salud-001'],
+    actionType: 'HEALTH',
+    notes: 'Evaluaciones médicas ocupacionales de ingreso, periódicas y post-incapacidad al 100% con conceptos de aptitud emitidos por médico especialista con licencia en SST.'
   },
   {
     id: 'std-3.1.3',
@@ -781,8 +785,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar constancia de remisión del profesiograma y matriz de peligros al médico evaluador de la IPS.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-profesiograma-cargos-2026', 'evi-radicacion-ips-profesiograma', 'evi-mat-sgsst-med-002-20y'],
+    actionType: 'HEALTH',
+    notes: 'Matriz profesiográfica institucional formalmente transmitida y radicada ante la IPS evaluadora con constancia de recibido y acuse técnico.'
   },
   {
     id: 'std-3.1.4',
@@ -800,8 +805,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Verificar conceptos de aptitud médica donde se evidencia la realización de paraclínicos acordes a los riesgos.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-paraclinicos-audiometria-visio', 'evi-espirometria-osteomuscular', 'evi-tamizaje-alturas-res4272'],
+    actionType: 'HEALTH',
+    notes: 'Pruebas paraclínicas ejecutadas con énfasis por riesgo: audiometría tonal, visiometría, espirometría, osteomuscular y aptitud médica para trabajo seguro en alturas (Res. 4272/21).'
   },
   {
     id: 'std-3.1.5',
@@ -819,8 +825,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Solicitar carta de custodia de historias clínicas suscrita por la IPS médica y verificar que en la empresa solo reposen certificados de aptitud.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-convenio-custodia-hc-1918', 'evi-certificacion-ips-custodia', 'evi-con-sgsst-med-003-20y'],
+    actionType: 'HEALTH',
+    notes: 'Convenio interinstitucional formal suscrito con la IPS médica licenciada garantizando la reserva legal estricta bajo la Resolución 1918 de 2009. La empresa solo archiva certificados de aptitud.'
   },
   {
     id: 'std-3.1.6',
@@ -838,8 +845,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar matriz de seguimiento a casos médicos con constancia de entrega de recomendaciones al jefe inmediato y al trabajador.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-matriz-restricciones-2026', 'evi-actas-compromiso-supervisores', 'evi-acpm-adaptacion-puestos'],
+    actionType: 'HEALTH',
+    notes: 'Matriz activa de seguimiento a restricciones y recomendaciones con actas suscritas por jefes inmediatos y trabajadores, articulada con planes de adaptación de puesto y ACPM.'
   },
   {
     id: 'std-3.1.7',
@@ -857,8 +865,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar registros de jornadas de salud, pausas activas, talleres de nutrición y campañas de prevención de tabaquismo.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-programas-promocion-salud-2026', 'evi-sve-biomecanico-cardio', 'evi-pausas-activas-registros'],
+    actionType: 'HEALTH',
+    notes: '4 Programas de promoción y prevención implementados: riesgo cardiovascular/metabólico, pausas activas e higiene postural, prevención antitabaco/alcohol y salud visual.'
   },
   {
     id: 'std-3.1.8',
@@ -876,8 +885,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Verificar análisis microbiológico y fisicoquímico de agua potable y condiciones de higiene de las baterías sanitarias.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-inspeccion-baterias-sanitarias', 'evi-analisis-agua-irca-2026', 'evi-certificado-potabilidad-ideam'],
+    actionType: 'HEALTH',
+    notes: 'Baterías sanitarias conformes a la relación legal 1 por cada 15 trabajadores por sexo. Informe de ensayo de agua potable con IRCA 2.8% (Sin Riesgo / Apta para consumo humano).'
   },
   {
     id: 'std-3.1.9',
@@ -895,8 +905,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar certificados de disposición final de residuos peligrosos (RESPEL) y registro en PGIRS.',
     status: 'CUMPLE',
-    evidenceIds: ['evi-002'],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-certificados-respel-2026', 'evi-pgirs-codigo-colores-2184', 'evi-manifiesto-carga-gestor-ambiental'],
+    actionType: 'HEALTH',
+    notes: 'Plan de Gestión Integral de Residuos (PGIRS) con código nacional de colores Res. 2184/19 (blanco, negro, verde) y certificados de disposición final y manifiestos de RESPEL con gestor autorizado.'
   },
   {
     id: 'std-3.2.1',
