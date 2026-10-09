@@ -925,8 +925,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar los FURAT y FUREL radicados dentro de los dos días hábiles posteriores al evento.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-furat-radicado-arl', 'evi-furel-radicado-eps', 'evi-procedimiento-inv-18sec', 'evi-repositorio-inv-20y'],
+    actionType: 'ATEL',
+    notes: 'Reportes oficiales en formato FURAT y FUREL radicados ante ARL Positiva y EPS dentro de las 48 horas hábiles normativas (Res. 156/2005 y Dec. 1072/15 Art. 2.2.4.6.32).'
   },
   {
     id: 'std-3.2.2',
@@ -944,8 +945,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar informes de investigación en formato Resolución 1401 de 2007 con análisis de causas tipo Espina de Pescado / Árbol de causas y firmas del COPASST.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'COPASST'
+    evidenceIds: ['evi-investigacion-res1401', 'evi-equipo-tripartito-sst', 'evi-ishikawa-5whys', 'evi-acpm-vinculada-inv', 'evi-remision-arl-graves'],
+    actionType: 'ATEL',
+    notes: 'Investigaciones técnicas en 15 días calendario por equipo investigador tripartito (Líder SST con Licencia vigente, Jefe de Área y Presidente COPASST), metodologías Ishikawa 6M y 5 Porqués, vinculación automática a ACPM y remisión formal a ARL Positiva.'
   },
   {
     id: 'std-3.2.3',
@@ -963,8 +965,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar matriz consolidada de eventos con causas, días de incapacidad y partes del cuerpo afectadas.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-registro-estadistico-mensual-k240k', 'evi-indicadores-if-is-ili', 'evi-tablero-caracterizacion-lesiones'],
+    actionType: 'ATEL',
+    notes: 'Registro estadístico mensual consolidado con cálculo normativo de Índice de Frecuencia (IF), Índice de Severidad (IS) e ILI con constante K = 240.000 HHT conforme a la Resolución 0312 de 2019 Art. 30.'
   },
   {
     id: 'std-3.3.1',

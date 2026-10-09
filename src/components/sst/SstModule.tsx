@@ -34,7 +34,8 @@ import {
   Scale,
   MessageSquareShare,
   ShoppingBag,
-  GitCompare
+  GitCompare,
+  ShieldAlert
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
 import { SstHazardItem } from '@/types';
@@ -55,6 +56,7 @@ import { CommunicationModule } from './communication/CommunicationModule';
 import { ProcurementContractorsModule } from './procurement/ProcurementContractorsModule';
 import { ChangeManagementModule } from './change-management/ChangeManagementModule';
 import { OccupationalHealthModule } from './health/OccupationalHealthModule';
+import { AtelInvestigationModule } from './atel/AtelInvestigationModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -76,7 +78,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -490,6 +492,16 @@ export const SstModule: React.FC = () => {
             <HeartPulse className="w-3.5 h-3.5" />
             <span>3.1 Salud & Medicina Laboral</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('ATEL')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'ATEL' ? 'bg-rose-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>3.2 Investigación ATEL</span>
+          </button>
         </div>
       </div>
 
@@ -731,6 +743,7 @@ export const SstModule: React.FC = () => {
               const isProcurementStandard = std.code === '2.6.1' || std.code === '2.7.1' || std.actionType === 'PROCUREMENT';
               const isChangeManagementStandard = std.code === '2.8.1' || std.actionType === 'CHANGE_MANAGEMENT';
               const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(std.code) || std.actionType === 'HEALTH';
+              const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(std.code) || std.actionType === 'ATEL';
 
               const action =
                 isPilaStandard ? (
@@ -918,6 +931,17 @@ export const SstModule: React.FC = () => {
                   >
                     <HeartPulse className="w-3.5 h-3.5" />
                     <span>3.1 Salud & Medicina Laboral</span>
+                  </button>
+                ) : isAtelStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('ATEL');
+                    }}
+                    className={`${actionBtn} bg-rose-700 hover:bg-rose-600 text-white shadow-sm`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>3.2 Investigación ATEL</span>
                   </button>
                 ) : std.actionType === 'RESPONSIBLE' ? (
                   <button type="button" onClick={() => setIsResponsibleModalOpen(true)} className={`${actionBtn} bg-orange-600 hover:bg-orange-500 text-white shadow-sm`}>
@@ -1605,6 +1629,13 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 18: INVESTIGACIÓN DE ATEL (Estándares 3.2.1, 3.2.2 y 3.2.3 - Res. 1401/07) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'ATEL' && (
+        <AtelInvestigationModule />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1655,6 +1686,7 @@ export const SstModule: React.FC = () => {
         onOpenProcurement={() => setActiveSubTab('PROCUREMENT')}
         onOpenChangeManagement={() => setActiveSubTab('CHANGE_MANAGEMENT')}
         onOpenHealth={() => setActiveSubTab('HEALTH')}
+        onOpenAtel={() => setActiveSubTab('ATEL')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

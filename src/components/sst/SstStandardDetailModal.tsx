@@ -27,7 +27,8 @@ import {
   ClipboardCheck,
   ShoppingBag,
   GitCompare,
-  HeartPulse
+  HeartPulse,
+  ShieldAlert
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -51,6 +52,7 @@ interface SstStandardDetailModalProps {
   onOpenProcurement?: () => void;
   onOpenChangeManagement?: () => void;
   onOpenHealth?: () => void;
+  onOpenAtel?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -72,6 +74,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenProcurement,
   onOpenChangeManagement,
   onOpenHealth,
+  onOpenAtel,
 }) => {
   const {
     evidences,
@@ -104,6 +107,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isProcurementStandard = standard.code === '2.6.1' || standard.code === '2.7.1' || standard.actionType === 'PROCUREMENT';
   const isChangeManagementStandard = standard.code === '2.8.1' || standard.actionType === 'CHANGE_MANAGEMENT';
   const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(standard.code) || standard.actionType === 'HEALTH';
+  const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(standard.code) || standard.actionType === 'ATEL';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -564,6 +568,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <HeartPulse className="w-3.5 h-3.5" />
                   <span>Ir a Salud & Medicina Laboral (3.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isAtelStandard && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 3.2 - Investigación ATEL):</strong> Reportes FURAT/FUREL (Res. 156/05), investigación oficial con equipo tripartito en 15 días (Res. 1401/07), Ishikawa 6M, 5 Porqués, ACPM vinculada y remisión ARL.
+                </span>
+              </div>
+              {(onOpenAtel || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenAtel) onOpenAtel();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>Ir a Investigación ATEL (3.2)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

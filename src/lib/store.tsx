@@ -129,7 +129,10 @@ import {
   ProfesiogramItem,
   MedicalRestrictionCase,
   HealthPromotionProgram,
-  HygieneSanitationInspection
+  HygieneSanitationInspection,
+  AtelGlobalState,
+  AtelRecord,
+  InvestigationRes1401Details
 } from '@/types';
 import { initialPilaRecords } from './mock-pila-data';
 import { initialCopasstGlobalState } from './copasst-mock-data';
@@ -166,6 +169,7 @@ import {
   initialChangeProcedure18Sections
 } from './change-management-mock';
 import { initialOccupationalHealthState } from './occupational-health-mock';
+import { initialAtelGlobalState } from './atel-investigation-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -621,6 +625,18 @@ interface AppContextType {
   approveHealthProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
   registerHealthInRepository: (type: 'DIAGNOSTICO' | 'PROFESIOGRAMA' | 'CONVENIO_CUSTODIA' | 'PROCEDIMIENTO') => void;
 
+  // Registro, Reporte e Investigación de ATEL (Estándares 3.2.1, 3.2.2 y 3.2.3, Dec. 1072 Art. 2.2.4.6.32 y Res. 1401 de 2007)
+  atelGlobalState: AtelGlobalState;
+  addAtelRecord: (record: Omit<AtelRecord, 'id' | 'code' | 'reportStatus' | 'investigationStatus'>) => void;
+  updateAtelRecord: (id: string, updates: Partial<AtelRecord>) => void;
+  addInvestigationToAtel: (atelId: string, investigation: InvestigationRes1401Details) => void;
+  transmitInvestigationToArl: (atelId: string, arlFilingRef: string) => void;
+  generateAcpmFromAtel: (atelId: string, description: string, responsibleName: string, dueDate: string) => string;
+  updateAtelProcedureSection: (sectionNumber: number, content: string) => void;
+  resetAtelProcedureSectionToDefault: (sectionNumber: number) => void;
+  approveAtelProcedure: (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => void;
+  registerAtelInRepository: (atelId?: string) => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -710,6 +726,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Gestión de la Salud y Medicina Laboral (Estándares 3.1.1 al 3.1.9, Dec. 1072 Art. 2.2.4.6.24)
   const [occupationalHealthState, setOccupationalHealthState] = useState<OccupationalHealthState>(initialOccupationalHealthState);
+
+  // Registro, Reporte e Investigación de ATEL (Estándares 3.2.1 al 3.2.3, Res. 1401 de 2007)
+  const [atelGlobalState, setAtelGlobalState] = useState<AtelGlobalState>(initialAtelGlobalState);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -6979,6 +6998,325 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Expediente ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
   };
 
+  // Registro, Reporte e Investigación de ATEL (Estándares 3.2.1 al 3.2.3, Res. 1401 de 2007)
+  const addAtelRecord = (recordData: Omit<AtelRecord, 'id' | 'code' | 'reportStatus' | 'investigationStatus'>) => {
+    const count = atelGlobalState.records.length + 1;
+    const code = `ATEL-2026-${String(count).padStart(3, '0')}`;
+    const reportStatus = recordData.furatDetails.isReportWithin2BusinessDays ? 'RADICADO_A_TIEMPO' : 'RADICADO_EXTEMPORANEO';
+    const newRecord: AtelRecord = {
+      ...recordData,
+      id: `atel-${Date.now()}`,
+      code,
+      reportStatus,
+      investigationStatus: 'PENDIENTE'
+    };
+
+    setAtelGlobalState(prev => {
+      const updatedRecords = [newRecord, ...prev.records];
+      const currentMonth = newRecord.eventDate.substring(0, 7);
+      const updatedStats = prev.monthlyStats.map(stat => {
+        if (stat.month !== currentMonth) return stat;
+        const newAccidents = newRecord.eventType === 'ACCIDENTE_TRABAJO' ? stat.accidentsCount + 1 : stat.accidentsCount;
+        const newIncidents = newRecord.eventType === 'INCIDENTE_CASI_ACCIDENTE' ? stat.incidentsCount + 1 : stat.incidentsCount;
+        const newDiseases = newRecord.eventType === 'ENFERMEDAD_LABORAL' ? stat.occupationalDiseasesCount + 1 : stat.occupationalDiseasesCount;
+        const newDays = stat.disabilityDaysLost + newRecord.daysOfDisability;
+        const ifVal = Number(((newAccidents / stat.workedHoursMan) * 240000).toFixed(2));
+        const isVal = Number(((newDays / stat.workedHoursMan) * 240000).toFixed(2));
+        const iliVal = Number(((ifVal * isVal) / 1000).toFixed(2));
+        return {
+          ...stat,
+          accidentsCount: newAccidents,
+          incidentsCount: newIncidents,
+          occupationalDiseasesCount: newDiseases,
+          disabilityDaysLost: newDays,
+          frequencyIndexIf: ifVal,
+          severityIndexIs: isVal,
+          iliIndex: iliVal
+        };
+      });
+      return {
+        ...prev,
+        records: updatedRecords,
+        monthlyStats: updatedStats
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.2.1' || s.id === 'std-3.2.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-furat-radicado-arl']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Evento ${code} radicado exitosamente ante ARL y EPS en formato oficial`, 'success');
+  };
+
+  const updateAtelRecord = (id: string, updates: Partial<AtelRecord>) => {
+    setAtelGlobalState(prev => ({
+      ...prev,
+      records: prev.records.map(r => r.id === id ? { ...r, ...updates } : r)
+    }));
+    showNotification('Registro de ATEL actualizado exitosamente', 'info');
+  };
+
+  const addInvestigationToAtel = (atelId: string, investigation: InvestigationRes1401Details) => {
+    setAtelGlobalState(prev => ({
+      ...prev,
+      records: prev.records.map(r => r.id === atelId ? {
+        ...r,
+        investigation,
+        investigationStatus: 'INVESTIGADO_CERRADO'
+      } : r)
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.2.2' || s.id === 'std-3.2.2' || s.code === '3.2.3' || s.id === 'std-3.2.3') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-investigacion-res1401']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification('Investigación del evento bajo Resolución 1401/2007 registrada con firmas tripartitas', 'success');
+  };
+
+  const transmitInvestigationToArl = (atelId: string, arlFilingRef: string) => {
+    const today = new Date().toISOString().substring(0, 10);
+    setAtelGlobalState(prev => ({
+      ...prev,
+      records: prev.records.map(r => {
+        if (r.id !== atelId || !r.investigation) return r;
+        return {
+          ...r,
+          investigation: {
+            ...r.investigation,
+            transmittedToArl: true,
+            arlTransmissionDate: today,
+            arlFilingReference: arlFilingRef
+          }
+        };
+      })
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '3.2.2' || s.id === 'std-3.2.2') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-radicado-arl-investigacion']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Investigación radicada formalmente ante ARL Positiva bajo radicado ${arlFilingRef}`, 'success');
+  };
+
+  const generateAcpmFromAtel = (
+    atelId: string,
+    description: string,
+    responsibleName: string,
+    dueDate: string
+  ): string => {
+    const targetAtel = atelGlobalState.records.find(r => r.id === atelId);
+    if (!targetAtel) {
+      showNotification('Registro ATEL no encontrado', 'warning');
+      return '';
+    }
+    const count = acpmActions.length + 1;
+    const newAcpmCode = `ACPM-INV-2026-${String(count).padStart(3, '0')}`;
+    const nowStr = new Date().toISOString().substring(0, 10);
+
+    const newAcpmAction: AcpmAction = {
+      id: `acpm-inv-${Date.now()}`,
+      code: newAcpmCode,
+      findingId: targetAtel.id,
+      findingCode: targetAtel.code,
+      title: `Plan de Acción Correctivo por Investigación de Accidente / Incidente (${targetAtel.code}): ${targetAtel.workerName}`,
+      originModule: 'SST',
+      associatedRequirement: 'Estándar 3.2.2 / Res. 1401 de 2007 - Investigación Oficial de Incidentes y ATEL',
+      causeAnalysisMethod: '5_WHY',
+      rootCauses: [
+        targetAtel.investigation?.rootCauseSummary || `Desviación causal identificada en investigación del evento ${targetAtel.code} (${targetAtel.eventType}).`,
+        'Falla en barreras de protección de ingeniería o procedimientos de control en sitio.'
+      ],
+      immediateAction: 'Atención médica prioritaria y aseguramiento preventivo del área para evitar recurrencia.',
+      correctiveAction: description || 'Implementación de controles de ingeniería y actualización de procedimientos estandarizados.',
+      responsibleName: responsibleName || 'Ing. Marcela Rincón (Líder SST)',
+      responsibleEmail: 'sst@agaesolutions.com',
+      dueDate,
+      priority: targetAtel.severity === 'GRAVE' ? 'ALTA' : 'ALTA',
+      status: 'ABIERTA',
+      evidences: [],
+      history: [
+        {
+          id: `hist-inv-${Date.now()}`,
+          timestamp: nowStr,
+          userName: 'Ing. Marcela Rincón (SST)',
+          action: 'APERTURA',
+          newState: 'ABIERTA',
+          comment: `ACPM generada automáticamente desde la investigación de ATEL ${targetAtel.code}.`
+        }
+      ]
+    };
+
+    setAcpmActions(prev => [newAcpmAction, ...prev]);
+
+    setAtelGlobalState(prev => ({
+      ...prev,
+      records: prev.records.map(r => r.id === atelId ? {
+        ...r,
+        linkedAcpmId: newAcpmAction.id
+      } : r)
+    }));
+
+    showNotification(`Acción Correctiva ${newAcpmCode} vinculada al evento ${targetAtel.code}`, 'success');
+    return newAcpmAction.id;
+  };
+
+  const updateAtelProcedureSection = (sectionNumber: number, content: string) => {
+    setAtelGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.number === sectionNumber ? { ...s, content } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} del procedimiento de Investigación ATEL actualizada`, 'success');
+  };
+
+  const resetAtelProcedureSectionToDefault = (sectionNumber: number) => {
+    const defaultSec = initialAtelGlobalState.procedure.sections.find(s => s.number === sectionNumber);
+    if (!defaultSec) return;
+    setAtelGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.number === sectionNumber ? { ...s, content: defaultSec.content } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approveAtelProcedure = (role: 'MANAGER' | 'SST_LEADER' | 'COPASST') => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setAtelGlobalState(prev => {
+      const nextApprovals = { ...prev.procedure.approvals };
+      if (role === 'MANAGER') {
+        nextApprovals.manager = { ...nextApprovals.manager, signed: true, signedAt: nowStr, token: `SIG-MGR-INV-${Date.now()}` };
+      } else if (role === 'SST_LEADER') {
+        nextApprovals.sstLeader = { ...nextApprovals.sstLeader, signed: true, signedAt: nowStr, token: `SIG-SST-INV-${Date.now()}` };
+      } else if (role === 'COPASST') {
+        nextApprovals.copasst = { ...nextApprovals.copasst, signed: true, signedAt: nowStr, token: `SIG-COP-INV-${Date.now()}` };
+      }
+      return {
+        ...prev,
+        procedure: {
+          ...prev.procedure,
+          approvals: nextApprovals
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['3.2.1', '3.2.2', '3.2.3'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-inv-18sec']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma de aprobación de ${role} registrada en el Procedimiento PR-SGSST-INV-001`, 'success');
+  };
+
+  const registerAtelInRepository = (atelId?: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const targetAtel = atelId ? atelGlobalState.records.find(r => r.id === atelId) : null;
+    const docCode = targetAtel ? `EXP-${targetAtel.code}` : 'PR-SGSST-INV-001';
+    const docTitle = targetAtel
+      ? `Expediente Oficial de Investigación ATEL: ${targetAtel.code} (${targetAtel.workerName})`
+      : 'Procedimiento Oficial para la Notificación, Reporte e Investigación de ATEL (18 Secciones)';
+    const description = targetAtel
+      ? `Expediente regulatorio de investigación bajo Resolución 1401 de 2007 para evento ${targetAtel.eventType} con análisis causal, acta de equipo tripartito y FURAT/FUREL.`
+      : 'Procedimiento normativo de 18 secciones conforme a Resolución 1401 de 2007, Resolución 156 de 2005 y Decreto 1072/15 Art. 2.2.4.6.32 con archivo obligatorio a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'INV',
+      processId: 'INV',
+      processName: 'Investigación de Incidentes, Accidentes y Enfermedades Laborales',
+      typeCode: targetAtel ? 'RG' : 'PR',
+      documentTypeId: targetAtel ? 'RG' : 'PR',
+      typeName: targetAtel ? 'Expediente de Investigación' : 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST / Equipo Investigador',
+      responsible: 'Marcela Rincón Ortiz',
+      authorName: 'Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: targetAtel ? '001' : '003',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 y Res. 1401 de 2007',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'CONFIDENCIAL',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Fernando Ortiz Salazar (Gerente General)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    if (atelId) {
+      setAtelGlobalState(prev => ({
+        ...prev,
+        records: prev.records.map(r => r.id === atelId ? { ...r, repositoryDocId: newDoc.id } : r)
+      }));
+    }
+
+    setSstStandards(prev => prev.map(s => {
+      if (['3.2.1', '3.2.2', '3.2.3'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Expediente ${docCode} archivado con éxito en el Repositorio Documental a 20 Años`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -7276,6 +7614,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetHealthProcedureSectionToDefault,
         approveHealthProcedure,
         registerHealthInRepository,
+
+        // Registro, Reporte e Investigación de ATEL (Estándares 3.2.1, 3.2.2 y 3.2.3, Dec. 1072 Art. 2.2.4.6.32 y Res. 1401 de 2007)
+        atelGlobalState,
+        addAtelRecord,
+        updateAtelRecord,
+        addInvestigationToAtel,
+        transmitInvestigationToArl,
+        generateAcpmFromAtel,
+        updateAtelProcedureSection,
+        resetAtelProcedureSectionToDefault,
+        approveAtelProcedure,
+        registerAtelInRepository,
 
         searchQuery,
         setSearchQuery,

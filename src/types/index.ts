@@ -14,6 +14,7 @@ export * from './communication';
 export * from './procurement';
 export * from './change-management';
 export * from './occupational-health';
+export * from './atel-investigation';
 
 export type ModuleType = 
   | 'SST'
