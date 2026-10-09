@@ -640,8 +640,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Verificar procedimiento de compras que contemple criterios de SST y fichas de seguridad en compras de productos.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-procedimiento-adq-001', 'evi-matriz-compras-sst'],
+    actionType: 'PROCUREMENT',
+    notes: 'Procedimiento PR-SGSST-ADQ-001 aprobado, Matriz de Homologación de EPP y FDS SGA evaluadas para adquisiciones.'
   },
   {
     id: 'std-2.7.1',
@@ -658,9 +659,10 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn21: false,
     applicableIn60: true,
     modeOfVerification: 'Revisar manual de contratistas, cartas de inducción, verificación de seguridad social antes de ingreso y auditorías a proveedores.',
-    status: 'EN_PROCESO',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    status: 'CUMPLE',
+    evidenceIds: ['evi-procedimiento-adq-001', 'evi-manual-contratistas-2026', 'evi-evaluacion-contratistas-2026'],
+    actionType: 'PROCUREMENT',
+    notes: 'Manual de Contratistas MN-SGSST-CTR-001 firmado, control de acceso con filtro de Planilla PILA y auditorías semestrales articuladas con ACPM.'
   },
   {
     id: 'std-2.8.1',

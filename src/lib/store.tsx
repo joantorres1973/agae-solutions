@@ -107,7 +107,16 @@ import {
   CommunicationProcedure,
   CommunicationProcedureSection,
   CommunicationEffectivenessEvaluation,
-  CommunicationMetrics
+  CommunicationMetrics,
+  ProcurementContractorsState,
+  ProcurementRequisition,
+  EppHomologationItem,
+  ChemicalProductEvaluation,
+  ContractorCompany,
+  ContractorWorker,
+  HighRiskWorkPermit,
+  ContractorPerformanceEvaluation,
+  SstConceptStatus
 } from '@/types';
 import { initialPilaRecords } from './mock-pila-data';
 import { initialCopasstGlobalState } from './copasst-mock-data';
@@ -135,6 +144,10 @@ import {
   initialCommunicationState,
   calculateCommunicationMetrics
 } from './communication-mock';
+import {
+  initialProcurementState,
+  calculateProcurementMetrics
+} from './procurement-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -533,6 +546,29 @@ interface AppContextType {
   addCommunicationEffectivenessEvaluation: (evalData: Omit<CommunicationEffectivenessEvaluation, 'id'>) => void;
   registerCommunicationInRepository: (type: 'MATRIZ' | 'PROCEDIMIENTO' | 'INFORME_DIAGNOSTICO') => void;
 
+  // Adquisiciones, Compras y Contratistas en SST (Estándares 2.6.1 y 2.7.1, Dec. 1072 Arts. 2.2.4.6.27 y 2.2.4.6.28)
+  procurementState: ProcurementContractorsState;
+  addProcurementRequisition: (req: Omit<ProcurementRequisition, 'id' | 'consecutive'>) => void;
+  updateProcurementRequisition: (reqId: string, updates: Partial<ProcurementRequisition>) => void;
+  evaluateProcurementConcept: (reqId: string, concept: SstConceptStatus, observations: string, evaluatorName: string) => void;
+  verifyPhysicalReception: (reqId: string, status: 'CONFORME' | 'NO_CONFORME', notes: string) => void;
+  addEppHomologation: (item: Omit<EppHomologationItem, 'id'>) => void;
+  updateEppHomologation: (id: string, updates: Partial<EppHomologationItem>) => void;
+  addChemicalEvaluation: (item: Omit<ChemicalProductEvaluation, 'id'>) => void;
+  updateChemicalEvaluation: (id: string, updates: Partial<ChemicalProductEvaluation>) => void;
+  addContractorCompany: (contractor: Omit<ContractorCompany, 'id'>) => void;
+  updateContractorCompany: (id: string, updates: Partial<ContractorCompany>) => void;
+  addContractorWorker: (contractorId: string, worker: Omit<ContractorWorker, 'id'>) => void;
+  updateContractorWorker: (contractorId: string, workerId: string, updates: Partial<ContractorWorker>) => void;
+  createWorkPermit: (permit: Omit<HighRiskWorkPermit, 'id' | 'consecutive'>) => void;
+  closeWorkPermit: (permitId: string, remarks: string) => void;
+  addContractorEvaluation: (evalData: Omit<ContractorPerformanceEvaluation, 'id' | 'consecutive'>) => void;
+  generateAcpmFromContractorEvaluation: (evalId: string, correctiveAction: string, responsibleName: string, dueDate: string) => string;
+  updateProcurementProcedureSection: (sectionId: string, content: string) => void;
+  resetProcurementProcedureSectionToDefault: (sectionId: string) => void;
+  approveProcurementProcedure: (approverName: string) => void;
+  registerProcurementInRepository: (type: 'PROCEDIMIENTO' | 'MANUAL_CONTRATISTAS' | 'EVALUACION_PERIODO') => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -612,6 +648,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Mecanismos de Comunicación Interna y Externa en SST (Estándar 2.5.1, Dec. 1072 Art. 2.2.4.6.14)
   const [communicationState, setCommunicationState] = useState<CommunicationState>(initialCommunicationState);
+
+  // Adquisiciones, Compras y Contratistas en SST (Estándares 2.6.1 y 2.7.1, Dec. 1072 Arts. 2.2.4.6.27 y 2.2.4.6.28)
+  const [procurementState, setProcurementState] = useState<ProcurementContractorsState>(initialProcurementState);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -5619,6 +5658,555 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Documento ${docCode} registrado exitosamente en el Repositorio Documental Central (2.2.1)`, 'success');
   };
 
+  // ==============================================================
+  // ADQUISICIONES, COMPRAS Y CONTRATISTAS EN SST (Estándares 2.6.1 y 2.7.1)
+  // ==============================================================
+  const addProcurementRequisition = (req: Omit<ProcurementRequisition, 'id' | 'consecutive'>) => {
+    const nextNum = procurementState.requisitions.length + 1;
+    const consecutive = `REQ-SST-2026-${String(nextNum).padStart(3, '0')}`;
+    const newReq: ProcurementRequisition = {
+      ...req,
+      id: `req-${Date.now()}`,
+      consecutive
+    };
+    setProcurementState(prev => {
+      const updatedReqs = [newReq, ...prev.requisitions];
+      return {
+        ...prev,
+        requisitions: updatedReqs,
+        metrics: calculateProcurementMetrics({
+          requisitions: updatedReqs,
+          contractors: prev.contractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification(`Requisición ${consecutive} registrada exitosamente para concepto de SST`, 'success');
+  };
+
+  const updateProcurementRequisition = (reqId: string, updates: Partial<ProcurementRequisition>) => {
+    setProcurementState(prev => {
+      const updatedReqs = prev.requisitions.map(r => r.id === reqId ? { ...r, ...updates } : r);
+      return {
+        ...prev,
+        requisitions: updatedReqs,
+        metrics: calculateProcurementMetrics({
+          requisitions: updatedReqs,
+          contractors: prev.contractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification('Requisición de compra actualizada', 'info');
+  };
+
+  const evaluateProcurementConcept = (reqId: string, concept: SstConceptStatus, observations: string, evaluatorName: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setProcurementState(prev => {
+      const updatedReqs = prev.requisitions.map(r => {
+        if (r.id !== reqId) return r;
+        return {
+          ...r,
+          sstConcept: concept,
+          sstConceptObservations: observations,
+          sstEvaluatorName: evaluatorName,
+          sstEvaluationDate: nowIso
+        };
+      });
+      return {
+        ...prev,
+        requisitions: updatedReqs,
+        metrics: calculateProcurementMetrics({
+          requisitions: updatedReqs,
+          contractors: prev.contractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.6.1' || s.id === 'std-2.6.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-adq-001', 'evi-matriz-compras-sst']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Concepto técnico de SST emitido: ${concept}`, 'success');
+  };
+
+  const verifyPhysicalReception = (reqId: string, status: 'CONFORME' | 'NO_CONFORME', notes: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setProcurementState(prev => ({
+      ...prev,
+      requisitions: prev.requisitions.map(r => {
+        if (r.id !== reqId) return r;
+        return {
+          ...r,
+          physicalVerificationStatus: status,
+          physicalVerificationNotes: notes,
+          physicalVerificationDate: nowIso
+        };
+      }),
+      lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+    }));
+    showNotification(`Inspección física en recepción registrada como ${status}`, status === 'CONFORME' ? 'success' : 'warning');
+  };
+
+  const addEppHomologation = (item: Omit<EppHomologationItem, 'id'>) => {
+    const newItem: EppHomologationItem = {
+      ...item,
+      id: `hom-${Date.now()}`
+    };
+    setProcurementState(prev => ({
+      ...prev,
+      eppHomologations: [newItem, ...prev.eppHomologations],
+      lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+    }));
+    showNotification(`Elemento EPP ${item.code} agregado a la Matriz de Homologación`, 'success');
+  };
+
+  const updateEppHomologation = (id: string, updates: Partial<EppHomologationItem>) => {
+    setProcurementState(prev => ({
+      ...prev,
+      eppHomologations: prev.eppHomologations.map(h => h.id === id ? { ...h, ...updates } : h),
+      lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+    }));
+    showNotification('Ficha de homologación de EPP actualizada', 'info');
+  };
+
+  const addChemicalEvaluation = (item: Omit<ChemicalProductEvaluation, 'id'>) => {
+    const newItem: ChemicalProductEvaluation = {
+      ...item,
+      id: `chem-${Date.now()}`
+    };
+    setProcurementState(prev => ({
+      ...prev,
+      chemicals: [newItem, ...prev.chemicals],
+      lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+    }));
+    showNotification(`Producto químico ${item.commercialName} evaluado en matriz SGA`, 'success');
+  };
+
+  const updateChemicalEvaluation = (id: string, updates: Partial<ChemicalProductEvaluation>) => {
+    setProcurementState(prev => ({
+      ...prev,
+      chemicals: prev.chemicals.map(c => c.id === id ? { ...c, ...updates } : c),
+      lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+    }));
+    showNotification('Evaluación de producto químico actualizada', 'info');
+  };
+
+  const addContractorCompany = (contractor: Omit<ContractorCompany, 'id'>) => {
+    const newContractor: ContractorCompany = {
+      ...contractor,
+      id: `ctr-${Date.now()}`
+    };
+    setProcurementState(prev => {
+      const updatedContractors = [newContractor, ...prev.contractors];
+      return {
+        ...prev,
+        contractors: updatedContractors,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: updatedContractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification(`Empresa contratista ${contractor.companyName} registrada`, 'success');
+  };
+
+  const updateContractorCompany = (id: string, updates: Partial<ContractorCompany>) => {
+    setProcurementState(prev => {
+      const updatedContractors = prev.contractors.map(c => c.id === id ? { ...c, ...updates } : c);
+      return {
+        ...prev,
+        contractors: updatedContractors,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: updatedContractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification('Datos de contratista actualizados', 'info');
+  };
+
+  const addContractorWorker = (contractorId: string, worker: Omit<ContractorWorker, 'id'>) => {
+    const newWorker: ContractorWorker = {
+      ...worker,
+      id: `c-wrk-${Date.now()}`
+    };
+    setProcurementState(prev => {
+      const updatedContractors = prev.contractors.map(c => {
+        if (c.id !== contractorId) return c;
+        return {
+          ...c,
+          workers: [newWorker, ...c.workers]
+        };
+      });
+      return {
+        ...prev,
+        contractors: updatedContractors,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: updatedContractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification(`Trabajador ${worker.fullName} registrado en contratista`, 'success');
+  };
+
+  const updateContractorWorker = (contractorId: string, workerId: string, updates: Partial<ContractorWorker>) => {
+    setProcurementState(prev => {
+      const updatedContractors = prev.contractors.map(c => {
+        if (c.id !== contractorId) return c;
+        return {
+          ...c,
+          workers: c.workers.map(w => w.id === workerId ? { ...w, ...updates } : w)
+        };
+      });
+      return {
+        ...prev,
+        contractors: updatedContractors,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: updatedContractors,
+          workPermits: prev.workPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification('Estado y documentación de trabajador actualizados', 'info');
+  };
+
+  const createWorkPermit = (permit: Omit<HighRiskWorkPermit, 'id' | 'consecutive'>) => {
+    const nextNum = procurementState.workPermits.length + 1;
+    const consecutive = `PTS-${permit.workType.substring(0, 3)}-2026-${String(nextNum).padStart(3, '0')}`;
+    const newPermit: HighRiskWorkPermit = {
+      ...permit,
+      id: `pts-${Date.now()}`,
+      consecutive
+    };
+    setProcurementState(prev => {
+      const updatedPermits = [newPermit, ...prev.workPermits];
+      return {
+        ...prev,
+        workPermits: updatedPermits,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: prev.contractors,
+          workPermits: updatedPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+    showNotification(`Permiso de trabajo seguro ${consecutive} emitido y autorizado`, 'success');
+  };
+
+  const closeWorkPermit = (permitId: string, remarks: string) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setProcurementState(prev => {
+      const updatedPermits = prev.workPermits.map(p => {
+        if (p.id !== permitId) return p;
+        return {
+          ...p,
+          status: 'CERRADO' as const,
+          closedAt: nowStr,
+          closingRemarks: remarks
+        };
+      });
+      return {
+        ...prev,
+        workPermits: updatedPermits,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: prev.contractors,
+          workPermits: updatedPermits,
+          evaluations: prev.evaluations
+        }),
+        lastUpdated: nowStr
+      };
+    });
+    showNotification('Permiso de trabajo cerrado satisfactoriamente', 'success');
+  };
+
+  const addContractorEvaluation = (evalData: Omit<ContractorPerformanceEvaluation, 'id' | 'consecutive'>) => {
+    const nextNum = procurementState.evaluations.length + 1;
+    const consecutive = `EVAL-CTR-2026-${String(nextNum).padStart(3, '0')}`;
+    const newEvaluation: ContractorPerformanceEvaluation = {
+      ...evalData,
+      id: `eval-ctr-${Date.now()}`,
+      consecutive
+    };
+
+    setProcurementState(prev => {
+      const updatedEvals = [newEvaluation, ...prev.evaluations];
+      const updatedContractors = prev.contractors.map(c => {
+        if (c.id !== evalData.contractorId) return c;
+        return {
+          ...c,
+          lastSstAuditScore: Math.round(evalData.totalScore),
+          lastAuditDate: evalData.evaluationDate
+        };
+      });
+      return {
+        ...prev,
+        evaluations: updatedEvals,
+        contractors: updatedContractors,
+        metrics: calculateProcurementMetrics({
+          requisitions: prev.requisitions,
+          contractors: updatedContractors,
+          workPermits: prev.workPermits,
+          evaluations: updatedEvals
+        }),
+        lastUpdated: new Date().toISOString().substring(0, 16).replace('T', ' ')
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.7.1' || s.id === 'std-2.7.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-ctr-001', 'evi-evaluacion-contratistas-2026']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Evaluación ${consecutive} registrada con calificación ${evalData.totalScore.toFixed(1)}/100`, 'success');
+  };
+
+  const generateAcpmFromContractorEvaluation = (evalId: string, correctiveAction: string, responsibleName: string, dueDate: string): string => {
+    const targetEval = procurementState.evaluations.find(e => e.id === evalId);
+    if (!targetEval) return '';
+
+    const nowStr = new Date().toISOString().substring(0, 10);
+    const newAcpmCode = `ACPM-CTR-2026-${String(acpmActions.length + 1).padStart(3, '0')}`;
+
+    const newAcpmAction: AcpmAction = {
+      id: `acpm-ctr-${Date.now()}`,
+      code: newAcpmCode,
+      findingId: targetEval.id,
+      findingCode: targetEval.consecutive,
+      title: `Plan de Acción Correctiva derivado de Evaluación de Contratista ${targetEval.contractorName} (${targetEval.rating})`,
+      originModule: 'SST',
+      associatedRequirement: 'Estándar 2.7.1 / Dec. 1072 Art. 2.2.4.6.28 - Contratación y Proveedores en SST',
+      causeAnalysisMethod: '5_WHY',
+      rootCauses: [
+        `Calificación insuficiente (${targetEval.totalScore.toFixed(1)}/100) en auditoría de SST del contratista.`,
+        'Desviaciones en certificaciones de seguridad, elementos de protección o entrega documental.'
+      ],
+      immediateAction: 'Reunión de coordinación con representante legal del contratista y suspensión temporal de labores críticas.',
+      correctiveAction,
+      responsibleName: responsibleName || 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
+      responsibleEmail: 'sst@agaesolutions.com',
+      dueDate,
+      priority: 'ALTA',
+      status: 'ABIERTA',
+      evidences: [],
+      history: [
+        {
+          id: `hist-${Date.now()}`,
+          timestamp: nowStr,
+          userName: 'Ing. Marcela Rincón (SST)',
+          action: 'APERTURA',
+          newState: 'ABIERTA',
+          comment: `ACPM generada automáticamente desde la Evaluación de Desempeño ${targetEval.consecutive}.`
+        }
+      ]
+    };
+
+    setAcpmActions(prev => [newAcpmAction, ...prev]);
+
+    setProcurementState(prev => ({
+      ...prev,
+      evaluations: prev.evaluations.map(e => {
+        if (e.id !== evalId) return e;
+        return {
+          ...e,
+          requiresAcpm: true,
+          associatedAcpmId: newAcpmAction.id
+        };
+      }),
+      lastUpdated: nowStr
+    }));
+
+    showNotification(`Acción Correctiva ${newAcpmCode} vinculada a la Evaluación de Contratista`, 'success');
+    return newAcpmAction.id;
+  };
+
+  const updateProcurementProcedureSection = (sectionId: string, content: string) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setProcurementState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(sec => {
+          if (sec.id !== sectionId) return sec;
+          return {
+            ...sec,
+            content,
+            isEdited: content.trim() !== sec.defaultContent.trim(),
+            updatedAt: nowStr
+          };
+        })
+      },
+      lastUpdated: nowStr
+    }));
+    showNotification('Sección del procedimiento de adquisiciones y contratistas actualizada', 'success');
+  };
+
+  const resetProcurementProcedureSectionToDefault = (sectionId: string) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setProcurementState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(sec => {
+          if (sec.id !== sectionId) return sec;
+          return {
+            ...sec,
+            content: sec.defaultContent,
+            isEdited: false,
+            updatedAt: nowStr
+          };
+        })
+      },
+      lastUpdated: nowStr
+    }));
+    showNotification('Sección restablecida a su texto normativo original', 'info');
+  };
+
+  const approveProcurementProcedure = (approverName: string) => {
+    const nowStr = new Date().toISOString().substring(0, 10);
+    setProcurementState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        status: 'APROBADO',
+        approvedBy: approverName,
+        approvalDate: nowStr
+      },
+      lastUpdated: nowStr
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.6.1' || s.id === 'std-2.6.1' || s.code === '2.7.1' || s.id === 'std-2.7.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-adq-001']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento PR-SGSST-ADQ-001 formalmente aprobado por ${approverName}`, 'success');
+  };
+
+  const registerProcurementInRepository = (type: 'PROCEDIMIENTO' | 'MANUAL_CONTRATISTAS' | 'EVALUACION_PERIODO') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    let docCode = 'PR-SGSST-ADQ-001';
+    let docTitle = 'Procedimiento de Adquisiciones, Compras y Gestión de Contratistas en SST';
+    let docType: 'PR' | 'MN' | 'IF' = 'PR';
+    let docTypeName = 'Procedimiento';
+    let description = 'Procedimiento oficial conforme al Decreto 1072/15 Arts. 2.2.4.6.27 y 2.2.4.6.28, Estándares 2.6.1 y 2.7.1.';
+
+    if (type === 'MANUAL_CONTRATISTAS') {
+      docCode = 'MN-SGSST-CTR-001';
+      docTitle = `Manual de Seguridad y Salud en el Trabajo para Contratistas, Proveedores y Trabajadores en Misión (${nowIso.substring(0, 4)})`;
+      docType = 'MN';
+      docTypeName = 'Manual';
+      description = 'Manual vinculante de estándares obligatorios de SST para empresas contratistas, control de acceso y trabajo de alto riesgo.';
+    } else if (type === 'EVALUACION_PERIODO') {
+      docCode = 'IF-SGSST-CTR-001';
+      docTitle = `Informe Consolidado de Auditoría y Evaluación de Desempeño de Contratistas en SST`;
+      docType = 'IF';
+      docTypeName = 'Informe';
+      description = 'Informe gerencial consolidado con calificaciones de contratistas, verificación PILA y planes de acción ACPM derivados.';
+    }
+
+    const newDoc: ControlledDocument = {
+      id: `doc-adq-${type.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'ADQ',
+      processId: 'ADQ',
+      processName: 'Adquisiciones y Contratación',
+      typeCode: docType,
+      documentTypeId: docType,
+      typeName: docTypeName,
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Responsable SG-SST',
+      responsible: 'Marcela Rincón Ortiz',
+      authorName: 'Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '001',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13, Art. 2.2.4.6.27 y Art. 2.2.4.6.28',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Repositorio Documental Central AGAE SOLUTIONS',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Fernando Ortiz Salazar',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.6.1' || s.id === 'std-2.6.1' || s.code === '2.7.1' || s.id === 'std-2.7.1') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-adq-001', 'evi-manual-contratistas-2026']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Documento ${docCode} registrado exitosamente en el Repositorio Documental Central (2.2.1)`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -5859,6 +6447,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         approveCommunicationProcedure,
         addCommunicationEffectivenessEvaluation,
         registerCommunicationInRepository,
+
+        // Adquisiciones, Compras y Contratistas en SST (Estándares 2.6.1 y 2.7.1)
+        procurementState,
+        addProcurementRequisition,
+        updateProcurementRequisition,
+        evaluateProcurementConcept,
+        verifyPhysicalReception,
+        addEppHomologation,
+        updateEppHomologation,
+        addChemicalEvaluation,
+        updateChemicalEvaluation,
+        addContractorCompany,
+        updateContractorCompany,
+        addContractorWorker,
+        updateContractorWorker,
+        createWorkPermit,
+        closeWorkPermit,
+        addContractorEvaluation,
+        generateAcpmFromContractorEvaluation,
+        updateProcurementProcedureSection,
+        resetProcurementProcedureSectionToDefault,
+        approveProcurementProcedure,
+        registerProcurementInRepository,
 
         searchQuery,
         setSearchQuery,

@@ -32,7 +32,8 @@ import {
   ClipboardCheck,
   FolderArchive,
   Scale,
-  MessageSquareShare
+  MessageSquareShare,
+  ShoppingBag
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
 import { SstHazardItem } from '@/types';
@@ -50,6 +51,7 @@ import { DocumentManagementModule } from './documents/DocumentManagementModule';
 import { AccountabilityModule } from './accountability/AccountabilityModule';
 import { LegalMatrixModule } from './legal/LegalMatrixModule';
 import { CommunicationModule } from './communication/CommunicationModule';
+import { ProcurementContractorsModule } from './procurement/ProcurementContractorsModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -71,7 +73,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -455,6 +457,16 @@ export const SstModule: React.FC = () => {
             <MessageSquareShare className="w-3.5 h-3.5" />
             <span>2.5.1 Comunicación & QR</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('PROCUREMENT')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'PROCUREMENT' ? 'bg-teal-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>2.6 & 2.7 Compras y Contratistas</span>
+          </button>
         </div>
       </div>
 
@@ -693,6 +705,7 @@ export const SstModule: React.FC = () => {
               const isAccountabilityStandard = std.code === '2.3.1' || std.actionType === 'ACCOUNTABILITY';
               const isLegalMatrixStandard = std.code === '2.4.1' || std.actionType === 'LEGAL_MATRIX';
               const isCommunicationStandard = std.code === '2.5.1' || std.actionType === 'COMMUNICATION';
+              const isProcurementStandard = std.code === '2.6.1' || std.code === '2.7.1' || std.actionType === 'PROCUREMENT';
 
               const action =
                 isPilaStandard ? (
@@ -847,6 +860,17 @@ export const SstModule: React.FC = () => {
                   >
                     <MessageSquareShare className="w-3.5 h-3.5" />
                     <span>2.5.1 Comunicación & QR</span>
+                  </button>
+                ) : isProcurementStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('PROCUREMENT');
+                    }}
+                    className={`${actionBtn} bg-teal-700 hover:bg-teal-600 text-white shadow-sm`}
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>2.6 / 2.7 Compras & Contratistas</span>
                   </button>
                 ) : std.actionType === 'RESPONSIBLE' ? (
                   <button type="button" onClick={() => setIsResponsibleModalOpen(true)} className={`${actionBtn} bg-orange-600 hover:bg-orange-500 text-white shadow-sm`}>
@@ -1505,6 +1529,21 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 15: ADQUISICIONES, COMPRAS Y CONTRATISTAS (Estándares 2.6.1 y 2.7.1) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'PROCUREMENT' && (
+        <ProcurementContractorsModule
+          onNavigateToTab={(tab) => {
+            if (tab === 'acpm') {
+              setActiveTab('acpm');
+            } else {
+              setActiveSubTab('STANDARDS');
+            }
+          }}
+        />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1552,6 +1591,7 @@ export const SstModule: React.FC = () => {
         onOpenAccountability={() => setActiveSubTab('ACCOUNTABILITY')}
         onOpenLegalMatrix={() => setActiveSubTab('LEGAL_MATRIX')}
         onOpenCommunication={() => setActiveSubTab('COMMUNICATION')}
+        onOpenProcurement={() => setActiveSubTab('PROCUREMENT')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}
