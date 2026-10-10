@@ -1292,10 +1292,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Revisar matriz de indicadores con fichas técnicas de los indicadores de estructura y su cumplimiento.',
+    modeOfVerification: 'Revisar matriz de indicadores con fichas técnicas de los indicadores de estructura (política comunicada, recursos asignados, método de identificación de peligros, plan anual firmado) y su cumplimiento.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-ind-est-01', 'evi-ind-est-02', 'evi-ind-est-03', 'evi-proc-ver-001', 'evi-pr-sgsst-ver-001-20y'],
+    actionType: 'VERIFICATION',
+    notes: 'Fichas técnicas de Indicadores de Estructura formalizadas (Dec. 1072 Art. 2.2.4.6.20): Disponibilidad de Recursos (100%), Plan Anual Aprobado (100%) y Política SST Divulgada (98.4%). Metas, fuentes de información, fórmulas de cálculo y periodicidad anual.'
   },
   {
     id: 'std-6.1.2',
@@ -1311,10 +1312,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Revisar gráficas y reportes trimestrales de cumplimiento del plan anual y capacitaciones.',
+    modeOfVerification: 'Revisar gráficas y reportes trimestrales de cumplimiento del plan anual, cobertura de capacitación, ejecución presupuestal y evaluación de condiciones de trabajo.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-ind-proc-01', 'evi-ind-proc-02', 'evi-ind-proc-03', 'evi-proc-ver-001'],
+    actionType: 'VERIFICATION',
+    notes: 'Fichas técnicas de Indicadores de Proceso evaluadas trimestralmente (Dec. 1072 Art. 2.2.4.6.21): Ejecución del Plan Anual (88.5%), Cobertura de Capacitaciones (92.1%) y Eficacia de Controles de Riesgo (94.0%). Seguimiento a tolerancias y desviaciones.'
   },
   {
     id: 'std-6.1.3',
@@ -1330,10 +1332,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Revisar reporte consolidado de indicadores de resultado del periodo fiscal.',
+    modeOfVerification: 'Revisar reporte consolidado de indicadores de resultado del periodo fiscal: frecuencia y severidad de AT, ausentismo laboral y eficacia de acciones correctivas.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-ind-res-01', 'evi-ind-res-02', 'evi-ind-res-03', 'evi-proc-ver-001'],
+    actionType: 'VERIFICATION',
+    notes: 'Fichas técnicas de Indicadores de Resultado semestrales y anuales (Dec. 1072 Art. 2.2.4.6.22): Reducción de Severidad de AT (80.0%), Cierre Efectivo de ACPM (91.7%) y Cumplimiento de Metas Estratégicas (95.0%). Comparación contra líneas base históricas.'
   },
   {
     id: 'std-6.1.4',
@@ -1349,10 +1352,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Solicitar informe final de auditoría interna firmado por auditor calificado y acta de socialización al COPASST.',
+    modeOfVerification: 'Solicitar informe final de auditoría interna firmado por auditor calificado e independiente con los 14 aspectos del Art. 2.2.4.6.30 y acta formal de socialización al COPASST.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-aud-int-2025-01', 'evi-aud-copasst-acta-08', 'evi-proc-ver-001'],
+    actionType: 'VERIFICATION',
+    notes: 'Programa de Auditoría Interna Anual AUD-2025-01 ejecutado con 96.2% de conformidad global. Cobertura obligatoria de los 14 aspectos del Decreto 1072 Art. 2.2.4.6.30, auditor con licencia SST vigente independiente, y socialización vinculante en Acta COPASST No. 08-2025.'
   },
   {
     id: 'std-6.1.5',
@@ -1368,10 +1372,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Revisar acta formal de revisión por la dirección suscrita por el Gerente General y los líderes del sistema.',
+    modeOfVerification: 'Revisar acta formal de revisión por la alta dirección suscrita con firmas tripartitas, evaluando las 22 entradas obligatorias del Art. 2.2.4.6.31, dictamen de eficacia y asignación presupuestal para el siguiente ciclo.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-rad-2025-01', 'evi-rad-firmas-tripartitas', 'evi-proc-ver-001', 'evi-pr-sgsst-ver-001-20y'],
+    actionType: 'VERIFICATION',
+    notes: 'Acta de Revisión Directiva RAD-2025-001 formalizada y firmada. Evaluación integral de las 22 entradas legales obligatorias del Decreto 1072 Art. 2.2.4.6.31, dictamen directivo de conveniencia, asignación de $148.500.000 COP y archivo obligatorio por 20 años.'
   },
 
   // ==========================================

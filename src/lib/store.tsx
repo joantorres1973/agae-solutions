@@ -240,6 +240,19 @@ import {
   initialEmergencyDrills,
   initialEmergencyProcedure
 } from './emergency-management-mock';
+import {
+  TechnicalIndicatorRecord,
+  InternalAuditProgram,
+  AnnualManagementReview,
+  VerificationProcedure,
+  VerificationGlobalState
+} from '@/types/verification-audit';
+import {
+  initialIndicators,
+  initialAuditPrograms,
+  initialManagementReviews,
+  initialVerificationProcedure
+} from './verification-audit-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -773,6 +786,22 @@ interface AppContextType {
   approveEmergencyProcedure: (role: 'employer' | 'sstLeader' | 'copasstPresident') => void;
   registerEmergencyInRepository: () => void;
 
+  // Verificación del SG-SST (Estándares 6.1.1 al 6.1.5 - 5.0% del SG-SST)
+  verificationGlobalState: VerificationGlobalState;
+  addTechnicalIndicator: (ind: Omit<TechnicalIndicatorRecord, 'id' | 'latestCalculatedValue' | 'latestStatus' | 'trend' | 'lastCalculatedDate'>) => void;
+  updateTechnicalIndicator: (id: string, updates: Partial<TechnicalIndicatorRecord>) => void;
+  recordIndicatorMeasurement: (id: string, measurement: TechnicalIndicatorRecord['measurements'][0]) => void;
+  addInternalAuditProgram: (audit: Omit<InternalAuditProgram, 'id'>) => void;
+  updateInternalAuditProgram: (id: string, updates: Partial<InternalAuditProgram>) => void;
+  socializeAuditToCopasst: (auditId: string, actRef: string) => void;
+  addAnnualManagementReview: (review: Omit<AnnualManagementReview, 'id'>) => void;
+  updateAnnualManagementReview: (id: string, updates: Partial<AnnualManagementReview>) => void;
+  signManagementReviewParty: (reviewId: string, party: 'generalManager' | 'sstLeader' | 'copasstPresident') => void;
+  updateVerificationProcedureSection: (id: number, content: string) => void;
+  resetVerificationProcedureSectionToDefault: (id: number) => void;
+  approveVerificationProcedure: (role: 'employer' | 'sstLeader' | 'copasstPresident') => void;
+  registerVerificationInRepository: () => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -904,6 +933,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     resources: initialEmergencyResources,
     drills: initialEmergencyDrills,
     procedure: initialEmergencyProcedure
+  });
+
+  // Verificación del SG-SST (Estándares 6.1.1 al 6.1.5)
+  const [verificationGlobalState, setVerificationGlobalState] = useState<VerificationGlobalState>({
+    indicators: initialIndicators,
+    auditPrograms: initialAuditPrograms,
+    managementReviews: initialManagementReviews,
+    procedure: initialVerificationProcedure
   });
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
@@ -8765,6 +8802,294 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Plan de Emergencias ${docCode} archivado con éxito en el Repositorio Documental a 20 Años (Dec. 1072 Art. 2.2.4.6.13)`, 'success');
   };
 
+  // Handlers para el Capítulo 6: Verificación del SG-SST (6.1.1 al 6.1.5)
+  const addTechnicalIndicator = (ind: Omit<TechnicalIndicatorRecord, 'id' | 'latestCalculatedValue' | 'latestStatus' | 'trend' | 'lastCalculatedDate'>) => {
+    if (blockedByDemo()) return;
+    const latestMeas = ind.measurements[ind.measurements.length - 1];
+    const newInd: TechnicalIndicatorRecord = {
+      ...ind,
+      id: `ind-${Date.now()}`,
+      latestCalculatedValue: latestMeas ? latestMeas.calculatedValue : 0,
+      latestStatus: latestMeas ? latestMeas.status : 'CUMPLIDO',
+      trend: 'ESTABLE',
+      lastCalculatedDate: new Date().toISOString().substring(0, 10)
+    };
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      indicators: [newInd, ...prev.indicators]
+    }));
+    showNotification(`Ficha Técnica de Indicador ${newInd.code} (${newInd.category}) registrada`, 'success');
+  };
+
+  const updateTechnicalIndicator = (id: string, updates: Partial<TechnicalIndicatorRecord>) => {
+    if (blockedByDemo()) return;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      indicators: prev.indicators.map(i => i.id === id ? { ...i, ...updates } : i)
+    }));
+    showNotification('Ficha técnica de indicador actualizada', 'info');
+  };
+
+  const recordIndicatorMeasurement = (id: string, measurement: TechnicalIndicatorRecord['measurements'][0]) => {
+    if (blockedByDemo()) return;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      indicators: prev.indicators.map(ind => {
+        if (ind.id !== id) return ind;
+        const updatedMeasurements = [...ind.measurements, measurement];
+        const prevValue = ind.latestCalculatedValue;
+        const trend = measurement.calculatedValue > prevValue ? 'MEJORANDO' : measurement.calculatedValue < prevValue ? 'DETERIORANDO' : 'ESTABLE';
+        return {
+          ...ind,
+          measurements: updatedMeasurements,
+          latestCalculatedValue: measurement.calculatedValue,
+          latestStatus: measurement.status,
+          trend,
+          lastCalculatedDate: new Date().toISOString().substring(0, 10)
+        };
+      })
+    }));
+    showNotification(`Medición del periodo ${measurement.period} registrada para el indicador`, 'success');
+  };
+
+  const addInternalAuditProgram = (audit: Omit<InternalAuditProgram, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newAudit: InternalAuditProgram = {
+      ...audit,
+      id: `aud-${Date.now()}`
+    };
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      auditPrograms: [newAudit, ...prev.auditPrograms]
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '6.1.4') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-auditoria-${newAudit.consecutive.toLowerCase()}`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Programa y Plan de Auditoría Interna ${newAudit.consecutive} registrado`, 'success');
+  };
+
+  const updateInternalAuditProgram = (id: string, updates: Partial<InternalAuditProgram>) => {
+    if (blockedByDemo()) return;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      auditPrograms: prev.auditPrograms.map(a => a.id === id ? { ...a, ...updates } : a)
+    }));
+    showNotification('Programa de auditoría interna actualizado', 'info');
+  };
+
+  const socializeAuditToCopasst = (auditId: string, actRef: string) => {
+    if (blockedByDemo()) return;
+    const nowStr = new Date().toISOString().substring(0, 10);
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      auditPrograms: prev.auditPrograms.map(a => a.id === auditId ? {
+        ...a,
+        socializedToCopasstDate: nowStr,
+        copasstConsultationActaRef: actRef,
+        status: 'SOCIALIZADA_Y_CERRADA'
+      } : a)
+    }));
+    showNotification(`Auditoría socializada formalmente en sesión del COPASST (Acta ${actRef})`, 'success');
+  };
+
+  const addAnnualManagementReview = (review: Omit<AnnualManagementReview, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newReview: AnnualManagementReview = {
+      ...review,
+      id: `rad-${Date.now()}`
+    };
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      managementReviews: [newReview, ...prev.managementReviews]
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '6.1.5') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-revision-direccion-${newReview.consecutive.toLowerCase()}`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Acta oficial de Revisión por la Alta Dirección ${newReview.consecutive} registrada`, 'success');
+  };
+
+  const updateAnnualManagementReview = (id: string, updates: Partial<AnnualManagementReview>) => {
+    if (blockedByDemo()) return;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      managementReviews: prev.managementReviews.map(r => r.id === id ? { ...r, ...updates } : r)
+    }));
+    showNotification('Acta de revisión por la alta dirección actualizada', 'info');
+  };
+
+  const signManagementReviewParty = (reviewId: string, party: 'generalManager' | 'sstLeader' | 'copasstPresident') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const hash = `SHA256-RAD-${party.toUpperCase()}-${Date.now()}`;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      managementReviews: prev.managementReviews.map(r => {
+        if (r.id !== reviewId) return r;
+        const updatedSigs = { ...r.digitalSignatures };
+        updatedSigs[party] = { signed: true, date: nowIso, hash };
+        return {
+          ...r,
+          digitalSignatures: updatedSigs
+        };
+      })
+    }));
+    showNotification(`Firma digital de ${party} registrada en el Acta de Revisión Directiva`, 'success');
+  };
+
+  const updateVerificationProcedureSection = (id: number, content: string) => {
+    if (blockedByDemo()) return;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.id === id ? { ...s, content, isCustomized: true } : s)
+      }
+    }));
+    showNotification(`Sección ${id} del Procedimiento de Verificación actualizada`, 'info');
+  };
+
+  const resetVerificationProcedureSectionToDefault = (id: number) => {
+    if (blockedByDemo()) return;
+    const defaultSec = initialVerificationProcedure.sections.find(s => s.id === id);
+    if (!defaultSec) return;
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.id === id ? { ...defaultSec, isCustomized: false } : s)
+      }
+    }));
+    showNotification(`Sección ${id} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approveVerificationProcedure = (role: 'employer' | 'sstLeader' | 'copasstPresident') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const hash = `SHA256-${role.toUpperCase()}-${Date.now()}-PR-SGSST-VER-001`;
+
+    setVerificationGlobalState(prev => {
+      const nextSigs = { ...prev.procedure.digitalSignatures };
+      if (role === 'employer') {
+        nextSigs.employer = { ...nextSigs.employer, signed: true, date: nowIso, signatureHash: hash };
+      } else if (role === 'sstLeader') {
+        nextSigs.sstLeader = { ...nextSigs.sstLeader, signed: true, date: nowIso, signatureHash: hash };
+      } else if (role === 'copasstPresident') {
+        nextSigs.copasstPresident = { ...nextSigs.copasstPresident, signed: true, date: nowIso, signatureHash: hash };
+      }
+      return {
+        ...prev,
+        procedure: {
+          ...prev.procedure,
+          digitalSignatures: nextSigs
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-ver-18sec']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma digital tripartita de ${role} registrada en el Procedimiento PR-SGSST-VER-001`, 'success');
+  };
+
+  const registerVerificationInRepository = () => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const docCode = 'PR-SGSST-VER-001';
+    const docTitle = 'Procedimiento Oficial para la Medición de Indicadores de Estructura, Proceso y Resultado, Auditoría Interna Anual y Revisión por la Alta Dirección (18 Secciones)';
+    const description = 'Procedimiento institucional de 18 secciones conforme al Decreto 1072/15 Arts. 2.2.4.6.19 al 31 y Res. 0312 Estándares 6.1.1 al 6.1.5 con custodia obligatoria a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'VER',
+      processId: 'VER',
+      processName: 'Verificación del SG-SST',
+      typeCode: 'PR',
+      documentTypeId: 'PR',
+      typeName: 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST',
+      responsible: 'Ing. Carlos Mendoza Vélez',
+      authorName: 'Ing. Carlos Mendoza Vélez',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '003',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 Numerales 1 y 2',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Dr. Roberto José Gómez Morales (Representante Legal)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setVerificationGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        archivedTo20YearsRepository: true,
+        repositoryRecordId: newDoc.id
+      }
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años (Dec. 1072 Art. 2.2.4.6.13)`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -9140,6 +9465,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetEmergencyProcedureSectionToDefault,
         approveEmergencyProcedure,
         registerEmergencyInRepository,
+
+        // Verificación del SG-SST (Estándares 6.1.1 al 6.1.5 - 5.0% del SG-SST)
+        verificationGlobalState,
+        addTechnicalIndicator,
+        updateTechnicalIndicator,
+        recordIndicatorMeasurement,
+        addInternalAuditProgram,
+        updateInternalAuditProgram,
+        socializeAuditToCopasst,
+        addAnnualManagementReview,
+        updateAnnualManagementReview,
+        signManagementReviewParty,
+        updateVerificationProcedureSection,
+        resetVerificationProcedureSectionToDefault,
+        approveVerificationProcedure,
+        registerVerificationInRepository,
 
         searchQuery,
         setSearchQuery,

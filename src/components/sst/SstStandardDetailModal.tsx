@@ -60,6 +60,7 @@ interface SstStandardDetailModalProps {
   onOpenHazards?: (tab?: string) => void;
   onOpenControls?: () => void;
   onOpenEmergency?: () => void;
+  onOpenVerification?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -86,6 +87,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenHazards,
   onOpenControls,
   onOpenEmergency,
+  onOpenVerification,
 }) => {
   const {
     evidences,
@@ -123,6 +125,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(standard.code) || standard.actionType === 'HAZARDS';
   const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(standard.code) || standard.actionType === 'INSPECTION';
   const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(standard.code) || standard.actionType === 'EMERGENCY';
+  const isVerificationStandard = ['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(standard.code) || standard.actionType === 'VERIFICATION';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -713,6 +716,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <Flame className="w-3.5 h-3.5" />
                   <span>Ir a Gestión de Emergencias (5.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isVerificationStandard && (
+            <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ClipboardCheck className="w-5 h-5 text-indigo-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 6.1 - Verificación del SG-SST):</strong> Fichas técnicas de Indicadores (Estructura Art. 2.2.4.6.20, Proceso Art. 2.2.4.6.21, Resultado Art. 2.2.4.6.22), Auditoría Anual con COPASST (14 aspectos Art. 2.2.4.6.30) y Revisión Directiva Anual (22 aspectos Art. 2.2.4.6.31).
+                </span>
+              </div>
+              {(onOpenVerification || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenVerification) onOpenVerification();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5" />
+                  <span>Ir a Verificación & Auditoría (6.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

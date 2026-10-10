@@ -63,6 +63,7 @@ import { EpidemiologyIndicatorsModule } from './epidemiology/EpidemiologyIndicat
 import { HazardsIdentificationModule } from './hazards/HazardsIdentificationModule';
 import { PreventionControlsModule } from './controls/PreventionControlsModule';
 import { EmergencyManagementModule } from './emergency/EmergencyManagementModule';
+import { VerificationAuditModule } from './verification/VerificationAuditModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -84,7 +85,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY' | 'VERIFICATION'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -528,6 +529,16 @@ export const SstModule: React.FC = () => {
             <Flame className="w-3.5 h-3.5" />
             <span>5.1 Plan de Emergencias</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('VERIFICATION')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'VERIFICATION' ? 'bg-indigo-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            <span>6.1 Verificación & Auditoría</span>
+          </button>
         </div>
       </div>
 
@@ -774,6 +785,7 @@ export const SstModule: React.FC = () => {
               const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(std.code) || std.actionType === 'HAZARDS';
               const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(std.code) || std.actionType === 'INSPECTION';
               const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(std.code) || std.actionType === 'EMERGENCY';
+              const isVerificationStandard = ['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(std.code) || std.actionType === 'VERIFICATION';
 
               const action =
                 isPilaStandard ? (
@@ -1006,6 +1018,11 @@ export const SstModule: React.FC = () => {
                   <button type="button" onClick={() => setActiveSubTab('EMERGENCY')} className={`${actionBtn} bg-red-700 hover:bg-red-600 text-white shadow-sm`}>
                     <Flame className="w-3.5 h-3.5" />
                     <span>5.1 Plan Emergencias</span>
+                  </button>
+                ) : isVerificationStandard ? (
+                  <button type="button" onClick={() => setActiveSubTab('VERIFICATION')} className={`${actionBtn} bg-indigo-700 hover:bg-indigo-600 text-white shadow-sm`}>
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    <span>6.1 Indicadores & Auditoría</span>
                   </button>
                 ) : std.actionType === 'INSPECTION' ? (
                   <button type="button" onClick={() => setActiveSubTab('INSPECTIONS')} className={`${actionBtn} bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200`}>
@@ -1537,6 +1554,19 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 21: VERIFICACIÓN Y AUDITORÍA DEL SG-SST (Estándares 6.1.1 al 6.1.5 - 5.0%) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'VERIFICATION' && (
+        <VerificationAuditModule
+          onNavigateToDocumentManagement={() => {
+            setDocumentInitialTab('REPOSITORY');
+            setActiveSubTab('DOCUMENTATION');
+          }}
+          onNavigateToAcpm={() => setActiveTab('acpm')}
+        />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1592,6 +1622,7 @@ export const SstModule: React.FC = () => {
         onOpenHazards={() => setActiveSubTab('MATRIX')}
         onOpenControls={() => setActiveSubTab('INSPECTIONS')}
         onOpenEmergency={() => setActiveSubTab('EMERGENCY')}
+        onOpenVerification={() => setActiveSubTab('VERIFICATION')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}
