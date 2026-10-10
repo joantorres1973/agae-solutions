@@ -29,6 +29,7 @@ import {
   GitCompare,
   HeartPulse,
   ShieldAlert,
+  ShieldCheck,
   Activity
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
@@ -56,6 +57,7 @@ interface SstStandardDetailModalProps {
   onOpenAtel?: () => void;
   onOpenEpidemiology?: () => void;
   onOpenHazards?: (tab?: string) => void;
+  onOpenControls?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -80,6 +82,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenAtel,
   onOpenEpidemiology,
   onOpenHazards,
+  onOpenControls,
 }) => {
   const {
     evidences,
@@ -115,6 +118,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(standard.code) || standard.actionType === 'ATEL';
   const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(standard.code) || standard.actionType === 'EPIDEMIOLOGY';
   const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(standard.code) || standard.actionType === 'HAZARDS';
+  const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(standard.code) || standard.actionType === 'INSPECTION';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -653,6 +657,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
                   <span>Ir a Gestión de Peligros (4.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isControlsStandard && (
+            <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 4.2 - Medidas de Prevención y Control):</strong> Jerarquía de 5 niveles, observaciones de comportamiento BBS (Dec. 1072 Art. 2.2.4.6.10), permisos de trabajo de alto riesgo (alturas, confinados), inspecciones con COPASST, mantenimiento preventivo y entrega de EPP con archivo a 20 años.
+                </span>
+              </div>
+              {(onOpenControls || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenControls) onOpenControls();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Ir a Medidas de Prevención (4.2)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

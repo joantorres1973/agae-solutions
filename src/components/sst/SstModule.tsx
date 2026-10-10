@@ -60,6 +60,7 @@ import { OccupationalHealthModule } from './health/OccupationalHealthModule';
 import { AtelInvestigationModule } from './atel/AtelInvestigationModule';
 import { EpidemiologyIndicatorsModule } from './epidemiology/EpidemiologyIndicatorsModule';
 import { HazardsIdentificationModule } from './hazards/HazardsIdentificationModule';
+import { PreventionControlsModule } from './controls/PreventionControlsModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -360,11 +361,11 @@ export const SstModule: React.FC = () => {
           <button
             onClick={() => setActiveSubTab('INSPECTIONS')}
             className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'INSPECTIONS' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+              activeSubTab === 'INSPECTIONS' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <ClipboardList className="w-3.5 h-3.5" />
-            <span>Inspecciones & ACPM</span>
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>4.2 Prevención, Inspecciones & EPP</span>
           </button>
 
           <button
@@ -759,6 +760,7 @@ export const SstModule: React.FC = () => {
               const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(std.code) || std.actionType === 'ATEL';
               const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(std.code) || std.actionType === 'EPIDEMIOLOGY';
               const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(std.code) || std.actionType === 'HAZARDS';
+              const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(std.code) || std.actionType === 'INSPECTION';
 
               const action =
                 isPilaStandard ? (
@@ -981,6 +983,11 @@ export const SstModule: React.FC = () => {
                   <button type="button" onClick={() => setActiveSubTab('MATRIX')} className={`${actionBtn} bg-orange-700 hover:bg-orange-600 text-white shadow-sm`}>
                     <ShieldAlert className="w-3.5 h-3.5" />
                     <span>4.1 Peligros GTC 45</span>
+                  </button>
+                ) : isControlsStandard ? (
+                  <button type="button" onClick={() => setActiveSubTab('INSPECTIONS')} className={`${actionBtn} bg-blue-700 hover:bg-blue-600 text-white shadow-sm`}>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>4.2 Controles & EPP</span>
                   </button>
                 ) : std.actionType === 'INSPECTION' ? (
                   <button type="button" onClick={() => setActiveSubTab('INSPECTIONS')} className={`${actionBtn} bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200`}>
@@ -1338,122 +1345,16 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 5: INSPECCIONES & CONEXIÓN CON MOTOR ACPM */}
+      {/* SUBTAB 5: MEDIDAS DE PREVENCIÓN Y CONTROL (Estándares 4.2.1 al 4.2.6) */}
       {/* ============================================================== */}
       {activeSubTab === 'INSPECTIONS' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-5 glass-card rounded-xl p-5 border border-slate-300">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                Estándar 4.2.4 (Res. 0312)
-              </span>
-              <span className="text-[10px] text-slate-600">
-                Dec 1072 Art. 2.2.4.6.24 Num. 5
-              </span>
-            </div>
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
-              <ClipboardList className="w-4 h-4 text-orange-700" />
-              Ejecutar Inspección Operacional en Campo
-            </h2>
-            <p className="text-xs text-slate-600 mb-4">
-              Cualquier desviación o condición subestándar identificada en la inspección se transfiere <strong>automáticamente a la Matriz ACPM</strong> sin doble digitación.
-            </p>
-
-            <form onSubmit={handleCreateInspectionFinding} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Activo Inspeccionado (Compartido)</label>
-                <select
-                  value={inspectAssetId}
-                  onChange={(e) => setInspectAssetId(e.target.value)}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800"
-                >
-                  {assets.map(a => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} — {a.name} ({a.siteName})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Condición Subestándar o Desviación Detectada</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={inspectCondition}
-                  onChange={(e) => setInspectCondition(e.target.value)}
-                  placeholder="Ej: Extintor con manómetro en zona de recarga o pasador forzado..."
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800 focus:outline-none focus:border-orange-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Severidad del Hallazgo</label>
-                  <select
-                    value={inspectSeverity}
-                    onChange={(e) => setInspectSeverity(e.target.value as any)}
-                    className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800"
-                  >
-                    <option value="CRITICA">Crítica (Riesgo Inminente)</option>
-                    <option value="MAYOR">Mayor</option>
-                    <option value="MENOR">Menor</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Criterio / Norma</label>
-                  <input
-                    type="text"
-                    value={inspectLegal}
-                    onChange={(e) => setInspectLegal(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs shadow-md shadow-orange-600/20 transition-all flex items-center justify-center gap-2 mt-2"
-              >
-                <span>Registrar Inspección & Enviar a ACPM</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          </div>
-
-          <div className="lg:col-span-7 glass-card rounded-xl p-5 border border-slate-300">
-            <h2 className="text-sm font-bold text-slate-900 mb-2">
-              Activos Registrados Disponibles para Inspección
-            </h2>
-            <p className="text-xs text-slate-600 mb-3">
-              Un extintor o camión registrado aquí se reutiliza en emergencias, inspecciones preoperacionales y mantenimientos preventivos.
-            </p>
-
-            <div className="space-y-2.5">
-              {assets.map(asset => (
-                <div key={asset.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-teal-700">{asset.code}</span>
-                      <span className="font-semibold text-slate-900">{asset.name}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-600 mt-0.5">
-                      {asset.locationDetails} • {asset.siteName}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                      {asset.status}
-                    </span>
-                    <span className="block text-[10px] text-slate-600 mt-1">
-                      Prox. Insp: {asset.nextInspectionDate}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <PreventionControlsModule
+          onNavigateToDocumentManagement={() => {
+            setDocumentInitialTab('REPOSITORY');
+            setActiveSubTab('DOCUMENTATION');
+          }}
+          onNavigateToAcpm={() => setActiveTab('acpm')}
+        />
       )}
 
       {/* ============================================================== */}
@@ -1658,6 +1559,7 @@ export const SstModule: React.FC = () => {
         onOpenAtel={() => setActiveSubTab('ATEL')}
         onOpenEpidemiology={() => setActiveSubTab('EPIDEMIOLOGY')}
         onOpenHazards={() => setActiveSubTab('MATRIX')}
+        onOpenControls={() => setActiveSubTab('INSPECTIONS')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

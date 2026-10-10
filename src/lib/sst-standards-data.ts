@@ -1107,8 +1107,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Constatar la coherencia entre los controles propuestos en la Matriz GTC 45 y los controles físicamente instalados en planta.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'HAZARDS'
+    evidenceIds: ['evi-jerarquia-controles-gtc45', 'evi-procedimiento-ctl-18sec', 'evi-repositorio-ctl-20y'],
+    actionType: 'INSPECTION',
+    notes: 'Jerarquía formal de 5 niveles (Eliminación, Sustitución, Controles de Ingeniería, Administrativos y EPP) conforme al Decreto 1072 Art. 2.2.4.6.24 articulada con la Matriz GTC 45, seguimiento periódico de efectividad y procedimiento institucional PR-SGSST-CTL-001.'
   },
   {
     id: 'std-4.2.2',
@@ -1126,8 +1127,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar observaciones de comportamiento en puesto de trabajo y listas de chequeo operacional.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'INSPECTION'
+    evidenceIds: ['evi-observaciones-bbs-comportamiento', 'evi-indice-seguridad-promedio', 'evi-procedimiento-ctl-18sec'],
+    actionType: 'INSPECTION',
+    notes: 'Programa continuo de Seguridad Basada en el Comportamiento (SBC / BBS) bajo el Decreto 1072 Art. 2.2.4.6.10 con índice porcentual de comportamiento seguro, retroalimentación inmediata 100% no punitiva y compromisos mutuos firmados.'
   },
   {
     id: 'std-4.2.3',
@@ -1145,8 +1147,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar permisos de trabajo en alturas/espacios confinados debidamente diligenciados con listas de verificación previas.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-pts-alturas-res4272', 'evi-pts-confinados-res0491', 'evi-ptar-permisos-multigas', 'evi-procedimiento-ctl-18sec'],
+    actionType: 'INSPECTION',
+    notes: 'Procedimientos de Trabajo Seguro (PTS) y Permisos de Trabajo de Alto Riesgo (PTAR) para Alturas (Res. 4272/21), Espacios Confinados (Res. 0491/20), Caliente (NFPA 51B) y LOTO (OSHA 1910.147) con pruebas atmosféricas multigas in-situ y planes de rescate certificados.'
   },
   {
     id: 'std-4.2.4',
@@ -1164,8 +1167,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Verificar cronograma y actas de inspección en campo a extintores, botiquines, maquinaria y montacargas.',
     status: 'CUMPLE',
-    evidenceIds: ['asset-ext-01', 'asset-veh-01', 'asset-kit-01'],
-    actionType: 'INSPECTION'
+    evidenceIds: ['evi-inspecciones-paritarias-copasst', 'evi-checklist-extintores-nfpa10', 'evi-inspeccion-locativa-5s', 'evi-procedimiento-ctl-18sec'],
+    actionType: 'INSPECTION',
+    notes: 'Inspecciones periódicas de seguridad paritarias con el COPASST (Decreto 1072 Art. 2.2.4.6.24 Numeral 5) a extintores, botiquines, maquinaria pesada, orden y aseo 5S e instalaciones eléctricas RETIE, articuladas con planes de acción en ACPM.'
   },
   {
     id: 'std-4.2.5',
@@ -1183,8 +1187,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar hojas de vida de máquinas, fichas técnicas y órdenes de trabajo ejecutadas por personal calificado.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'INSPECTION'
+    evidenceIds: ['evi-hojas-vida-maquinaria', 'evi-ordenes-trabajo-mantenimiento', 'evi-pruebas-seguridad-post-mtto', 'evi-procedimiento-ctl-18sec'],
+    actionType: 'INSPECTION',
+    notes: 'Programa integral de mantenimiento preventivo y correctivo con hojas de vida técnicas individuales, cronograma periódico automatizado, órdenes de trabajo (OT) ejecutadas y verificación de pruebas de operatividad segura (paradas de emergencia, guardas y frenos).'
   },
   {
     id: 'std-4.2.6',
@@ -1202,8 +1207,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar fichas técnicas de los EPP suministrados y planillas de entrega con firmas y fechas actualizadas.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-matriz-institucional-epp', 'evi-planillas-entrega-firmadas-epp', 'evi-capacitacion-uso-epp', 'evi-procedimiento-ctl-18sec', 'evi-repositorio-ctl-20y'],
+    actionType: 'INSPECTION',
+    notes: 'Matriz técnica de EPP con certificación de laboratorio acreditado (ANSI Z89.1, ANSI Z87.1, NIOSH, EN 388, ASTM F2413), planillas digitales de dotación y reposición con firma del trabajador, inducción obligatoria en uso y cuidado, y archivo a 20 años.'
   },
 
   // 5. GESTIÓN DE AMENAZAS (10.0%)

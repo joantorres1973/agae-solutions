@@ -192,6 +192,31 @@ import {
   initialHazardsProcedure,
   calculateGtc45Risk
 } from './hazards-identification-mock';
+import {
+  HierarchyControlApplication,
+  BehaviorObservation,
+  SafeWorkProcedure,
+  SstHighRiskWorkPermit,
+  PeriodicSafetyInspection,
+  EquipmentAssetCard,
+  MaintenanceWorkOrder,
+  EppMatrixDefinition,
+  EppDeliveryRecord,
+  PreventionControlsProcedure,
+  PreventionControlsGlobalState
+} from '@/types/prevention-controls';
+import {
+  initialHierarchyControls,
+  initialBehaviorObservations,
+  initialSafeWorkProcedures,
+  initialWorkPermits,
+  initialSafetyInspections,
+  initialEquipmentCards,
+  initialMaintenanceOrders,
+  initialEppCatalog,
+  initialEppDeliveries,
+  initialPreventionControlsProcedure
+} from './prevention-controls-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -687,6 +712,24 @@ interface AppContextType {
   approveHazardsProcedure: (role: 'employer' | 'sstLeader' | 'copasstPresident') => void;
   registerHazardsInRepository: () => void;
 
+  // Medidas de Prevención y Control (Estándares 4.2.1 al 4.2.6)
+  preventionControlsGlobalState: PreventionControlsGlobalState;
+  addHierarchyControl: (control: Omit<HierarchyControlApplication, 'id'>) => void;
+  updateHierarchyControl: (id: string, updates: Partial<HierarchyControlApplication>) => void;
+  addBehaviorObservation: (obs: Omit<BehaviorObservation, 'id'>) => void;
+  addOperationalWorkPermit: (permit: Omit<SstHighRiskWorkPermit, 'id'>) => void;
+  closeOperationalWorkPermit: (id: string, remarks: string) => void;
+  addSafetyInspection: (inspection: Omit<PeriodicSafetyInspection, 'id'>) => void;
+  closeSafetyInspection: (id: string) => void;
+  addEquipmentCard: (card: Omit<EquipmentAssetCard, 'id'>) => void;
+  updateEquipmentCard: (id: string, updates: Partial<EquipmentAssetCard>) => void;
+  addMaintenanceOrder: (order: Omit<MaintenanceWorkOrder, 'id'>) => void;
+  addEppDelivery: (delivery: Omit<EppDeliveryRecord, 'id'>) => void;
+  updatePreventionProcedureSection: (id: number, content: string) => void;
+  resetPreventionProcedureSectionToDefault: (id: number) => void;
+  approvePreventionProcedure: (role: 'employer' | 'sstLeader' | 'copasstPresident') => void;
+  registerPreventionInRepository: () => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -791,6 +834,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     chemicals: initialChemicalProducts,
     hygieneMeasurements: initialHygieneMeasurements,
     procedure: initialHazardsProcedure
+  });
+
+  // Medidas de Prevención y Control (Estándares 4.2.1 al 4.2.6)
+  const [preventionControlsGlobalState, setPreventionControlsGlobalState] = useState<PreventionControlsGlobalState>({
+    hierarchyControls: initialHierarchyControls,
+    behaviorObservations: initialBehaviorObservations,
+    safeWorkProcedures: initialSafeWorkProcedures,
+    workPermits: initialWorkPermits,
+    safetyInspections: initialSafetyInspections,
+    equipmentCards: initialEquipmentCards,
+    maintenanceOrders: initialMaintenanceOrders,
+    eppCatalog: initialEppCatalog,
+    eppDeliveries: initialEppDeliveries,
+    procedure: initialPreventionControlsProcedure
   });
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
@@ -8017,6 +8074,309 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años (Dec. 1072 Art. 2.2.4.6.13)`, 'success');
   };
 
+  // ==============================================================
+  // MEDIDAS DE PREVENCIÓN Y CONTROL (Estándares 4.2.1 al 4.2.6)
+  // ==============================================================
+
+  const addHierarchyControl = (control: Omit<HierarchyControlApplication, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newControl: HierarchyControlApplication = {
+      ...control,
+      id: `ctl-${Date.now()}`
+    };
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      hierarchyControls: [newControl, ...prev.hierarchyControls]
+    }));
+    showNotification(`Medida de control ${newControl.code} (${newControl.hierarchyLevel}) registrada en el SG-SST`, 'success');
+  };
+
+  const updateHierarchyControl = (id: string, updates: Partial<HierarchyControlApplication>) => {
+    if (blockedByDemo()) return;
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      hierarchyControls: prev.hierarchyControls.map(c => c.id === id ? { ...c, ...updates } : c)
+    }));
+    showNotification('Medida de control operacional actualizada', 'info');
+  };
+
+  const addBehaviorObservation = (obs: Omit<BehaviorObservation, 'id'>) => {
+    if (blockedByDemo()) return;
+    const safeCount = obs.items.filter(i => i.result === 'SEGURO').length;
+    const totalCount = obs.items.length;
+    const atRiskCount = totalCount - safeCount;
+    const indexPercent = totalCount > 0 ? Number(((safeCount / totalCount) * 100).toFixed(1)) : 100;
+    const newObs: BehaviorObservation = {
+      ...obs,
+      id: `obs-${Date.now()}`,
+      safeBehaviorsCount: safeCount,
+      atRiskBehaviorsCount: atRiskCount,
+      safetyIndexPercent: indexPercent
+    };
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      behaviorObservations: [newObs, ...prev.behaviorObservations]
+    }));
+    showNotification(`Observación de comportamiento ${newObs.consecutive} registrada con Índice Seguro del ${indexPercent}%`, 'success');
+  };
+
+  const addOperationalWorkPermit = (permit: Omit<SstHighRiskWorkPermit, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newPermit: SstHighRiskWorkPermit = {
+      ...permit,
+      id: `pta-${Date.now()}`
+    };
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      workPermits: [newPermit, ...prev.workPermits]
+    }));
+    showNotification(`Permiso de trabajo de alto riesgo ${newPermit.permitNumber} emitido y autorizado`, 'success');
+  };
+
+  const closeOperationalWorkPermit = (id: string, remarks: string) => {
+    if (blockedByDemo()) return;
+    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      workPermits: prev.workPermits.map(p => p.id === id ? {
+        ...p,
+        status: 'CERRADO_CONFORME',
+        closingRemarks: remarks,
+        closedAt: nowStr
+      } : p)
+    }));
+    showNotification(`Permiso de trabajo cerrado conforme con verificación de cierre de área`, 'info');
+  };
+
+  const addSafetyInspection = (inspection: Omit<PeriodicSafetyInspection, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newInspection: PeriodicSafetyInspection = {
+      ...inspection,
+      id: `insp-${Date.now()}`
+    };
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      safetyInspections: [newInspection, ...prev.safetyInspections]
+    }));
+    showNotification(`Inspección de seguridad ${newInspection.consecutive} con COPASST registrada`, 'success');
+  };
+
+  const closeSafetyInspection = (id: string) => {
+    if (blockedByDemo()) return;
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      safetyInspections: prev.safetyInspections.map(i => i.id === id ? { ...i, status: 'CERRADA_EFECTIVA' } : i)
+    }));
+    showNotification('Inspección de seguridad cerrada satisfactoriamente', 'info');
+  };
+
+  const addEquipmentCard = (card: Omit<EquipmentAssetCard, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newCard: EquipmentAssetCard = {
+      ...card,
+      id: `ast-${Date.now()}`
+    };
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      equipmentCards: [newCard, ...prev.equipmentCards]
+    }));
+    showNotification(`Ficha de equipo/maquinaria ${newCard.assetCode} incorporada a la hoja de vida técnica`, 'success');
+  };
+
+  const updateEquipmentCard = (id: string, updates: Partial<EquipmentAssetCard>) => {
+    if (blockedByDemo()) return;
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      equipmentCards: prev.equipmentCards.map(c => c.id === id ? { ...c, ...updates } : c)
+    }));
+    showNotification('Hoja de vida del equipo actualizada', 'info');
+  };
+
+  const addMaintenanceOrder = (order: Omit<MaintenanceWorkOrder, 'id'>) => {
+    if (blockedByDemo()) return;
+    const newOrder: MaintenanceWorkOrder = {
+      ...order,
+      id: `ot-${Date.now()}`
+    };
+    setPreventionControlsGlobalState(prev => {
+      const updatedOrders = [newOrder, ...prev.maintenanceOrders];
+      let updatedCards = prev.equipmentCards;
+      if (newOrder.status === 'EJECUTADA_CONFORME') {
+        updatedCards = prev.equipmentCards.map(c => {
+          if (c.assetCode === newOrder.assetCode) {
+            const nextDate = new Date();
+            nextDate.setDate(nextDate.getDate() + c.maintenanceIntervalDays);
+            return {
+              ...c,
+              lastMaintenanceDate: newOrder.executionDate || new Date().toISOString().substring(0, 10),
+              nextScheduledDate: nextDate.toISOString().substring(0, 10),
+              operationalStatus: 'OPERATIVO_SEGURO'
+            };
+          }
+          return c;
+        });
+      }
+      return {
+        ...prev,
+        maintenanceOrders: updatedOrders,
+        equipmentCards: updatedCards
+      };
+    });
+    showNotification(`Orden de trabajo ${newOrder.orderNumber} registrada y hoja de vida actualizada`, 'success');
+  };
+
+  const addEppDelivery = (delivery: Omit<EppDeliveryRecord, 'id'>) => {
+    if (blockedByDemo()) return;
+    const hash = delivery.workerDigitalSignatureHash || `SIG-EPP-${delivery.workerDocId.replace(/\D/g, '')}-${Date.now()}`;
+    const newDelivery: EppDeliveryRecord = {
+      ...delivery,
+      id: `dot-${Date.now()}`,
+      workerDigitalSignatureHash: hash
+    };
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      eppDeliveries: [newDelivery, ...prev.eppDeliveries]
+    }));
+    showNotification(`Planilla de entrega de EPP ${newDelivery.consecutive} registrada con firma digital de ${newDelivery.workerName}`, 'success');
+  };
+
+  const updatePreventionProcedureSection = (id: number, content: string) => {
+    if (blockedByDemo()) return;
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.id === id ? { ...s, content, isCustomized: true } : s)
+      }
+    }));
+    showNotification(`Sección ${id} del Procedimiento de Prevención y Control actualizada`, 'info');
+  };
+
+  const resetPreventionProcedureSectionToDefault = (id: number) => {
+    if (blockedByDemo()) return;
+    const defaultSec = initialPreventionControlsProcedure.sections.find(s => s.id === id);
+    if (!defaultSec) return;
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.id === id ? { ...defaultSec, isCustomized: false } : s)
+      }
+    }));
+    showNotification(`Sección ${id} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approvePreventionProcedure = (role: 'employer' | 'sstLeader' | 'copasstPresident') => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const hash = `SHA256-${role.toUpperCase()}-${Date.now()}-PR-SGSST-CTL-001`;
+
+    setPreventionControlsGlobalState(prev => {
+      const nextSigs = { ...prev.procedure.digitalSignatures };
+      if (role === 'employer') {
+        nextSigs.employer = { ...nextSigs.employer, signed: true, date: nowIso, signatureHash: hash };
+      } else if (role === 'sstLeader') {
+        nextSigs.sstLeader = { ...nextSigs.sstLeader, signed: true, date: nowIso, signatureHash: hash };
+      } else if (role === 'copasstPresident') {
+        nextSigs.copasstPresident = { ...nextSigs.copasstPresident, signed: true, date: nowIso, signatureHash: hash };
+      }
+      return {
+        ...prev,
+        procedure: {
+          ...prev.procedure,
+          digitalSignatures: nextSigs
+        }
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, 'evi-procedimiento-ctl-18sec']))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Firma digital tripartita de ${role} registrada en el Procedimiento PR-SGSST-CTL-001`, 'success');
+  };
+
+  const registerPreventionInRepository = () => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const docCode = 'PR-SGSST-CTL-001';
+    const docTitle = 'Procedimiento Oficial para la Aplicación de Medidas de Prevención y Control Jerarquizadas, Permisos de Alto Riesgo, Inspecciones Periódicas, Mantenimiento y Gestión Integral de EPP (18 Secciones)';
+    const description = 'Procedimiento institucional de 18 secciones conforme al Decreto 1072/15 Art. 2.2.4.6.24, Res. 0312 Estándares 4.2.1 al 4.2.6 con custodia obligatoria a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'CTL',
+      processId: 'CTL',
+      processName: 'Medidas de Prevención y Control Operacional',
+      typeCode: 'PR',
+      documentTypeId: 'PR',
+      typeName: 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST',
+      responsible: 'Ing. Carlos Mendoza Vélez',
+      authorName: 'Ing. Carlos Mendoza Vélez',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '002',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 Numerales 1 y 2',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Dr. Roberto José Gómez Morales (Representante Legal)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setPreventionControlsGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        archivedTo20YearsRepository: true,
+        repositoryRecordId: newDoc.id
+      }
+    }));
+
+    setSstStandards(prev => prev.map(s => {
+      if (['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años (Dec. 1072 Art. 2.2.4.6.13)`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -8354,6 +8714,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetHazardsProcedureSectionToDefault,
         approveHazardsProcedure,
         registerHazardsInRepository,
+
+        // Medidas de Prevención y Control (Estándares 4.2.1 al 4.2.6)
+        preventionControlsGlobalState,
+        addHierarchyControl,
+        updateHierarchyControl,
+        addBehaviorObservation,
+        addOperationalWorkPermit,
+        closeOperationalWorkPermit,
+        addSafetyInspection,
+        closeSafetyInspection,
+        addEquipmentCard,
+        updateEquipmentCard,
+        addMaintenanceOrder,
+        addEppDelivery,
+        updatePreventionProcedureSection,
+        resetPreventionProcedureSectionToDefault,
+        approvePreventionProcedure,
+        registerPreventionInRepository,
 
         searchQuery,
         setSearchQuery,
