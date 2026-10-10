@@ -290,3 +290,4 @@ export interface SstHazardItem {
 
 export * from './hazards-identification';
 export * from './prevention-controls';
+export * from './emergency-management';

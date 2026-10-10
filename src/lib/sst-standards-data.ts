@@ -1229,8 +1229,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar documento del Plan de Emergencias con análisis de vulnerabilidad por amenaza y planos de evacuación visibles en sedes.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'EMERGENCY'
+    evidenceIds: ['evi-matriz-amenazas-vuln-511', 'evi-pon-procedimientos-normalizados', 'evi-planos-evacuacion-fotoluminiscente', 'evi-procedimiento-eme-18sec', 'evi-pr-sgsst-eme-001-20y'],
+    actionType: 'EMERGENCY',
+    notes: 'Plan de Prevención, Preparación y Respuesta ante Emergencias formulado bajo el Decreto 1072/15 Art. 2.2.4.6.25 y Ley 1523/12, con análisis de vulnerabilidad en 3 dimensiones (Personas, Recursos, Sistemas y Procesos), diamantes de riesgo, Procedimientos Operativos Normalizados (PON) para sismo, incendio y derrames químicos, rutas primarias y alternas con señalización fotoluminiscente NTC 1461 y dos puntos de encuentro certificados.'
   },
   {
     id: 'std-5.1.2',
@@ -1248,8 +1249,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar acta de conformación de la brigada, dotación (chalecos, silbatos, botiquín) y certificados de entrenamiento.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'EMERGENCY'
+    evidenceIds: ['evi-acta-conformacion-brigada-sci', 'evi-certificados-bomberos-cruzroja', 'evi-inspeccion-extintores-nfpa10', 'evi-botiquines-res0705', 'evi-procedimiento-eme-18sec'],
+    actionType: 'EMERGENCY',
+    notes: 'Brigada de Emergencias formalmente conformada bajo el Sistema Comando de Incidentes (SCI) con cobertura en todos los turnos, dotación individual por especialidad, certificación médica de aptitud física, entrenamientos anuales mínimos certificados con fuego real y soporte vital básico (Bomberos, Cruz Roja, ARL) e inspección mensual a extintores NFPA 10 y botiquines Tipo B Res. 0705/07.'
   },
   {
     id: 'std-5.1.3',
@@ -1267,8 +1269,9 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn60: true,
     modeOfVerification: 'Revisar guion del simulacro, registro fotográfico y acta de evaluación con tiempos de respuesta y plan de mejora.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'EMERGENCY'
+    evidenceIds: ['evi-informe-simulacro-nacional-ungrd', 'evi-censo-evacuacion-tiempos', 'evi-acpm-mejora-simulacro', 'evi-procedimiento-eme-18sec', 'evi-repositorio-eme-20y'],
+    actionType: 'EMERGENCY',
+    notes: 'Ejecución y evaluación técnica de simulacros anuales obligatorios (Decreto 1072 Art. 2.2.4.6.25 Parágrafo 2) con cronometría de tiempos de evacuación (< 4 min), censo 100% de ocupantes, calificación multidimensional de desempeño (94.8/100), informe suscrito con el COPASST y derivación automática de hallazgos a acciones preventivas/correctivas en la matriz ACPM con archivo a 20 años.'
   },
 
   // ==========================================

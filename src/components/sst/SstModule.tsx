@@ -36,7 +36,8 @@ import {
   ShoppingBag,
   GitCompare,
   ShieldAlert,
-  Activity
+  Activity,
+  Flame
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
 import { SstHazardItem } from '@/types';
@@ -61,6 +62,7 @@ import { AtelInvestigationModule } from './atel/AtelInvestigationModule';
 import { EpidemiologyIndicatorsModule } from './epidemiology/EpidemiologyIndicatorsModule';
 import { HazardsIdentificationModule } from './hazards/HazardsIdentificationModule';
 import { PreventionControlsModule } from './controls/PreventionControlsModule';
+import { EmergencyManagementModule } from './emergency/EmergencyManagementModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -82,7 +84,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -516,6 +518,16 @@ export const SstModule: React.FC = () => {
             <Activity className="w-3.5 h-3.5" />
             <span>3.3 Indicadores SG-SST</span>
           </button>
+
+          <button
+            onClick={() => setActiveSubTab('EMERGENCY')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'EMERGENCY' ? 'bg-red-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>5.1 Plan de Emergencias</span>
+          </button>
         </div>
       </div>
 
@@ -761,6 +773,7 @@ export const SstModule: React.FC = () => {
               const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(std.code) || std.actionType === 'EPIDEMIOLOGY';
               const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(std.code) || std.actionType === 'HAZARDS';
               const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(std.code) || std.actionType === 'INSPECTION';
+              const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(std.code) || std.actionType === 'EMERGENCY';
 
               const action =
                 isPilaStandard ? (
@@ -988,6 +1001,11 @@ export const SstModule: React.FC = () => {
                   <button type="button" onClick={() => setActiveSubTab('INSPECTIONS')} className={`${actionBtn} bg-blue-700 hover:bg-blue-600 text-white shadow-sm`}>
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>4.2 Controles & EPP</span>
+                  </button>
+                ) : isEmergencyStandard ? (
+                  <button type="button" onClick={() => setActiveSubTab('EMERGENCY')} className={`${actionBtn} bg-red-700 hover:bg-red-600 text-white shadow-sm`}>
+                    <Flame className="w-3.5 h-3.5" />
+                    <span>5.1 Plan Emergencias</span>
                   </button>
                 ) : std.actionType === 'INSPECTION' ? (
                   <button type="button" onClick={() => setActiveSubTab('INSPECTIONS')} className={`${actionBtn} bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200`}>
@@ -1506,6 +1524,19 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 20: GESTIÓN DE AMENAZAS Y EMERGENCIAS (Estándares 5.1.1 al 5.1.3 - 10.0%) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'EMERGENCY' && (
+        <EmergencyManagementModule
+          onNavigateToDocumentManagement={() => {
+            setDocumentInitialTab('REPOSITORY');
+            setActiveSubTab('DOCUMENTATION');
+          }}
+          onNavigateToAcpm={() => setActiveTab('acpm')}
+        />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1560,6 +1591,7 @@ export const SstModule: React.FC = () => {
         onOpenEpidemiology={() => setActiveSubTab('EPIDEMIOLOGY')}
         onOpenHazards={() => setActiveSubTab('MATRIX')}
         onOpenControls={() => setActiveSubTab('INSPECTIONS')}
+        onOpenEmergency={() => setActiveSubTab('EMERGENCY')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}

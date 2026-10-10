@@ -30,7 +30,8 @@ import {
   HeartPulse,
   ShieldAlert,
   ShieldCheck,
-  Activity
+  Activity,
+  Flame
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -58,6 +59,7 @@ interface SstStandardDetailModalProps {
   onOpenEpidemiology?: () => void;
   onOpenHazards?: (tab?: string) => void;
   onOpenControls?: () => void;
+  onOpenEmergency?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -83,6 +85,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenEpidemiology,
   onOpenHazards,
   onOpenControls,
+  onOpenEmergency,
 }) => {
   const {
     evidences,
@@ -119,6 +122,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(standard.code) || standard.actionType === 'EPIDEMIOLOGY';
   const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(standard.code) || standard.actionType === 'HAZARDS';
   const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(standard.code) || standard.actionType === 'INSPECTION';
+  const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(standard.code) || standard.actionType === 'EMERGENCY';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -683,6 +687,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>Ir a Medidas de Prevención (4.2)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isEmergencyStandard && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Flame className="w-5 h-5 text-red-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 5.1 - Gestión de Emergencias):</strong> Análisis de vulnerabilidad en 3 dimensiones, brigada conformada y dotada en todos los turnos, extintores NFPA 10, botiquines Res. 0705 y simulacros anuales evaluados (Dec. 1072 Art. 2.2.4.6.25).
+                </span>
+              </div>
+              {(onOpenEmergency || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenEmergency) onOpenEmergency();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  <span>Ir a Gestión de Emergencias (5.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
