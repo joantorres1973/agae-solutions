@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '@/lib/store';
 import {
   HardHat,
@@ -83,13 +83,23 @@ export const SstModule: React.FC = () => {
     addFinding,
     assets,
     showNotification,
-    setActiveTab
+    setActiveTab,
+    sstTargetSubTab,
+    setSstTargetSubTab
   } = useApp();
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
     'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY' | 'VERIFICATION' | 'IMPROVEMENT' | 'ANNUAL_PLAN'
   >('STANDARDS');
+
+  // React to programmatic navigation to SST subtabs (e.g. from "¿Qué tengo pendiente?")
+  useEffect(() => {
+    if (sstTargetSubTab) {
+      setActiveSubTab(sstTargetSubTab as any);
+      setSstTargetSubTab(null);
+    }
+  }, [sstTargetSubTab, setSstTargetSubTab]);
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
   >('DASHBOARD');
@@ -1458,7 +1468,16 @@ export const SstModule: React.FC = () => {
       {/* SUBTAB 9: POLÍTICA Y OBJETIVOS DEL SG-SST (2.1.1 & 2.1.2) */}
       {/* ============================================================== */}
       {activeSubTab === 'POLICY' && (
-        <SstPolicyObjectivesModule initialTab={policyInitialTab} />
+        <SstPolicyObjectivesModule
+          initialTab={policyInitialTab}
+          onNavigateToModule={(targetTab, sstSub) => {
+            if (sstSub) {
+              setActiveSubTab(sstSub as any);
+            } else if (targetTab) {
+              setActiveTab(targetTab);
+            }
+          }}
+        />
       )}
 
       {/* ============================================================== */}
@@ -1467,11 +1486,98 @@ export const SstModule: React.FC = () => {
       {activeSubTab === 'EVALUATION' && (
         <SstInitialEvaluationModule
           initialSubTab={evaluationInitialTab}
-          onNavigateToModule={(tab) => {
-            if (tab === 'acpm') {
+          onNavigateToModule={(routeTab, moduleCode) => {
+            if (routeTab === 'acpm' || moduleCode === 'MATRIZ_ACPM' || moduleCode === 'ACPM_REPORTES') {
               setActiveTab('acpm');
-            } else {
-              setActiveSubTab('STANDARDS');
+              return;
+            }
+            if (routeTab === 'workers' || moduleCode === 'BASE_MAESTRA') {
+              setActiveTab('workers');
+              return;
+            }
+
+            // Map module codes to SST subtabs
+            switch (moduleCode) {
+              case 'MATRIZ_LEGAL':
+                setActiveSubTab('LEGAL_MATRIX');
+                break;
+              case 'AUTOEVALUACION_0312':
+                setActiveSubTab('STANDARDS');
+                break;
+              case 'MATRIZ_GTC45':
+                setActiveSubTab('MATRIX');
+                break;
+              case 'COPASST_ACTAS':
+              case 'COPASST_MODULO':
+                setActiveSubTab('COMMITTEES');
+                break;
+              case 'CCL_MODULO':
+                setActiveSubTab('CCL');
+                break;
+              case 'EMERGENCIAS':
+              case 'BRIGADA':
+              case 'SIMULACROS':
+                setActiveSubTab('EMERGENCY');
+                break;
+              case 'INSPECCIONES':
+                setActiveSubTab('INSPECTIONS');
+                break;
+              case 'CAPACITACION_ANUAL':
+              case 'INDUCCION_SST':
+                setActiveSubTab('TRAINING');
+                break;
+              case 'RESPONSABLE_50H':
+              case 'RESPONSABLE_SST':
+                setActiveSubTab('RESPONSIBLE');
+                break;
+              case 'PRESUPUESTO_SST':
+                setActiveSubTab('BUDGET');
+                break;
+              case 'PUESTOS_TRABAJO':
+              case 'EXAMENES_MEDICOS':
+              case 'DIAGNOSTICO_SALUD':
+                setActiveSubTab('HEALTH');
+                break;
+              case 'INVESTIGACION_AT':
+              case 'ESTADISTICAS_ATEL':
+                setActiveSubTab('ATEL');
+                break;
+              case 'INDICADORES_SST':
+                setActiveSubTab('VERIFICATION');
+                break;
+              case 'OBJETIVOS_SST':
+                setActiveSubTab('POLICY');
+                break;
+              case 'COMUNICACIONES_SST':
+                setActiveSubTab('COMMUNICATION');
+                break;
+              case 'PLAN_ANUAL':
+                setActiveSubTab('ANNUAL_PLAN');
+                break;
+              case 'ADQUISICIONES':
+              case 'CONTRATISTAS':
+                setActiveSubTab('PROCUREMENT');
+                break;
+              case 'DOCUMENTACION':
+              case 'ARCHIVO':
+                setActiveSubTab('DOCUMENTATION');
+                break;
+              case 'RENDICION_CUENTAS':
+                setActiveSubTab('ACCOUNTABILITY');
+                break;
+              case 'GESTION_CAMBIO':
+                setActiveSubTab('CHANGE_MANAGEMENT');
+                break;
+              case 'MEJORA_CONTINUA':
+                setActiveSubTab('IMPROVEMENT');
+                break;
+              default:
+                if (routeTab && routeTab !== 'sst') {
+                  setActiveTab(routeTab);
+                } else {
+                  setActiveSubTab('STANDARDS');
+                }
+                break;
             }
           }}
         />

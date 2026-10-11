@@ -9,7 +9,8 @@ import {
   MonthScheduleItem,
   ActivityExecutionStatus,
   ActivityPeriodicity,
-  LegalRequirementType
+  LegalRequirementType,
+  LinkedModuleReference
 } from '@/types/annual-work-plan';
 import {
   ANNUAL_PLAN_CATEGORY_INFO,
@@ -52,7 +53,11 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  Info
+  Info,
+  Paperclip,
+  Bell,
+  Link2,
+  FileSpreadsheet
 } from 'lucide-react';
 
 interface AnnualWorkPlanModuleProps {
@@ -77,13 +82,50 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
     approveAnnualWorkPlan,
     resetAnnualWorkPlanToDefault,
     registerAnnualPlanInRepository,
-    currentSimulatedRole
+    currentSimulatedRole,
+    setActiveTab: setActiveTabGlobal,
+    addEvidence,
+    showNotification
   } = useApp();
 
-  // Navigation tab
+  const AVAILABLE_MODULES: { code: LinkedModuleReference['code']; label: string }[] = useMemo(() => [
+    { code: 'LEGAL_MATRIX', label: 'Matriz Legal (2.7.1)' },
+    { code: 'MATRIX', label: 'Matriz Peligros / IPEVR (4.1.1)' },
+    { code: 'TRAINING', label: 'Capacitaciones & Inducción (1.2.1)' },
+    { code: 'INSPECTIONS', label: 'Inspecciones Planeadas (4.2.4)' },
+    { code: 'COMMITTEES', label: 'COPASST / Vigía (1.1.6)' },
+    { code: 'CCL', label: 'Comité Convivencia Laboral' },
+    { code: 'HEALTH', label: 'Medicina Laboral & SVE (3.1.1)' },
+    { code: 'ATEL', label: 'Investigación ATEL (5.1.1)' },
+    { code: 'EPIDEMIOLOGY', label: 'Indicadores Mínimos (3.1.2)' },
+    { code: 'EMERGENCY', label: 'Plan de Emergencias (4.2.3)' },
+    { code: 'VERIFICATION', label: 'Auditoría & Revisión Directiva (6.1.1)' },
+    { code: 'IMPROVEMENT', label: 'Mejora Continua & ACPM (7.1.1)' },
+    { code: 'EVALUATION', label: 'Evaluación Inicial Res. 0312' },
+    { code: 'DOCUMENTATION', label: 'Gestión Documental & Archivo' }
+  ], []);
+
+  // Navigation tab (Optimizado: Cronograma central, Dashboard analítico y Formalización tripartita)
   const [activeTab, setActiveTab] = useState<
-    'CRONOGRAMA' | 'DASHBOARD' | 'ALERTAS' | 'APROBACION' | 'VINCULACION'
+    'CRONOGRAMA' | 'DASHBOARD' | 'APROBACION'
   >('CRONOGRAMA');
+
+  // Evidence upload modal state (Carga directa de soportes por actividad)
+  const [evidenceModalState, setEvidenceModalState] = useState<{
+    isOpen: boolean;
+    activity: AnnualPlanActivityItem | null;
+    targetMonth: number;
+    title: string;
+    fileName: string;
+    notes: string;
+  }>({
+    isOpen: false,
+    activity: null,
+    targetMonth: 1,
+    title: '',
+    fileName: '',
+    notes: ''
+  });
 
   // Filters for Cronograma
   const [selectedQuarter, setSelectedQuarter] = useState<'ALL' | 'Q1' | 'Q2' | 'Q3' | 'Q4' | number>('ALL');
@@ -422,57 +464,305 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
     setDeactivateModalState({ isOpen: false, activity: null });
   };
 
-  // Export to CSV
-  const handleExportCsv = () => {
-    const headers = [
-      'Código',
-      'Categoría',
-      'Actividad',
-      'Fundamento Legal',
-      'Tipo Requisito',
-      'Responsable',
-      'Periodicidad',
-      'Recurso Financiero (COP)',
-      'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
-      'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic',
-      'Cumplimiento Individual (%)',
-      'Estado'
-    ];
+  // Modal de Carga y Vinculación Directa de Evidencias
+  const handleOpenEvidenceModal = (activity: AnnualPlanActivityItem) => {
+    const firstOcc = activity.monthlyOccurrences[0]?.month || 1;
+    setEvidenceModalState({
+      isOpen: true,
+      activity,
+      targetMonth: firstOcc,
+      title: `Evidencia: ${activity.title}`,
+      fileName: `SOP-${activity.code}-${new Date().toISOString().slice(0, 7)}.pdf`,
+      notes: `Soporte documental correspondiente a la actividad ${activity.code}.`
+    });
+  };
 
-    const rows = annualWorkPlanDocument.activities.map(act => {
-      const monthStatusCols = Array.from({ length: 12 }, (_, i) => {
-        const m = i + 1;
-        const occ = act.monthlyOccurrences.find(o => o.month === m);
-        return occ ? occ.status : '-';
-      });
+  const handleSubmitEvidence = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evidenceModalState.activity || !evidenceModalState.fileName.trim()) return;
 
-      const totalScheduled = act.monthlyOccurrences.length;
-      const verified = act.monthlyOccurrences.filter(o => o.status === 'CUMPLIDA_VERIFICADA').length;
-      const pct = totalScheduled > 0 ? Math.round((verified / totalScheduled) * 100) : 0;
+    const act = evidenceModalState.activity;
+    const m = evidenceModalState.targetMonth;
 
-      return [
-        `"${act.code}"`,
-        `"${ANNUAL_PLAN_CATEGORY_INFO[act.category]?.label || act.category}"`,
-        `"${act.title.replace(/"/g, '""')}"`,
-        `"${act.legalBasis.replace(/"/g, '""')}"`,
-        `"${act.requirementType}"`,
-        `"${act.primaryResponsible}"`,
-        `"${act.periodicity}"`,
-        act.resources.financial,
-        ...monthStatusCols.map(s => `"${s}"`),
-        `${pct}%`,
-        `"${act.isActive ? 'ACTIVA' : 'DESACTIVADA'}"`
-      ].join(',');
+    // 1. Guardar en repositorio global de evidencias
+    addEvidence({
+      title: evidenceModalState.title,
+      fileName: evidenceModalState.fileName,
+      fileType: 'PDF',
+      fileSize: '1.4 MB',
+      uploadedBy: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+      url: 'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=600&q=80',
+      tags: ['PLAN_ANUAL', act.code, act.category]
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    // 2. Registrar ejecución y soporte en la ocurrencia
+    recordActivityOccurrenceExecution(act.id, m, {
+      status: 'CUMPLIDA_VERIFICADA',
+      executionDate: new Date().toISOString().substring(0, 10),
+      evidenceFileName: evidenceModalState.fileName,
+      executionDescription: evidenceModalState.notes || `Evidencia registrada conforme al Plan Anual de Trabajo.`
+    });
+
+    showNotification(`Soporte ${evidenceModalState.fileName} vinculado exitosamente a ${act.code}`, 'success');
+    setEvidenceModalState(prev => ({ ...prev, isOpen: false, activity: null }));
+  };
+
+  // Exportar a Excel estructurado con Dashboard de Cumplimiento, Resumen PHVA y Firmas Tripartitas
+  const handleExportExcel = () => {
+    const company = annualWorkPlanDocument.companyName || 'AGAE SOLUTIONS S.A.S.';
+    const nit = annualWorkPlanDocument.companyNit || '901.482.391-7';
+    const year = annualWorkPlanDocument.year || 2026;
+    const version = annualWorkPlanDocument.version || 'v2.1';
+    const status = annualWorkPlanDocument.status || 'APROBADO_VIGENTE';
+
+    const totalBudget = annualWorkPlanDocument.activities.filter(a => a.isActive).reduce((sum, a) => sum + (a.resources?.financial || 0), 0);
+    const executedBudget = annualWorkPlanDocument.activities.filter(a => a.isActive).reduce((sum, a) => {
+      const verifiedCount = a.monthlyOccurrences.filter(o => o.status === 'CUMPLIDA_VERIFICADA').length;
+      const totalCount = a.monthlyOccurrences.length || 1;
+      const actBudget = a.resources?.financial || 0;
+      return sum + Math.round(actBudget * (verifiedCount / totalCount));
+    }, 0);
+
+    const PHVA_MAP: Record<string, 'P' | 'H' | 'V' | 'A'> = {
+      ORGANIZACION_ADMINISTRACION: 'P',
+      RESPONSABILIDADES_RECURSOS: 'P',
+      PELIGROS_RIESGOS_GTC45: 'P',
+      REQUISITOS_LEGALES: 'P',
+      INDICADORES_OBJETIVOS: 'P',
+      ACTIVIDADES_ADICIONALES_EVAL_INICIAL: 'P',
+      CAPACITACION_ENTRENAMIENTO: 'H',
+      MEDICINA_SALUD_PREVENCION: 'H',
+      INSPECCIONES_SEGURIDAD: 'H',
+      EMERGENCIAS_PREPARACION: 'H',
+      COMITES_PARTICIPACION: 'H',
+      INVESTIGACION_ATEL: 'H',
+      AUDITORIA_REVISION_DIRECCION: 'V',
+      MEJORA_CONTINUA_ACPM: 'A'
+    };
+
+    const phvaBreakdown: Record<'P' | 'H' | 'V' | 'A', { total: number; verified: number; pct: number }> = {
+      P: { total: 0, verified: 0, pct: 0 },
+      H: { total: 0, verified: 0, pct: 0 },
+      V: { total: 0, verified: 0, pct: 0 },
+      A: { total: 0, verified: 0, pct: 0 }
+    };
+
+    annualWorkPlanDocument.activities.filter(a => a.isActive).forEach(act => {
+      const cycle = PHVA_MAP[act.category] || 'P';
+      act.monthlyOccurrences.forEach(occ => {
+        phvaBreakdown[cycle].total += 1;
+        if (occ.status === 'CUMPLIDA_VERIFICADA') {
+          phvaBreakdown[cycle].verified += 1;
+        }
+      });
+    });
+
+    (['P', 'H', 'V', 'A'] as const).forEach(c => {
+      phvaBreakdown[c].pct = phvaBreakdown[c].total > 0 ? Math.round((phvaBreakdown[c].verified / phvaBreakdown[c].total) * 100) : 0;
+    });
+
+    const html = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta charset="utf-8">
+        <style>
+          body { font-family: 'Segoe UI', Calibri, Arial, sans-serif; font-size: 11px; color: #1e293b; }
+          table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+          th, td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: top; }
+          .header-title { background-color: #0f172a; color: #ffffff; font-size: 14px; font-weight: bold; text-align: center; }
+          .header-sub { background-color: #1e293b; color: #94a3b8; font-size: 10px; text-align: center; }
+          .kpi-header { background-color: #1e3a8a; color: #ffffff; font-weight: bold; text-align: center; font-size: 11px; }
+          .kpi-cell { background-color: #f8fafc; font-weight: bold; text-align: center; font-size: 13px; color: #0f172a; }
+          .kpi-label { font-size: 9px; color: #64748b; font-weight: normal; }
+          .table-head { background-color: #2563eb; color: #ffffff; font-weight: bold; text-align: center; font-size: 10px; }
+          .phva-header { background-color: #f1f5f9; font-weight: bold; color: #0f172a; }
+          .text-center { text-align: center; }
+          .text-right { text-align: right; }
+          .status-ok { background-color: #dcfce7; color: #166534; font-weight: bold; text-align: center; }
+          .status-pending { background-color: #fef3c7; color: #92400e; text-align: center; }
+          .status-overdue { background-color: #fee2e2; color: #991b1b; font-weight: bold; text-align: center; }
+        </style>
+      </head>
+      <body>
+        <!-- 1. ENCABEZADO INSTITUCIONAL OFICIAL -->
+        <table>
+          <tr>
+            <td colspan="22" class="header-title">SISTEMA DE GESTIÓN DE LA SEGURIDAD Y SALUD EN EL TRABAJO (SG-SST)</td>
+          </tr>
+          <tr>
+            <td colspan="22" class="header-title" style="font-size: 13px; background-color: #1e293b;">
+              PLAN ANUAL DE TRABAJO CON CRONOGRAMA Y RECURSOS ASIGNADOS — VIGENCIA ${year}
+            </td>
+          </tr>
+          <tr>
+            <td colspan="22" class="header-sub">
+              Conforme al Decreto 1072 de 2015 Arts. 2.2.4.6.8, 2.2.4.6.12, 2.2.4.6.17 y Resolución 0312 de 2019 Estándar 2.1.4
+            </td>
+          </tr>
+          <tr>
+            <td colspan="4" style="font-weight:bold; background-color:#f8fafc;">Razón Social:</td>
+            <td colspan="7">${company}</td>
+            <td colspan="4" style="font-weight:bold; background-color:#f8fafc;">NIT:</td>
+            <td colspan="7">${nit}</td>
+          </tr>
+          <tr>
+            <td colspan="4" style="font-weight:bold; background-color:#f8fafc;">Versión del Documento:</td>
+            <td colspan="7">${version}</td>
+            <td colspan="4" style="font-weight:bold; background-color:#f8fafc;">Estado Normativo:</td>
+            <td colspan="7" style="color: #047857; font-weight: bold;">${status}</td>
+          </tr>
+        </table>
+
+        <!-- 2. DASHBOARD DE CUMPLIMIENTO & RESUMEN DE GESTIÓN -->
+        <table style="margin-top: 15px;">
+          <tr>
+            <td colspan="22" class="kpi-header">DASHBOARD EJECUTIVO DE CUMPLIMIENTO Y RESULTADOS DEL PLAN ANUAL</td>
+          </tr>
+          <tr>
+            <td colspan="3" class="kpi-cell">${annualPlanMetrics.totalActivities}<br><span class="kpi-label">Actividades Totales</span></td>
+            <td colspan="3" class="kpi-cell">${annualPlanMetrics.activeActivities}<br><span class="kpi-label">Actividades Activas</span></td>
+            <td colspan="3" class="kpi-cell">${annualPlanMetrics.totalOccurrences}<br><span class="kpi-label">Eventos / Ocurrencias</span></td>
+            <td colspan="3" class="kpi-cell" style="color:#047857;">${annualPlanMetrics.verifiedToDateOccurrences}<br><span class="kpi-label">Cumplidas & Verificadas</span></td>
+            <td colspan="3" class="kpi-cell" style="color:#b45309;">${annualPlanMetrics.inProgressOccurrences}<br><span class="kpi-label">En Ejecución</span></td>
+            <td colspan="3" class="kpi-cell" style="color:#b91c1c;">${annualPlanMetrics.overdueOccurrences}<br><span class="kpi-label">Ocurrencias Vencidas</span></td>
+            <td colspan="2" class="kpi-cell" style="color:#1d4ed8; font-size:15px;">${annualPlanMetrics.compliancePercentageToDate}%<br><span class="kpi-label">% Cumplimiento Exigible</span></td>
+            <td colspan="2" class="kpi-cell" style="color:#047857; font-size:15px;">${annualPlanMetrics.annualProgressPercentage}%<br><span class="kpi-label">% Avance Anual Total</span></td>
+          </tr>
+          <tr>
+            <td colspan="11" style="background-color:#f8fafc; font-weight:bold;">Presupuesto Total Asignado SG-SST: $${totalBudget.toLocaleString('es-CO')} COP</td>
+            <td colspan="11" style="background-color:#f8fafc; font-weight:bold; color:#047857;">Presupuesto Ejecutado a la Fecha: $${executedBudget.toLocaleString('es-CO')} COP</td>
+          </tr>
+        </table>
+
+        <!-- 3. DESGLOSE POR CICLO PHVA -->
+        <table>
+          <tr>
+            <td colspan="22" style="background-color:#0f172a; color:#fff; font-weight:bold; font-size:10px;">DISTRIBUCIÓN Y CUMPLIMIENTO POR CICLO PHVA</td>
+          </tr>
+          <tr style="background-color:#f1f5f9; font-weight:bold; text-align:center;">
+            <td colspan="5">PLANEAR</td>
+            <td colspan="5">HACER</td>
+            <td colspan="6">VERIFICAR</td>
+            <td colspan="6">ACTUAR</td>
+          </tr>
+          <tr style="text-align:center;">
+            <td colspan="5">Progreso: ${phvaBreakdown.P.pct}% (${phvaBreakdown.P.verified}/${phvaBreakdown.P.total} ev.)</td>
+            <td colspan="5">Progreso: ${phvaBreakdown.H.pct}% (${phvaBreakdown.H.verified}/${phvaBreakdown.H.total} ev.)</td>
+            <td colspan="6">Progreso: ${phvaBreakdown.V.pct}% (${phvaBreakdown.V.verified}/${phvaBreakdown.V.total} ev.)</td>
+            <td colspan="6">Progreso: ${phvaBreakdown.A.pct}% (${phvaBreakdown.A.verified}/${phvaBreakdown.A.total} ev.)</td>
+          </tr>
+        </table>
+
+        <!-- 4. MATRIZ OPERATIVA DE ACTIVIDADES -->
+        <table>
+          <thead>
+            <tr class="table-head">
+              <th style="width: 60px;">Código</th>
+              <th style="width: 130px;">Categoría</th>
+              <th style="width: 220px;">Actividad y Metodología</th>
+              <th style="width: 130px;">Fundamento Legal</th>
+              <th style="width: 110px;">Tipo Requisito</th>
+              <th style="width: 140px;">Responsable</th>
+              <th style="width: 90px;">Recurso ($ COP)</th>
+              <th style="width: 130px;">Módulo Vinculado</th>
+              <th style="width: 140px;">Evidencia / Soporte</th>
+              <th style="width: 35px;">Ene</th>
+              <th style="width: 35px;">Feb</th>
+              <th style="width: 35px;">Mar</th>
+              <th style="width: 35px;">Abr</th>
+              <th style="width: 35px;">May</th>
+              <th style="width: 35px;">Jun</th>
+              <th style="width: 35px;">Jul</th>
+              <th style="width: 35px;">Ago</th>
+              <th style="width: 35px;">Sep</th>
+              <th style="width: 35px;">Oct</th>
+              <th style="width: 35px;">Nov</th>
+              <th style="width: 35px;">Dic</th>
+              <th style="width: 65px;">% Cumpl.</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${annualWorkPlanDocument.activities.map(act => {
+              const categoryInfo = ANNUAL_PLAN_CATEGORY_INFO[act.category];
+              const totalScheduled = act.monthlyOccurrences.length;
+              const verifiedCount = act.monthlyOccurrences.filter(o => o.status === 'CUMPLIDA_VERIFICADA').length;
+              const pct = totalScheduled > 0 ? Math.round((verifiedCount / totalScheduled) * 100) : 0;
+              const evidencesStr = act.monthlyOccurrences
+                .filter(o => o.evidenceFileName)
+                .map(o => `M${o.month}: ${o.evidenceFileName}`)
+                .join('; ') || 'Sin soporte cargado';
+
+              const monthTds = Array.from({ length: 12 }, (_, i) => {
+                const m = i + 1;
+                const occ = act.monthlyOccurrences.find(o => o.month === m);
+                if (!occ) return '<td style="text-align:center; color:#cbd5e1; background-color:#f8fafc;">-</td>';
+                if (occ.status === 'CUMPLIDA_VERIFICADA') return '<td class="status-ok">OK</td>';
+                if (occ.status === 'VENCIDA') return '<td class="status-overdue">VENC</td>';
+                if (occ.status === 'EN_EJECUCION') return '<td class="status-pending">EJEC</td>';
+                if (occ.status === 'REPROGRAMADA') return '<td style="text-align:center; background-color:#f3e8ff; color:#6b21a8; font-weight:bold;">REPR</td>';
+                return '<td style="text-align:center; color:#1e293b;">PROG</td>';
+              }).join('');
+
+              return `
+                <tr>
+                  <td style="font-weight:bold; font-family:monospace; text-align:center;">${act.code}</td>
+                  <td>${categoryInfo?.shortLabel || act.category}</td>
+                  <td><strong>${act.title}</strong><br><span style="font-size:9px; color:#64748b;">${act.description || ''}</span></td>
+                  <td style="font-size:9px;">${act.legalBasis}</td>
+                  <td style="font-size:9px;">${act.requirementType}</td>
+                  <td>${act.primaryResponsible}</td>
+                  <td style="text-align:right;">$${act.resources.financial.toLocaleString('es-CO')}</td>
+                  <td style="font-weight:bold; color:#1d4ed8;">${act.linkedModule?.label || 'Sin vincular'}</td>
+                  <td style="font-size:9px;">${evidencesStr}</td>
+                  ${monthTds}
+                  <td style="text-align:center; font-weight:bold; ${pct >= 90 ? 'color:#166534;' : 'color:#b45309;'}">${pct}%</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+
+        <!-- 5. FIRMAS TRIPARTITAS -->
+        <table style="margin-top: 30px;">
+          <tr>
+            <td colspan="7" style="text-align:center; padding: 25px 10px 10px 10px;">
+              <div style="border-top: 1px solid #000; width: 85%; margin: 0 auto; padding-top: 5px;">
+                <strong>${annualWorkPlanDocument.sstLeaderSignature.name}</strong><br>
+                ${annualWorkPlanDocument.sstLeaderSignature.role}<br>
+                ${annualWorkPlanDocument.sstLeaderSignature.licenseOrId || ''}<br>
+                <span style="color:#166534; font-weight:bold;">[Firma Digital Aprobada]</span>
+              </div>
+            </td>
+            <td colspan="7" style="text-align:center; padding: 25px 10px 10px 10px;">
+              <div style="border-top: 1px solid #000; width: 85%; margin: 0 auto; padding-top: 5px;">
+                <strong>${annualWorkPlanDocument.copasstSignature.name}</strong><br>
+                ${annualWorkPlanDocument.copasstSignature.role}<br>
+                <span style="color:#166534; font-weight:bold;">[Firma Digital Aprobada]</span>
+              </div>
+            </td>
+            <td colspan="8" style="text-align:center; padding: 25px 10px 10px 10px;">
+              <div style="border-top: 1px solid #000; width: 85%; margin: 0 auto; padding-top: 5px;">
+                <strong>${annualWorkPlanDocument.employerSignature.name}</strong><br>
+                ${annualWorkPlanDocument.employerSignature.role}<br>
+                ${annualWorkPlanDocument.employerSignature.licenseOrId || ''}<br>
+                <span style="color:#166534; font-weight:bold;">[Firma Digital Aprobada]</span>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Plan_Anual_Trabajo_SGSST_${annualWorkPlanDocument.year}_AGAE.csv`);
+    link.href = url;
+    link.download = `Plan_Anual_Trabajo_SGSST_${year}_AGAE.xls`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // Status badge styling helper
@@ -571,11 +861,27 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
 
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all flex items-center gap-1.5 border border-slate-300"
+            onClick={() => setActiveTabGlobal('tasks')}
+            className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
+            title="Ver pendientes por vencer en el Centro ¿Qué tengo pendiente?"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Excel / CSV</span>
+            <Bell className="w-3.5 h-3.5 text-amber-700" />
+            <span>¿Qué tengo pendiente?</span>
+            {annualPlanMetrics.overdueOccurrences > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-600 text-white font-black animate-pulse">
+                {annualPlanMetrics.overdueOccurrences}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all flex items-center gap-1.5 border border-emerald-300 shadow-sm"
+            title="Descargar Plan Anual estructurado con Dashboard de Cumplimiento y firmas en formato Excel (.xls)"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Excel con Dashboard</span>
           </button>
 
           <button
@@ -590,7 +896,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
           <button
             type="button"
             onClick={registerAnnualPlanInRepository}
-            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
+            className="px-3 py-2 rounded-xl bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
           >
             <FolderArchive className="w-3.5 h-3.5" />
             <span>Archivar a 20 Años</span>
@@ -695,19 +1001,20 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
             </div>
           </div>
           <div className="mt-3 pt-2.5 border-t border-rose-100 text-[10px] text-slate-600 flex items-center justify-between">
-            <span>Control de reincidencias</span>
+            <span>Control central unificado</span>
             <button
               type="button"
-              onClick={() => setActiveTab('ALERTAS')}
-              className="text-rose-700 hover:text-rose-800 font-bold underline"
+              onClick={() => setActiveTabGlobal('tasks')}
+              className="text-amber-800 hover:text-amber-900 font-bold underline flex items-center gap-1"
+              title="Abrir Centro ¿Qué tengo pendiente?"
             >
-              Ver alertas →
+              Ver en ¿Qué tengo pendiente? →
             </button>
           </div>
         </div>
       </div>
 
-      {/* 3. Subtabs Bar */}
+      {/* 3. Subtabs Bar (3 Vistas Estratégicas y Optimizadas) */}
       <div className="flex items-center justify-between border-b border-slate-200 pb-2 print:hidden">
         <div className="flex items-center gap-1.5 overflow-x-auto">
           <button
@@ -720,7 +1027,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
             }`}
           >
             <Calendar className="w-3.5 h-3.5" />
-            <span>1. Cronograma Interactivo</span>
+            <span>1. Cronograma & Matriz Operativa (Con Módulos Vinculados y Evidencias)</span>
           </button>
 
           <button
@@ -733,25 +1040,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>2. Dashboard Analítico</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('ALERTAS')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-              activeTab === 'ALERTAS'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>3. Alertas & Reprogramaciones</span>
-            {annualPlanMetrics.overdueOccurrences > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500 text-white font-black">
-                {annualPlanMetrics.overdueOccurrences}
-              </span>
-            )}
+            <span>2. Dashboard Analítico de Cumplimiento</span>
           </button>
 
           <button
@@ -764,20 +1053,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>4. Aprobación & Firmas Tripartitas</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('VINCULACION')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-              activeTab === 'VINCULACION'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>5. Integración con Módulos AGAE</span>
+            <span>3. Formalización y Firmas Tripartitas</span>
           </button>
         </div>
 
@@ -938,14 +1214,16 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
                     ))}
 
                     <th className="p-3 w-28 text-center border-r border-slate-200">Cumplimiento</th>
-                    <th className="p-3 w-28 text-center print:hidden">Acciones</th>
+                    <th className="p-3 min-w-[210px] border-r border-slate-200 bg-blue-50/60 text-blue-900 font-bold">Módulo Vinculado SG-SST</th>
+                    <th className="p-3 min-w-[200px] border-r border-slate-200 bg-emerald-50/60 text-emerald-900 font-bold">Evidencias / Soportes</th>
+                    <th className="p-3 w-24 text-center print:hidden">Acciones</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-slate-200 bg-white">
                   {filteredActivities.length === 0 ? (
                     <tr>
-                      <td colSpan={6 + visibleMonthIndices.length} className="p-8 text-center text-slate-500">
+                      <td colSpan={8 + visibleMonthIndices.length} className="p-8 text-center text-slate-500">
                         No se encontraron actividades en el Plan Anual con los filtros seleccionados.
                       </td>
                     </tr>
@@ -1102,7 +1380,119 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
                             </span>
                           </td>
 
-                          {/* 8. Actions */}
+                          {/* 8. Módulo Vinculado SG-SST */}
+                          <td className="p-2.5 border-r border-slate-100 align-top">
+                            <div className="space-y-1.5">
+                              <select
+                                value={activity.linkedModule?.code || ''}
+                                onChange={(e) => {
+                                  const selectedCode = e.target.value as any;
+                                  if (!selectedCode) {
+                                    updateAnnualPlanActivity(activity.id, { linkedModule: undefined });
+                                  } else {
+                                    const modItem = AVAILABLE_MODULES.find(m => m.code === selectedCode);
+                                    updateAnnualPlanActivity(activity.id, {
+                                      linkedModule: {
+                                        code: selectedCode,
+                                        label: modItem?.label || selectedCode
+                                      }
+                                    });
+                                  }
+                                }}
+                                className="w-full text-[11px] bg-slate-50 hover:bg-white border border-slate-300 focus:border-blue-500 rounded-lg px-2 py-1 text-slate-800 font-semibold transition-all"
+                                title="Seleccione el módulo técnico vinculado para esta actividad"
+                              >
+                                <option value="">-- Sin Vincular --</option>
+                                {AVAILABLE_MODULES.map(mod => (
+                                  <option key={mod.code} value={mod.code}>
+                                    {mod.label}
+                                  </option>
+                                ))}
+                              </select>
+
+                              {activity.linkedModule ? (
+                                <div className="flex items-center justify-between gap-1 pt-1 bg-blue-50/50 p-1 rounded border border-blue-100">
+                                  <span className="text-[10px] text-blue-800 font-bold flex items-center gap-1 truncate" title={activity.linkedModule.label}>
+                                    <Link2 className="w-3 h-3 text-blue-600 shrink-0" />
+                                    <span className="truncate">{activity.linkedModule.label}</span>
+                                  </span>
+                                  {onNavigateToModule && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onNavigateToModule(activity.linkedModule!.code)}
+                                      className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold flex items-center gap-1 shrink-0 transition-all shadow-xs"
+                                      title={`Ir directamente al módulo ${activity.linkedModule.label}`}
+                                    >
+                                      <span>Ir</span>
+                                      <ExternalLink className="w-2.5 h-2.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-slate-400 italic block">
+                                  Sin módulo asignado
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* 9. Evidencias / Soportes */}
+                          <td className="p-2.5 border-r border-slate-100 align-top">
+                            <div className="space-y-1.5">
+                              {/* Soportes ya registrados en ocurrencias */}
+                              {(() => {
+                                const evidenceFiles = activity.monthlyOccurrences
+                                  .filter(o => o.evidenceFileName)
+                                  .map(o => ({
+                                    month: o.month,
+                                    fileName: o.evidenceFileName!,
+                                    desc: o.executionDescription,
+                                    date: o.executionDate
+                                  }));
+
+                                return (
+                                  <div className="space-y-1">
+                                    {evidenceFiles.length === 0 ? (
+                                      <span className="text-[10px] text-slate-400 italic block">
+                                        Sin soporte cargado
+                                      </span>
+                                    ) : (
+                                      evidenceFiles.slice(0, 2).map((ev, idx) => (
+                                        <div
+                                          key={idx}
+                                          className="flex items-center justify-between gap-1 p-1 bg-slate-50 border border-slate-200 rounded text-[10px] text-slate-700"
+                                          title={`${ev.fileName} (Mes ${ev.month}: ${ev.desc || ''})`}
+                                        >
+                                          <span className="truncate max-w-[110px] font-mono text-[9px] text-emerald-700 font-bold flex items-center gap-1">
+                                            <FileText className="w-3 h-3 shrink-0" />
+                                            {ev.fileName}
+                                          </span>
+                                          <span className="text-[9px] text-slate-500 font-semibold shrink-0">M{ev.month}</span>
+                                        </div>
+                                      ))
+                                    )}
+                                    {evidenceFiles.length > 2 && (
+                                      <span className="text-[9px] text-blue-600 font-bold block">
+                                        +{evidenceFiles.length - 2} soportes más
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEvidenceModal(activity)}
+                                className="w-full px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold border border-emerald-300 flex items-center justify-center gap-1 transition-all shadow-xs"
+                                title="Cargar y vincular soporte documental para esta actividad"
+                              >
+                                <Paperclip className="w-3 h-3 text-emerald-600" />
+                                <span>+ Cargar Soporte</span>
+                              </button>
+                            </div>
+                          </td>
+
+                          {/* 10. Actions */}
                           <td className="p-3 text-center align-middle print:hidden">
                             <div className="flex items-center justify-center gap-1">
                               <button
@@ -1319,92 +1709,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
       )}
 
       {/* ============================================================== */}
-      {/* PESTAÑA 3: BANDEJA DE ALERTAS & REPROGRAMACIONES */}
-      {/* ============================================================== */}
-      {activeTab === 'ALERTAS' && (
-        <div className="space-y-4">
-          <div className="glass-card p-4 rounded-xl border border-slate-300">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-              <span>Actividades Próximas a Vencer y Vencidas Requeridas por Ley</span>
-            </h2>
-            <p className="text-xs text-slate-600 mt-1">
-              Control de desviaciones del cronograma anual. Cada reprogramación exige fecha límite justificada y conservación en el historial.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3">
-            {annualWorkPlanDocument.activities.flatMap(act =>
-              act.monthlyOccurrences
-                .filter(occ => occ.status === 'VENCIDA' || occ.status === 'REPROGRAMADA')
-                .map(occ => (
-                  <div
-                    key={`${act.id}-${occ.month}`}
-                    className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
-                      occ.status === 'VENCIDA'
-                        ? 'bg-rose-50/50 border-rose-200'
-                        : 'bg-purple-50/50 border-purple-200'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-slate-900">
-                          {act.code} — Mes {occ.month} ({MONTH_NAMES[occ.month - 1]})
-                        </span>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          occ.status === 'VENCIDA' ? 'bg-rose-100 text-rose-800' : 'bg-purple-100 text-purple-800'
-                        }`}>
-                          {occ.status}
-                        </span>
-                      </div>
-                      <h3 className="font-bold text-slate-800 text-xs mt-1">
-                        {act.title}
-                      </h3>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        Responsable: {act.primaryResponsible} | Fecha prevista: {occ.scheduledDate}
-                      </p>
-                      {occ.reprogrammedReason && (
-                        <p className="text-[11px] text-purple-900 font-medium mt-1">
-                          Motivo reprogramación: {occ.reprogrammedReason} (Nueva fecha: {occ.reprogrammedNewDate})
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenExecutionModal(act, occ.month)}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-sm"
-                      >
-                        Registrar Ejecución
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenReprogramModal(act.id, occ.month, occ.scheduledDate)}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold transition-all"
-                      >
-                        Reprogramar
-                      </button>
-                    </div>
-                  </div>
-                ))
-            )}
-
-            {annualPlanMetrics.overdueOccurrences === 0 && (
-              <div className="p-8 text-center text-slate-500 bg-white rounded-xl border border-slate-200">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                <p className="text-xs font-bold text-slate-800">¡Cronograma al día!</p>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  No existen ocurrencias vencidas en este momento. Todas las actividades exigibles a la fecha se encuentran cumplidas y verificadas.
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* PESTAÑA 4: APROBACIÓN & FIRMAS TRIPARTITAS */}
+      {/* PESTAÑA 3: APROBACIÓN & FIRMAS TRIPARTITAS */}
       {/* ============================================================== */}
       {activeTab === 'APROBACION' && (
         <div className="space-y-6">
@@ -1537,68 +1842,145 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
       )}
 
       {/* ============================================================== */}
-      {/* PESTAÑA 5: VINCULACIÓN CON MÓDULOS TÉCNICOS */}
+      {/* MODAL: CARGA Y VINCULACIÓN DIRECTA DE EVIDENCIAS */}
       {/* ============================================================== */}
-      {activeTab === 'VINCULACION' && (
-        <div className="space-y-4">
-          <div className="glass-card p-4 rounded-xl border border-slate-300">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-blue-600" />
-              <span>Mapa de Integración Central: Plan Anual vs Módulos del Sistema</span>
-            </h2>
-            <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-              El Plan Anual de Trabajo no duplica evidencias: actúa como centro de coordinación que consulta y vincula directamente las evidencias generadas en cada módulo de AGAE SOLUTIONS.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {[
-              { code: 'TRAINING', name: 'Capacitaciones & Inducción (1.2)', count: 12, desc: 'Cursos virtuales, listados digitales y certificados' },
-              { code: 'LEGAL_MATRIX', name: 'Matriz Legal SST (2.4.1)', count: 4, desc: 'Evaluaciones trimestrales de cumplimiento normativo' },
-              { code: 'MATRIX', name: 'Matriz GTC 45 & SGA (4.1)', count: 2, desc: 'Actualización de peligros y jerarquía de controles' },
-              { code: 'INSPECTIONS', name: 'Inspecciones de Seguridad (4.2)', count: 12, desc: 'Extintores, botiquines, EPP y orden/limpieza' },
-              { code: 'COMMITTEES', name: 'Comité COPASST (1.1.6)', count: 12, desc: 'Actas mensuales ordinarias y comisiones técnicas' },
-              { code: 'HEALTH', name: 'Medicina Laboral & SVE (3.1)', count: 2, desc: 'Exámenes médicos periódicos y diagnóstico de salud' },
-              { code: 'ATEL', name: 'Investigación ATEL (3.2)', count: 4, desc: 'Informes de investigación técnica con Res. 1401' },
-              { code: 'EPIDEMIOLOGY', name: 'Indicadores Mínimos (3.3)', count: 4, desc: 'Frecuencia, severidad y ausentismo Res. 0312 Art. 30' },
-              { code: 'EMERGENCY', name: 'Emergencias & Simulacros (5.1)', count: 1, desc: 'Plan de evacuación y simulacro anual evaluado' },
-              { code: 'VERIFICATION', name: 'Auditoría & Revisión (6.1)', count: 2, desc: 'Auditoría interna anual y sesión de Alta Dirección' },
-              { code: 'IMPROVEMENT', name: 'Mejoramiento ACPM (7.1)', count: 6, desc: 'Cierre de hallazgos con Ishikawa y eficacia a 30-90 días' },
-              { code: 'DOCUMENTATION', name: 'Bóveda 20 Años (2.2.1)', count: 1, desc: 'Archivo digital seguro con retención legal' }
-            ].map(mod => (
-              <div
-                key={mod.code}
-                className="p-3.5 rounded-xl border border-slate-200 bg-white hover:border-blue-300 transition-all flex flex-col justify-between"
+      {evidenceModalState.isOpen && evidenceModalState.activity && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitEvidence}
+            className="bg-white border border-slate-300 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">
+                  Evidencia & Soporte Operativo
+                </span>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Cargar y Vincular Soporte Documental
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEvidenceModalState(prev => ({ ...prev, isOpen: false, activity: null }))}
+                className="text-slate-400 hover:text-slate-700 font-bold"
               >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-slate-900">{mod.name}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-bold">
-                      {mod.count} ocurrencias
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    {mod.desc}
-                  </p>
-                </div>
+                ✕
+              </button>
+            </div>
 
-                <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Vinculado sin duplicidad
-                  </span>
-                  {onNavigateToModule && (
-                    <button
-                      type="button"
-                      onClick={() => onNavigateToModule(mod.code)}
-                      className="text-[10px] text-blue-600 hover:text-blue-700 font-bold flex items-center gap-1"
-                    >
-                      Abrir módulo <ArrowRight className="w-2.5 h-2.5" />
-                    </button>
-                  )}
+            <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+              <div><strong>Actividad:</strong> {evidenceModalState.activity.code} — {evidenceModalState.activity.title}</div>
+              <div className="text-[11px] text-emerald-800">
+                <strong>Responsable:</strong> {evidenceModalState.activity.primaryResponsible}
+              </div>
+              {evidenceModalState.activity.linkedModule && (
+                <div className="text-[11px] text-blue-700 font-semibold flex items-center gap-1">
+                  <Link2 className="w-3 h-3" />
+                  Módulo vinculado: {evidenceModalState.activity.linkedModule.label}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Mes Programado a Vincular *
+                </label>
+                <select
+                  value={evidenceModalState.targetMonth}
+                  onChange={e => setEvidenceModalState(prev => ({ ...prev, targetMonth: Number(e.target.value) }))}
+                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800 font-semibold"
+                >
+                  {evidenceModalState.activity.scheduledMonths.map(m => (
+                    <option key={m} value={m}>
+                      Mes {m} ({MONTH_NAMES[m - 1]})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Título de la Evidencia o Registro *
+                </label>
+                <input
+                  type="text"
+                  value={evidenceModalState.title}
+                  onChange={e => setEvidenceModalState(prev => ({ ...prev, title: e.target.value }))}
+                  required
+                  placeholder="Ej: Registro fotográfico, Acta firmada, Certificado de capacitación..."
+                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Nombre del Archivo Soporte (PDF / Imagen / Documento) *
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={evidenceModalState.fileName}
+                    onChange={e => setEvidenceModalState(prev => ({ ...prev, fileName: e.target.value }))}
+                    required
+                    placeholder="Ej: REG-SST-2026-04.pdf"
+                    className="w-full bg-white border border-slate-300 rounded-lg p-2 font-mono text-slate-800 text-xs"
+                  />
+                  <label className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-bold text-[11px] cursor-pointer shrink-0">
+                    Examinar
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          setEvidenceModalState(prev => ({
+                            ...prev,
+                            fileName: file.name,
+                            title: prev.title || file.name.replace(/\.[^/.]+$/, "")
+                          }));
+                        }
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
-            ))}
-          </div>
+
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">
+                  Descripción / Hallazgos / Observaciones de la Evidencia
+                </label>
+                <textarea
+                  value={evidenceModalState.notes}
+                  onChange={e => setEvidenceModalState(prev => ({ ...prev, notes: e.target.value }))}
+                  rows={2}
+                  placeholder="Detalles de la ejecución, personas participantes, resultados obtenidos..."
+                  className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800 text-xs"
+                />
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-900">
+                <strong>Trazabilidad y Optimización:</strong> Al cargar este soporte, la ocurrencia del mes {evidenceModalState.targetMonth} se marca automáticamente como <strong>Cumplida y Verificada</strong>, y el documento queda indexado en el Búnker Documental SG-SST sin necesidad de registros duplicados.
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setEvidenceModalState(prev => ({ ...prev, isOpen: false, activity: null }))}
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 text-xs font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Adjuntar y Marcar Cumplida</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

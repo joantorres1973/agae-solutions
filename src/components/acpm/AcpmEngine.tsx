@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
 import {
   AlertOctagon,
@@ -18,9 +18,14 @@ import {
   X,
   UploadCloud,
   FileText,
-  AlertCircle
+  AlertCircle,
+  Download,
+  Trash2,
+  Upload,
+  Link as LinkIcon,
+  Image as ImageIcon
 } from 'lucide-react';
-import { AcpmAction, AcpmStatus, Finding, ModuleType } from '@/types';
+import { AcpmAction, AcpmStatus, Finding, ModuleType, Evidence } from '@/types';
 
 export const AcpmEngine: React.FC = () => {
   const {
@@ -30,12 +35,18 @@ export const AcpmEngine: React.FC = () => {
     updateAcpmStatus,
     addAcpmRootCause,
     attachEvidenceToAcpm,
+    uploadAndAttachEvidenceToAcpm,
+    detachEvidenceFromAcpm,
     verifyAcpmEfficacy,
     createManualAcpm,
     showNotification
   } = useApp();
 
-  const [selectedAcpm, setSelectedAcpm] = useState<AcpmAction | null>(acpmActions[0] || null);
+  const [selectedAcpmId, setSelectedAcpmId] = useState<string>(acpmActions[0]?.id || '');
+  const selectedAcpm = useMemo(() => {
+    return acpmActions.find(a => a.id === selectedAcpmId) || acpmActions[0] || null;
+  }, [acpmActions, selectedAcpmId]);
+
   const [filterModule, setFilterModule] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('ALL');
   const [activeTabSub, setActiveTabSub] = useState<'ACTIONS' | 'FINDINGS'>('ACTIONS');
@@ -44,6 +55,18 @@ export const AcpmEngine: React.FC = () => {
   const [showVerifyModal, setShowVerifyModal] = useState(false);
   const [verifyNotes, setVerifyNotes] = useState('');
   const [verifyResult, setVerifyResult] = useState<'EFICAZ' | 'NO_EFICAZ'>('EFICAZ');
+
+  // Evidence modal state
+  const [showEvidenceModal, setShowEvidenceModal] = useState<boolean>(false);
+  const [evidenceTab, setEvidenceTab] = useState<'UPLOAD' | 'EXISTING'>('UPLOAD');
+  const [evidenceTitle, setEvidenceTitle] = useState<string>('');
+  const [evidenceType, setEvidenceType] = useState<'IMAGE' | 'PDF' | 'DOCUMENT' | 'CERTIFICATE'>('PDF');
+  const [evidenceFileName, setEvidenceFileName] = useState<string>('');
+  const [evidenceFileSize, setEvidenceFileSize] = useState<string>('');
+  const [evidenceFileUrl, setEvidenceFileUrl] = useState<string>('');
+  const [evidenceUploadedBy, setEvidenceUploadedBy] = useState<string>('Ing. Carlos Mendoza (Líder SST)');
+  const [evidenceTags, setEvidenceTags] = useState<string>('ACPM, Evidencia, Cierre');
+  const [existingEvidenceSearch, setExistingEvidenceSearch] = useState<string>('');
 
   // Modal new action
   const [showNewModal, setShowNewModal] = useState(false);
@@ -62,6 +85,66 @@ export const AcpmEngine: React.FC = () => {
     if (filterStatus !== 'ALL' && a.status !== filterStatus) return false;
     return true;
   });
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setEvidenceFileName(file.name);
+    const sizeKb = Math.round(file.size / 1024);
+    const sizeStr = sizeKb > 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+    setEvidenceFileSize(sizeStr);
+
+    if (!evidenceTitle) {
+      setEvidenceTitle(file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
+    }
+
+    if (file.type.includes('image')) {
+      setEvidenceType('IMAGE');
+    } else if (file.type.includes('pdf')) {
+      setEvidenceType('PDF');
+    } else if (file.name.includes('cert') || file.name.includes('diploma')) {
+      setEvidenceType('CERTIFICATE');
+    } else {
+      setEvidenceType('DOCUMENT');
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setEvidenceFileUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUploadEvidence = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAcpm) return;
+    if (!evidenceTitle.trim()) {
+      showNotification('Por favor ingrese un título para la evidencia', 'warning');
+      return;
+    }
+
+    const fileName = evidenceFileName || `${evidenceTitle.toLowerCase().replace(/\s+/g, '-')}.pdf`;
+    const fileSize = evidenceFileSize || '1.2 MB';
+    const url = evidenceFileUrl || `data:application/pdf;base64,mock_${Date.now()}`;
+    const tags = evidenceTags.split(',').map(t => t.trim()).filter(Boolean);
+
+    uploadAndAttachEvidenceToAcpm(selectedAcpm.id, {
+      title: evidenceTitle.trim(),
+      fileType: evidenceType,
+      fileName,
+      fileSize,
+      uploadedBy: evidenceUploadedBy,
+      url,
+      tags
+    });
+
+    setShowEvidenceModal(false);
+    setEvidenceTitle('');
+    setEvidenceFileName('');
+    setEvidenceFileSize('');
+    setEvidenceFileUrl('');
+  };
 
   const getStatusBadge = (status: AcpmStatus) => {
     switch (status) {
@@ -196,7 +279,7 @@ export const AcpmEngine: React.FC = () => {
                 return (
                   <div
                     key={action.id}
-                    onClick={() => setSelectedAcpm(action)}
+                    onClick={() => setSelectedAcpmId(action.id)}
                     className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
                       isSelected
                         ? 'bg-slate-100 border-teal-200 shadow-md shadow-teal-500/10'
@@ -293,41 +376,99 @@ export const AcpmEngine: React.FC = () => {
                 </div>
 
                 {/* Evidences Attached (Principio: La acción no se cierra sin evidencia) */}
-                <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <FileCheck className="w-4 h-4 text-teal-700" />
-                      Evidencias de Cumplimiento Asociadas ({selectedAcpm.evidences.length})
-                    </span>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <FileCheck className="w-4 h-4 text-teal-700" />
+                        Evidencias de Cumplimiento Asociadas ({selectedAcpm.evidences.length})
+                      </span>
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        Soportes probatorios exigidos por Dec. 1072 Art. 2.2.4.6.33 para verificación de eficacia.
+                      </p>
+                    </div>
                     <button
+                      type="button"
                       onClick={() => {
-                        // Quick attach mock evidence for demo
-                        if (evidences.length > 0) {
-                          attachEvidenceToAcpm(selectedAcpm.id, evidences[0].id);
-                        }
+                        setShowEvidenceModal(true);
+                        setEvidenceTab('UPLOAD');
                       }}
-                      className="text-[11px] text-teal-700 hover:text-teal-700 font-semibold"
+                      className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
                     >
-                      + Vincular Evidencia
+                      <Plus className="w-3.5 h-3.5 text-teal-600" />
+                      <span>+ Cargar o Vincular Evidencia</span>
                     </button>
                   </div>
 
                   {selectedAcpm.evidences.length === 0 ? (
-                    <div className="p-3 text-center rounded border border-dashed border-slate-200 text-xs text-slate-600">
-                      Sin evidencias vinculadas aún. No es posible cerrar formalmente esta acción sin soporte objetivo.
+                    <div className="p-4 text-center rounded-xl border border-dashed border-slate-300 bg-white text-xs text-slate-500 space-y-1">
+                      <p className="font-semibold text-slate-700">Sin evidencias vinculadas aún</p>
+                      <p className="text-[11px]">No es posible cerrar formalmente esta acción sin adjuntar el soporte objetivo de campo.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowEvidenceModal(true);
+                          setEvidenceTab('UPLOAD');
+                        }}
+                        className="mt-1 text-teal-700 hover:text-teal-900 font-bold underline inline-block"
+                      >
+                        Subir primer soporte ahora
+                      </button>
                     </div>
                   ) : (
                     <div className="space-y-2">
                       {selectedAcpm.evidences.map((evi) => (
-                        <div key={evi.id} className="flex items-center justify-between p-2 rounded bg-slate-100 border border-slate-300 text-xs">
-                          <div className="flex items-center gap-2">
-                            <FileText className="w-4 h-4 text-teal-700" />
-                            <div>
-                              <div className="font-semibold text-slate-800">{evi.title}</div>
-                              <div className="text-[10px] text-slate-600">{evi.fileName} • {evi.fileSize}</div>
+                        <div key={evi.id} className="flex items-center justify-between p-2.5 rounded-xl bg-white border border-slate-200 text-xs gap-3 shadow-xs hover:border-slate-300 transition-all">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="p-2 rounded-lg bg-teal-50 text-teal-700 border border-teal-100 shrink-0">
+                              {evi.fileType === 'IMAGE' ? (
+                                <ImageIcon className="w-4 h-4" />
+                              ) : (
+                                <FileText className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 truncate">{evi.title}</div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                {evi.fileName} • {evi.fileSize} • Subido por: {evi.uploadedBy || 'Responsable HSEQ'}
+                              </div>
+                              {evi.tags && evi.tags.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {evi.tags.map((t, tidx) => (
+                                    <span key={tidx} className="text-[9px] bg-slate-100 border border-slate-200 text-slate-600 px-1.5 py-0.2 rounded font-medium">
+                                      {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
-                          <span className="text-[10px] text-emerald-700 font-semibold">Validado</span>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] text-emerald-800 font-bold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Validado
+                            </span>
+                            {evi.url && (
+                              <a
+                                href={evi.url}
+                                download={evi.fileName}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 transition-colors"
+                                title="Descargar / Abrir soporte"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => detachEvidenceFromAcpm(selectedAcpm.id, evi.id)}
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors cursor-pointer"
+                              title="Desvincular evidencia"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -415,8 +556,31 @@ export const AcpmEngine: React.FC = () => {
                 </div>
 
                 <div className="mt-4 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-600">{f.createdAt}</span>
-                  <span className="text-emerald-700 font-semibold">{f.status}</span>
+                  <span className="text-slate-500 font-mono text-[10px]">{f.createdAt}</span>
+                  {(() => {
+                    const linkedAction = acpmActions.find(a => a.findingId === f.id || a.findingCode === f.code);
+                    if (linkedAction) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAcpmId(linkedAction.id);
+                            setActiveTabSub('ACTIONS');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold border border-teal-200 text-[10px] flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+                          title="Abrir y gestionar acción en Matriz ACPM"
+                        >
+                          <span>Ver en Matriz ACPM ({linkedAction.code})</span>
+                          <ArrowRight className="w-3 h-3 text-teal-600" />
+                        </button>
+                      );
+                    }
+                    return (
+                      <span className="text-slate-700 font-semibold bg-slate-100 px-2 py-0.5 rounded text-[10px]">
+                        {f.status}
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
             ))}
@@ -633,6 +797,225 @@ export const AcpmEngine: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Modal: Cargar / Vincular Evidencia a la Acción ACPM */}
+      {showEvidenceModal && selectedAcpm && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-5 space-y-4 shadow-2xl animate-in fade-in zoom-in duration-200 max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <FileCheck className="w-4 h-4 text-teal-600" />
+                  <span>Soporte Probatorio de Cumplimiento • {selectedAcpm.code}</span>
+                </h3>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Cargue un archivo digital o vincule un soporte existente del repositorio HSEQ para justificar el cierre.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEvidenceModal(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Sub-tabs inside modal */}
+            <div className="flex rounded-lg bg-slate-100 p-1 border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setEvidenceTab('UPLOAD')}
+                className={`flex-1 py-1.5 rounded-md flex items-center justify-center gap-1.5 transition-all ${
+                  evidenceTab === 'UPLOAD' ? 'bg-white text-teal-800 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5 text-teal-600" />
+                <span>Cargar Nuevo Archivo / Soporte</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEvidenceTab('EXISTING')}
+                className={`flex-1 py-1.5 rounded-md flex items-center justify-center gap-1.5 transition-all ${
+                  evidenceTab === 'EXISTING' ? 'bg-white text-teal-800 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LinkIcon className="w-3.5 h-3.5 text-teal-600" />
+                <span>Vincular del Repositorio ({evidences.length})</span>
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1 pr-1">
+              {evidenceTab === 'UPLOAD' ? (
+                <form onSubmit={handleUploadEvidence} className="space-y-3.5 text-xs">
+                  {/* File drop zone / picker */}
+                  <div className="border-2 border-dashed border-teal-300 hover:border-teal-500 rounded-xl p-4 bg-teal-50/40 text-center transition-colors">
+                    <input
+                      type="file"
+                      id="acpm-evidence-file"
+                      className="hidden"
+                      accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx"
+                      onChange={handleFileChange}
+                    />
+                    <label
+                      htmlFor="acpm-evidence-file"
+                      className="cursor-pointer flex flex-col items-center justify-center gap-1.5"
+                    >
+                      <div className="p-2.5 rounded-full bg-teal-100 text-teal-700">
+                        <UploadCloud className="w-6 h-6" />
+                      </div>
+                      <span className="font-bold text-teal-900">
+                        {evidenceFileName ? evidenceFileName : 'Haga clic para seleccionar o arrastre el archivo aquí'}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        Formatos soportados: PDF, Imágenes fotográficas (PNG, JPG), Documentos Word o Excel (máx. 15MB)
+                      </span>
+                      {evidenceFileSize && (
+                        <span className="text-[10px] font-mono font-bold text-teal-700 bg-teal-100/70 px-2 py-0.5 rounded-full mt-1">
+                          Tamaño: {evidenceFileSize}
+                        </span>
+                      )}
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">
+                      Nombre o Título Descriptivo de la Evidencia *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={evidenceTitle}
+                      onChange={(e) => setEvidenceTitle(e.target.value)}
+                      placeholder="Ej: Registro fotográfico demarcación y despeje de pasillo bodega..."
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Tipo de Documento</label>
+                      <select
+                        value={evidenceType}
+                        onChange={(e) => setEvidenceType(e.target.value as any)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                      >
+                        <option value="PDF">Documento Técnico / Acta (PDF)</option>
+                        <option value="IMAGE">Registro Fotográfico / Imagen</option>
+                        <option value="CERTIFICATE">Certificado / Aptitud Laboral</option>
+                        <option value="DOCUMENT">Hoja de Cálculo / Otro</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Responsable del Cargue</label>
+                      <input
+                        type="text"
+                        value={evidenceUploadedBy}
+                        onChange={(e) => setEvidenceUploadedBy(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Etiquetas / Tags (separadas por coma)</label>
+                    <input
+                      type="text"
+                      value={evidenceTags}
+                      onChange={(e) => setEvidenceTags(e.target.value)}
+                      placeholder="Ej: Inspección, Bodega, Extintores, Cierre ACPM"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setShowEvidenceModal(false)}
+                      className="px-3.5 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/20 transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Cargar y Vincular Evidencia</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={existingEvidenceSearch}
+                      onChange={(e) => setExistingEvidenceSearch(e.target.value)}
+                      placeholder="Buscar por nombre, archivo o etiqueta..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 placeholder-slate-400 text-xs focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+
+                  {(() => {
+                    const unlinked = evidences.filter(
+                      evi => !selectedAcpm.evidences.some(ae => ae.id === evi.id) &&
+                      (existingEvidenceSearch === '' ||
+                        evi.title.toLowerCase().includes(existingEvidenceSearch.toLowerCase()) ||
+                        evi.fileName.toLowerCase().includes(existingEvidenceSearch.toLowerCase()) ||
+                        evi.tags?.some(t => t.toLowerCase().includes(existingEvidenceSearch.toLowerCase())))
+                    );
+
+                    if (unlinked.length === 0) {
+                      return (
+                        <div className="p-6 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                          No hay evidencias disponibles para vincular con este criterio de búsqueda.
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                        {unlinked.map(evi => (
+                          <div
+                            key={evi.id}
+                            className="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-all flex items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="p-2 rounded-lg bg-teal-50 text-teal-700 border border-teal-200 shrink-0">
+                                <FileText className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <h4 className="font-bold text-slate-900 truncate">{evi.title}</h4>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  {evi.fileName} • {evi.fileSize} • Subido por: {evi.uploadedBy}
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                attachEvidenceToAcpm(selectedAcpm.id, evi.id);
+                                setShowEvidenceModal(false);
+                              }}
+                              className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] shrink-0 transition-colors cursor-pointer"
+                            >
+                              + Vincular
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

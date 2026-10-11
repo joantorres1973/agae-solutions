@@ -18,7 +18,7 @@ import {
 import { ModuleType, Task } from '@/types';
 
 export const PendingTasksEngine: React.FC = () => {
-  const { tasks, toggleTaskStatus, addTask, setActiveTab } = useApp();
+  const { tasks, toggleTaskStatus, addTask, setActiveTab, setSstTargetSubTab } = useApp();
 
   const [filterModule, setFilterModule] = useState<string>('ALL');
   const [filterStatus, setFilterStatus] = useState<string>('PENDIENTE');
@@ -156,9 +156,15 @@ export const PendingTasksEngine: React.FC = () => {
                       <span className="font-bold text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-300">
                         {task.module}
                       </span>
-                      <span className="text-[10px] text-slate-600 font-semibold uppercase">
-                        {task.type}
-                      </span>
+                      {task.type === 'PLAN_ANUAL' ? (
+                        <span className="text-[10px] bg-blue-100 text-blue-800 font-bold px-1.5 py-0.2 rounded border border-blue-200">
+                          PLAN ANUAL SST (2.1.4)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-slate-600 font-semibold uppercase">
+                          {task.type}
+                        </span>
+                      )}
                       <span className={`px-2 py-0.2 text-[9px] font-bold rounded ${
                         task.priority === 'CRITICA' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
                         task.priority === 'ALTA' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
@@ -190,14 +196,25 @@ export const PendingTasksEngine: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                  {task.linkedId && (
+                  {task.type === 'PLAN_ANUAL' ? (
+                    <button
+                      onClick={() => {
+                        setSstTargetSubTab('ANNUAL_PLAN');
+                        setActiveTab('sst');
+                      }}
+                      className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200 flex items-center gap-1 shadow-sm transition-all"
+                      title="Ver y gestionar en el Plan Anual de Trabajo"
+                    >
+                      Ver en Plan Anual <ArrowRight className="w-3 h-3" />
+                    </button>
+                  ) : task.linkedId ? (
                     <button
                       onClick={() => setActiveTab('acpm')}
                       className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-teal-700 text-xs font-semibold border border-slate-300 flex items-center gap-1"
                     >
                       Ir a ACPM <ArrowRight className="w-3 h-3" />
                     </button>
-                  )}
+                  ) : null}
                   <button
                     onClick={() => toggleTaskStatus(task.id)}
                     className="text-xs text-slate-600 hover:text-slate-900"
@@ -260,6 +277,7 @@ export const PendingTasksEngine: React.FC = () => {
                     <option value="CAPACITACION">Capacitación</option>
                     <option value="MANTENIMIENTO">Mantenimiento</option>
                     <option value="ACPM">Seguimiento ACPM</option>
+                    <option value="PLAN_ANUAL">Plan Anual SST</option>
                   </select>
                 </div>
               </div>

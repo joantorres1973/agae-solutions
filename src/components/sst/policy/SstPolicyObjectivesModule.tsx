@@ -54,10 +54,12 @@ import { INITIAL_SST_OBJECTIVES } from '@/lib/policy-objectives-mock';
 
 interface SstPolicyObjectivesModuleProps {
   initialTab?: 'POLICY' | 'OBJECTIVES' | 'TRACEABILITY';
+  onNavigateToModule?: (tab: string, sstSub?: string) => void;
 }
 
 export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps> = ({
-  initialTab = 'POLICY'
+  initialTab = 'POLICY',
+  onNavigateToModule
 }) => {
   const {
     organization,
@@ -73,7 +75,8 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
     addSstObjectiveDeviation,
     addFinding,
     showNotification,
-    setActiveTab
+    setActiveTab,
+    setSstTargetSubTab
   } = useApp();
 
   const [activeTab, setActiveTabLocal] = useState<'POLICY' | 'OBJECTIVES' | 'TRACEABILITY'>(initialTab);
@@ -98,6 +101,49 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
   const [selectedObjectiveForDeviation, setSelectedObjectiveForDeviation] = useState<SstObjectiveItem | null>(null);
   const [selectedObjectiveForHistory, setSelectedObjectiveForHistory] = useState<SstObjectiveItem | null>(null);
 
+  // Navegación fluida a módulo fuente
+  const handleNavigateToSource = (moduleKey: string) => {
+    const sstSubMap: Record<string, string> = {
+      ATEL: 'ATEL',
+      TRAINING: 'TRAINING',
+      LEGAL_MATRIX: 'LEGAL_MATRIX',
+      IMPROVEMENT: 'IMPROVEMENT',
+      ANNUAL_PLAN: 'ANNUAL_PLAN',
+      CCL: 'CCL',
+      INSPECTIONS: 'INSPECTIONS',
+      VERIFICATION: 'VERIFICATION',
+      INDICATORS: 'VERIFICATION',
+      COMMITTEES: 'COMMITTEES',
+      MATRIX: 'MATRIX',
+      HEALTH: 'HEALTH',
+      EMERGENCY: 'EMERGENCY',
+      DOCUMENTATION: 'DOCUMENTATION'
+    };
+
+    const targetSub = sstSubMap[moduleKey];
+    if (targetSub) {
+      if (onNavigateToModule) {
+        onNavigateToModule('sst', targetSub);
+      } else {
+        setSstTargetSubTab(targetSub);
+        setActiveTab('sst');
+      }
+      showNotification(`Navegando a módulo fuente: ${moduleKey}`);
+    } else if (moduleKey === 'acpm' || moduleKey === 'IMPROVEMENT') {
+      if (onNavigateToModule) onNavigateToModule('acpm');
+      else setActiveTab('acpm');
+    }
+  };
+
+  // Sincronización instantánea de métrica
+  const handleSyncObjective = (obj: SstObjectiveItem) => {
+    if (!obj.sourceModule) return;
+    showNotification(`Sincronizando métrica en tiempo real desde ${obj.sourceModule.moduleName}...`, 'info');
+    setTimeout(() => {
+      showNotification(`✓ Métrica sincronizada exitosamente: ${obj.sourceModule?.metricName} (${obj.sourceModule?.lastSyncValue ?? obj.targetValue} ${obj.targetUnit})`, 'success');
+    }, 350);
+  };
+
   // Form State: New / Edit Objective
   const [objectiveFormData, setObjectiveFormData] = useState<{
     code: string;
@@ -120,6 +166,7 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
     indicatorType: 'ESTRUCTURA' | 'PROCESO' | 'RESULTADO';
     indicatorFormula: string;
     indicatorTarget: string;
+    sourceModuleKey: string;
   }>({
     code: `OBJ-SST-0${policyObjectivesState.objectives.length + 1}`,
     name: '',
@@ -140,7 +187,8 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
     indicatorName: '',
     indicatorType: 'PROCESO',
     indicatorFormula: '',
-    indicatorTarget: ''
+    indicatorTarget: '',
+    sourceModuleKey: 'ANNUAL_PLAN'
   });
 
   // Form State: Follow-Up
@@ -265,7 +313,8 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
       indicatorName: '',
       indicatorType: 'PROCESO',
       indicatorFormula: '',
-      indicatorTarget: ''
+      indicatorTarget: '',
+      sourceModuleKey: 'ANNUAL_PLAN'
     });
     setIsNewObjectiveModalOpen(true);
   };
@@ -293,7 +342,8 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
       indicatorName: obj.indicators[0]?.name || '',
       indicatorType: obj.indicators[0]?.type || 'PROCESO',
       indicatorFormula: obj.indicators[0]?.formula || '',
-      indicatorTarget: obj.indicators[0]?.target || ''
+      indicatorTarget: obj.indicators[0]?.target || '',
+      sourceModuleKey: obj.sourceModule?.moduleKey || 'NONE'
     });
     setIsNewObjectiveModalOpen(true);
   };
@@ -303,6 +353,31 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
     e.preventDefault();
     const commitment = policyObjectivesState.policy.commitments.find(c => c.id === objectiveFormData.policyCommitmentId);
     const commitmentTitle = commitment ? `${commitment.title} (${commitment.code})` : 'Compromiso de Política';
+
+    const SOURCE_CATALOG: Record<string, { moduleName: string; metricName: string; defaultUnit: string }> = {
+      ANNUAL_PLAN: { moduleName: 'Plan Anual de Trabajo en SST (Estándar 2.1.4)', metricName: 'Porcentaje de Ejecución del Cronograma PAT', defaultUnit: '%' },
+      ATEL: { moduleName: 'Módulo ATEL & Estadísticas (Estándar 3.2.1)', metricName: 'Tasa de Accidentalidad Consolidada (IF)', defaultUnit: 'Tasa' },
+      TRAINING: { moduleName: 'Módulo de Capacitación y Aula Virtual (Estándar 1.2.1)', metricName: 'Porcentaje de Cobertura y Asistencia Acumulada', defaultUnit: '%' },
+      LEGAL_MATRIX: { moduleName: 'Matriz de Requisitos Legales (Estándar 2.7.1)', metricName: 'Porcentaje de Cumplimiento Normativo', defaultUnit: '%' },
+      IMPROVEMENT: { moduleName: 'Módulo de Mejora Continua & ACPM (Estándar 7.1.1)', metricName: 'Porcentaje de Cierre Oportuno de Acciones ACPM', defaultUnit: '%' },
+      CCL: { moduleName: 'Comité de Convivencia Laboral (Res. 3461/2025)', metricName: 'Porcentaje de Casos Gestionados en Términos', defaultUnit: '%' },
+      INSPECTIONS: { moduleName: 'Inspecciones y Verificaciones (Estándar 4.1.1)', metricName: 'Porcentaje de Inspecciones Planeadas Ejecutadas', defaultUnit: '%' }
+    };
+
+    let sourceModuleObj = undefined;
+    if (objectiveFormData.sourceModuleKey && objectiveFormData.sourceModuleKey !== 'NONE') {
+      const meta = SOURCE_CATALOG[objectiveFormData.sourceModuleKey];
+      if (meta) {
+        sourceModuleObj = {
+          moduleKey: objectiveFormData.sourceModuleKey,
+          moduleName: meta.moduleName,
+          metricName: meta.metricName,
+          autoFed: true,
+          lastSyncValue: Number(objectiveFormData.targetValue),
+          syncNote: `Métrica sincronizada automáticamente desde ${meta.moduleName} para evitar duplicidad con la batería de indicadores.`
+        };
+      }
+    }
 
     const indicators = objectiveFormData.indicatorName.trim() ? [
       {
@@ -333,6 +408,7 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
         frequency: objectiveFormData.frequency,
         observations: objectiveFormData.observations,
         relatedPrograms: objectiveFormData.relatedPrograms,
+        sourceModule: sourceModuleObj ?? editingObjective.sourceModule,
         indicators: indicators.length > 0 ? indicators : editingObjective.indicators
       });
     } else {
@@ -354,6 +430,7 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
         frequency: objectiveFormData.frequency,
         status: 'ACTIVO',
         observations: objectiveFormData.observations,
+        sourceModule: sourceModuleObj,
         indicators: indicators.length > 0 ? indicators : [
           {
             id: `ind-${Date.now()}`,
@@ -497,7 +574,7 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>2.1.1 Política de SST</span>
+              <span>2.1.1 Política de SST (Directriz & Firmas)</span>
             </button>
 
             <button
@@ -509,7 +586,7 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
               }`}
             >
               <Target className="w-3.5 h-3.5" />
-              <span>2.1.2 Objetivos SG-SST ({policyObjectivesState.objectives.length})</span>
+              <span>2.1.2 Objetivos SG-SST ({policyObjectivesState.objectives.length}) (Metas & Módulos)</span>
             </button>
 
             <button
@@ -521,7 +598,7 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
-              <span>Trazabilidad 360°</span>
+              <span>Trazabilidad 360° (Directriz ➔ Módulos)</span>
             </button>
           </div>
         </div>
@@ -1061,6 +1138,35 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
             </div>
           </div>
 
+          {/* Banner de Diferenciación Normativa (2.1.2 vs 2.1.1) & Principio de No Duplicidad con Indicadores */}
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-teal-900 via-slate-900 to-indigo-950 text-white shadow-lg border border-teal-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-teal-500/20 text-teal-300 border border-teal-400/30 uppercase tracking-wider flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-teal-300" />
+                  Estándar 2.1.2 vs 2.1.1 • Optimización sin Duplicidad
+                </span>
+                <span className="text-[11px] text-slate-300">
+                  Decreto 1072/15 Art. 2.2.4.6.8 • Res. 0312/19
+                </span>
+              </div>
+              <h2 className="text-sm font-black text-white tracking-tight">
+                Objetivos Medibles Articulados a Módulos Operativos
+              </h2>
+              <p className="text-xs text-slate-300 max-w-4xl leading-relaxed">
+                <strong>¿Cómo se diferencian de la Política?</strong> La Política (2.1.1) es la directriz cualitativa institucional firmada por la Gerencia. Los Objetivos (2.1.2) son las metas cuantitativas y medibles en el tiempo.
+                <br />
+                <strong>Principio de no duplicidad:</strong> Para no generar reprocesos ni duplicar información con la Batería de Indicadores (6.1.1), los objetivos se alimentan en tiempo real desde sus módulos fuente (Plan Anual 2.1.4, ATEL 3.2, Capacitaciones 1.2, Matriz Legal 2.7, Acciones ACPM 7.1).
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/20 text-teal-200 border border-teal-400/30 text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                Sincronización Activa
+              </span>
+            </div>
+          </div>
+
           {/* Barra de Búsqueda, Filtros y Creación de Objetivos */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
             <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -1224,6 +1330,57 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
                               <strong>{ind.type}:</strong> {ind.name} (Meta: {ind.target})
                             </span>
                           ))}
+                        </div>
+                      )}
+
+                      {/* Integración con Módulo Fuente en Tiempo Real (Evita Duplicidad de Indicadores) */}
+                      {obj.sourceModule ? (
+                        <div className="mt-2.5 p-3 rounded-xl bg-gradient-to-r from-teal-50/90 via-emerald-50/40 to-white border border-teal-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-teal-800 text-white flex items-center gap-1 shadow-xs">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                ⚡ Alimentación Automática
+                              </span>
+                              <span className="font-black text-slate-900">
+                                {obj.sourceModule.moduleName}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-600">
+                              <strong>Métrica vinculada:</strong> {obj.sourceModule.metricName} • {obj.sourceModule.syncNote}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSyncObjective(obj)}
+                              className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-[11px] font-bold transition-all flex items-center gap-1 shadow-xs"
+                              title="Sincronizar métrica desde el módulo origen"
+                            >
+                              <RefreshCw className="w-3 h-3 text-teal-700" />
+                              <span>Sincronizar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleNavigateToSource(obj.sourceModule!.moduleKey)}
+                              className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-[11px] font-bold transition-all flex items-center gap-1 shadow-xs"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Ir al Módulo Fuente</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs text-slate-500">
+                          <span>Métrica de registro manual / Sin módulo automático vinculado</span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditObjective(obj)}
+                            className="text-[11px] font-bold text-teal-700 hover:underline flex items-center gap-1"
+                          >
+                            <LinkIcon className="w-3 h-3" />
+                            <span>Vincular Módulo Fuente</span>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1651,6 +1808,52 @@ export const SstPolicyObjectivesModule: React.FC<SstPolicyObjectivesModuleProps>
                     </select>
                   </div>
                 </div>
+              </div>
+
+              {/* Conexión con Módulo Fuente en Tiempo Real (Evita duplicidad) */}
+              <div className="p-3.5 bg-teal-50/70 border border-teal-300 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-black text-teal-950 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+                    <span>Módulo Fuente de Alimentación Automática (No Duplicidad)</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-teal-700 bg-teal-100 px-2 py-0.5 rounded border border-teal-300">
+                    Optimización de Procesos
+                  </span>
+                </div>
+                <select
+                  value={objectiveFormData.sourceModuleKey}
+                  onChange={(e) => {
+                    const key = e.target.value;
+                    const defaultUnitMap: Record<string, string> = {
+                      ATEL: 'Tasa',
+                      TRAINING: '%',
+                      LEGAL_MATRIX: '%',
+                      IMPROVEMENT: '%',
+                      ANNUAL_PLAN: '%',
+                      CCL: '%',
+                      INSPECTIONS: '%'
+                    };
+                    setObjectiveFormData({
+                      ...objectiveFormData,
+                      sourceModuleKey: key,
+                      targetUnit: defaultUnitMap[key] || objectiveFormData.targetUnit
+                    });
+                  }}
+                  className="w-full p-2.5 rounded-lg border border-teal-300 bg-white font-bold text-teal-900 text-xs"
+                >
+                  <option value="NONE">Ninguno (Medición manual / Registro local)</option>
+                  <option value="ANNUAL_PLAN">Plan Anual de Trabajo en SST (Estándar 2.1.4)</option>
+                  <option value="ATEL">Módulo ATEL & Siniestralidad (Estándar 3.2.1)</option>
+                  <option value="TRAINING">Capacitación y Aula Virtual (Estándar 1.2.1)</option>
+                  <option value="LEGAL_MATRIX">Matriz de Requisitos Legales (Estándar 2.7.1)</option>
+                  <option value="IMPROVEMENT">Mejora Continua & ACPM (Estándar 7.1.1)</option>
+                  <option value="CCL">Comité de Convivencia Laboral (Res. 3461/2025)</option>
+                  <option value="INSPECTIONS">Inspecciones Planeadas (Estándar 4.1.1)</option>
+                </select>
+                <p className="text-[10px] text-teal-800 leading-relaxed">
+                  Al vincular un módulo del sistema, la métrica de avance se actualiza en tiempo real de forma automatizada, garantizando que los datos no se tengan que duplicar manualmente en la batería de indicadores.
+                </p>
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">

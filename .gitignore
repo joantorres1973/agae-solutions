@@ -41,3 +41,4 @@ yarn-error.log*
 next-env.d.ts
 /agae-web-donweb.zip
 /public/api/config-correo.php
+/backups/

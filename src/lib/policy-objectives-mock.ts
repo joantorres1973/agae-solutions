@@ -169,6 +169,14 @@ export const INITIAL_SST_OBJECTIVES: SstObjectiveItem[] = [
       }
     ],
     deviations: [],
+    sourceModule: {
+      moduleKey: 'ATEL',
+      moduleName: 'Módulo ATEL & Estadísticas (Estándar 3.2.1)',
+      metricName: 'Tasa de Accidentalidad Consolidada (IF) & Cero Fatalidades',
+      autoFed: true,
+      lastSyncValue: 1.45,
+      syncNote: 'Sincronizado en tiempo real desde el registro e investigación de incidentes laborales (Cero fatalidades).'
+    },
     createdAt: '2026-01-16',
     updatedAt: '2026-04-02'
   },
@@ -239,6 +247,14 @@ export const INITIAL_SST_OBJECTIVES: SstObjectiveItem[] = [
       }
     ],
     deviations: [],
+    sourceModule: {
+      moduleKey: 'TRAINING',
+      moduleName: 'Módulo de Capacitación y Aula Virtual (Estándar 1.2.1)',
+      metricName: 'Porcentaje de Cobertura y Asistencia Acumulada',
+      autoFed: true,
+      lastSyncValue: 91.2,
+      syncNote: 'Alimentado directamente de planillas de asistencia y cursos virtuales aprobados.'
+    },
     createdAt: '2026-01-16',
     updatedAt: '2026-02-28'
   },
@@ -289,6 +305,14 @@ export const INITIAL_SST_OBJECTIVES: SstObjectiveItem[] = [
       }
     ],
     deviations: [],
+    sourceModule: {
+      moduleKey: 'LEGAL_MATRIX',
+      moduleName: 'Matriz de Requisitos Legales (Estándar 2.7.1)',
+      metricName: 'Porcentaje de Cumplimiento Normativo',
+      autoFed: true,
+      lastSyncValue: 97.4,
+      syncNote: 'Calculado automáticamente sobre el total de normas vigentes evaluadas como conformes.'
+    },
     createdAt: '2026-01-16',
     updatedAt: '2026-03-30'
   },
@@ -352,6 +376,14 @@ export const INITIAL_SST_OBJECTIVES: SstObjectiveItem[] = [
         acpmFindingId: 'find-acpm-obj-04'
       }
     ],
+    sourceModule: {
+      moduleKey: 'IMPROVEMENT',
+      moduleName: 'Módulo de Mejora Continua & ACPM (Estándar 7.1.1)',
+      metricName: 'Porcentaje de Cierre Oportuno de Acciones ACPM',
+      autoFed: true,
+      lastSyncValue: 64.2,
+      syncNote: 'Alimentado en tiempo real desde el estado de cierre de planes de acción derivados de inspecciones y auditorías.'
+    },
     createdAt: '2026-01-16',
     updatedAt: '2026-04-05'
   },
@@ -399,6 +431,72 @@ export const INITIAL_SST_OBJECTIVES: SstObjectiveItem[] = [
         observations: 'Se atendieron 3 solicitudes con acuerdos confidenciales y audiencias separadas conforme al protocolo.',
         evidenceTitle: 'Actas de Audiencia Reservada CCL',
         responsibleName: 'Mariana Restrepo'
+      }
+    ],
+    deviations: [],
+    sourceModule: {
+      moduleKey: 'CCL',
+      moduleName: 'Comité de Convivencia Laboral (Res. 3461/2025)',
+      metricName: 'Porcentaje de Casos Gestionados en Términos',
+      autoFed: true,
+      lastSyncValue: 100.0,
+      syncNote: 'Alimentado automáticamente del seguimiento confidencial de casos y acuerdos conciliatorios.'
+    },
+    createdAt: '2026-01-16',
+    updatedAt: '2026-03-31'
+  },
+  {
+    id: 'obj-06',
+    code: 'OBJ-SST-06',
+    name: 'Ejecución Oportuna del Plan Anual de Trabajo en SST',
+    description: 'Cumplir con el 85% o más de las actividades programadas en el cronograma anual de trabajo del SG-SST asignando los recursos financieros, técnicos y humanos necesarios.',
+    policyCommitmentId: 'comp-02',
+    policyCommitmentTitle: 'Protección de los Trabajadores y Mejora Continua (COMP-02)',
+    responsible: 'Líder SST / Sandra Milena Gómez',
+    period: '2026',
+    baseline: '78% de ejecución del PAT en 2025',
+    targetValue: 85.0,
+    targetUnit: '% Ejecución',
+    targetDeadline: '2026-12-31',
+    targetCriteria: 'SUPERAR_VALOR',
+    frequency: 'MENSUAL',
+    status: 'EN_CUMPLIMIENTO',
+    observations: 'Cronograma operativo ejecutándose conforme a las fases del ciclo PHVA.',
+    indicators: [
+      {
+        id: 'ind-08',
+        name: 'Avance del Plan Anual de Trabajo (Estándar 2.1.4)',
+        type: 'PROCESO',
+        formula: '(Actividades ejecutadas / Actividades programadas) * 100',
+        target: '>= 85%',
+        currentResult: '83.3%'
+      }
+    ],
+    relatedPrograms: [
+      'Estándar 2.1.4 Plan Anual de Trabajo en SST',
+      'Presupuesto y Recursos Asignados',
+      'Rendición de Cuentas'
+    ],
+    sourceModule: {
+      moduleKey: 'ANNUAL_PLAN',
+      moduleName: 'Plan Anual de Trabajo (Estándar 2.1.4)',
+      metricName: 'Porcentaje de Ejecución del Cronograma PAT',
+      autoFed: true,
+      lastSyncValue: 83.3,
+      syncNote: 'Sincronizado directamente desde la matriz operativa y cronograma PHVA de 2.1.4.'
+    },
+    followUps: [
+      {
+        id: 'fu-06-01',
+        periodEvaluated: 'Q1 2026 (Ene - Mar)',
+        evaluatedAt: '2026-03-31',
+        actualValue: 83.3,
+        targetExpected: 85.0,
+        progressPercentage: 98,
+        calculatedStatus: 'EN_CUMPLIMIENTO',
+        observations: 'Avance adecuado de actividades de inducción, exámenes y conformación de comités.',
+        evidenceTitle: 'Reporte de Cumplimiento Plan Anual de Trabajo Q1 2026',
+        responsibleName: 'Sandra Milena Gómez'
       }
     ],
     deviations: [],

@@ -110,6 +110,10 @@ export function PreventionControlsModule({
   const [isAddObsModalOpen, setIsAddObsModalOpen] = useState(false);
   const [isAddPermitModalOpen, setIsAddPermitModalOpen] = useState(false);
   const [isAddInspectionModalOpen, setIsAddInspectionModalOpen] = useState(false);
+  const [inspHasFindings, setInspHasFindings] = useState(false);
+  const [inspFindingDesc, setInspFindingDesc] = useState('');
+  const [inspFindingSeverity, setInspFindingSeverity] = useState<'CRITICA' | 'MAYOR' | 'MENOR'>('MAYOR');
+  const [inspFindingAction, setInspFindingAction] = useState('');
   const [isAddAssetModalOpen, setIsAddAssetModalOpen] = useState(false);
   const [isAddMaintenanceModalOpen, setIsAddMaintenanceModalOpen] = useState(false);
   const [isAddDeliveryModalOpen, setIsAddDeliveryModalOpen] = useState(false);
@@ -2216,6 +2220,33 @@ export function PreventionControlsModule({
                 const fd = new FormData(form);
                 const count = preventionControlsGlobalState.safetyInspections.length + 1;
                 const consecutive = `INSP-2026-${String(count).padStart(3, '0')}`;
+
+                const checklistItems: any[] = [
+                  { id: 'c-1', question: 'Vías de evacuación y pasillos despejados', status: 'CONFORME' },
+                  { id: 'c-2', question: 'Condiciones de orden y aseo en bancos de trabajo', status: 'CONFORME' }
+                ];
+
+                if (inspHasFindings && inspFindingDesc.trim()) {
+                  checklistItems.unshift({
+                    id: 'c-dev-1',
+                    question: 'Equipos de emergencia / condiciones de seguridad verificadas',
+                    status: 'NO_CONFORME',
+                    findingDescription: inspFindingDesc.trim(),
+                    severity: inspFindingSeverity,
+                    correctiveAction: inspFindingAction.trim() || 'Subsanar desviación y verificar en siguiente recorrido del COPASST'
+                  });
+                } else {
+                  checklistItems.unshift({
+                    id: 'c-0',
+                    question: 'Equipos de emergencia libres de obstáculos y señalizados',
+                    status: 'CONFORME'
+                  });
+                }
+
+                const nonConformCount = checklistItems.filter(i => i.status === 'NO_CONFORME').length;
+                const totalCount = checklistItems.length;
+                const compliancePercentage = Math.round(((totalCount - nonConformCount) / totalCount) * 100);
+
                 addSafetyInspection({
                   consecutive,
                   inspectionDate: new Date().toISOString().substring(0, 10),
@@ -2228,18 +2259,18 @@ export function PreventionControlsModule({
                     areaSupervisorName: fd.get('supervisor') as string
                   },
                   copasstActaRef: 'Acta Ordinaria COPASST No. 03-2026',
-                  checklistItems: [
-                    { id: 'c-1', question: 'Equipos de emergencia libres de obstáculos y señalizados', status: 'CONFORME' },
-                    { id: 'c-2', question: 'Vías de evacuación y pasillos despejados', status: 'CONFORME' },
-                    { id: 'c-3', question: 'Condiciones de orden y aseo en bancos de trabajo', status: 'CONFORME' }
-                  ],
-                  compliancePercentage: 100,
-                  criticalFindingsCount: 0,
-                  totalFindingsCount: 0,
+                  checklistItems,
+                  compliancePercentage,
+                  criticalFindingsCount: inspFindingSeverity === 'CRITICA' && nonConformCount > 0 ? 1 : 0,
+                  totalFindingsCount: nonConformCount,
                   linkedAcpmIds: [],
-                  status: 'EJECUTADA_CONFORME'
+                  status: nonConformCount > 0 ? 'CON_HALLAZGOS_EN_ACPM' : 'EJECUTADA_CONFORME'
                 });
+
                 setIsAddInspectionModalOpen(false);
+                setInspFindingDesc('');
+                setInspFindingAction('');
+                setInspHasFindings(false);
               }}
               className="space-y-3 text-xs"
             >
@@ -2268,6 +2299,70 @@ export function PreventionControlsModule({
                   <label className="block text-slate-700 font-semibold mb-1">Supervisor de Área</label>
                   <input name="supervisor" defaultValue="Ing. Mateo Gómez" required className="w-full border rounded-lg p-2" />
                 </div>
+              </div>
+
+              {/* Opción de Hallazgo / Desviación */}
+              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 cursor-pointer font-bold text-amber-950 text-xs">
+                    <input
+                      type="checkbox"
+                      name="hasDeviations"
+                      checked={inspHasFindings}
+                      onChange={e => setInspHasFindings(e.target.checked)}
+                      className="w-4 h-4 text-amber-600 rounded cursor-pointer"
+                    />
+                    <span>¿Se detectaron desviaciones o condiciones inseguras en el recorrido?</span>
+                  </label>
+                  <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300">
+                    Sincronización ACPM
+                  </span>
+                </div>
+
+                {inspHasFindings && (
+                  <div className="space-y-2 pt-2 border-t border-amber-200/70 text-xs">
+                    <div>
+                      <label className="block text-amber-900 font-semibold mb-0.5">Descripción de la Desviación / Hallazgo *</label>
+                      <input
+                        name="findingDescription"
+                        value={inspFindingDesc}
+                        onChange={e => setInspFindingDesc(e.target.value)}
+                        placeholder="Ej: Extintor satélite obstaculizado por estibas y sin señalización fotoluminiscente..."
+                        className="w-full bg-white border border-amber-300 rounded-lg p-2 text-slate-800 focus:outline-none focus:border-amber-500"
+                        required={inspHasFindings}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-amber-900 font-semibold mb-0.5">Severidad del Riesgo</label>
+                        <select
+                          name="findingSeverity"
+                          value={inspFindingSeverity}
+                          onChange={e => setInspFindingSeverity(e.target.value as any)}
+                          className="w-full bg-white border border-amber-300 rounded-lg p-2 text-slate-800 font-medium"
+                        >
+                          <option value="CRITICA">Crítica (Riesgo Inminente)</option>
+                          <option value="MAYOR">Mayor (No Conformidad)</option>
+                          <option value="MENOR">Menor (Oportunidad de Mejora)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-amber-900 font-semibold mb-0.5">Acción Inmediata / Propuesta</label>
+                        <input
+                          name="correctiveAction"
+                          value={inspFindingAction}
+                          onChange={e => setInspFindingAction(e.target.value)}
+                          placeholder="Ej: Despejar inmediatamente y demarcar franja amarilla"
+                          className="w-full bg-white border border-amber-300 rounded-lg p-2 text-slate-800"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-amber-800 flex items-center gap-1 font-medium">
+                      <span>⚡</span> Este hallazgo se transferirá automáticamente a la <strong>Matriz Central ACPM</strong> con trazabilidad al COPASST.
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t">

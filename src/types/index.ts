@@ -168,12 +168,14 @@ export interface Task {
   id: string;
   title: string;
   module: ModuleType;
-  type: 'INSPECCION' | 'AUDITORIA' | 'CAPACITACION' | 'MANTENIMIENTO' | 'ACPM' | 'REPORTE' | 'RESIDUOS';
+  type: 'INSPECCION' | 'AUDITORIA' | 'CAPACITACION' | 'MANTENIMIENTO' | 'ACPM' | 'REPORTE' | 'RESIDUOS' | 'PLAN_ANUAL';
   dueDate: string;
   responsible: string;
   priority: 'CRITICA' | 'ALTA' | 'MEDIA' | 'BAJA';
   status: 'PENDIENTE' | 'EN_PROGRESO' | 'COMPLETADA' | 'VENCIDA';
   linkedId?: string;
+  linkedSubTab?: string;
+  linkedModuleCode?: string;
   siteName: string;
 }
 

@@ -113,6 +113,15 @@ export interface SstObjectiveDeviationAction {
   acpmFindingId?: string;
 }
 
+export interface SstObjectiveSourceModule {
+  moduleKey: string; // 'ATEL' | 'TRAINING' | 'LEGAL_MATRIX' | 'IMPROVEMENT' | 'ANNUAL_PLAN' | 'CCL' | 'INSPECTIONS' | 'MANUAL'
+  moduleName: string;
+  metricName: string;
+  autoFed: boolean;
+  lastSyncValue?: number;
+  syncNote?: string;
+}
+
 export interface SstObjectiveItem {
   id: string;
   code: string; // ej. OBJ-SST-01
@@ -136,6 +145,7 @@ export interface SstObjectiveItem {
   relatedPrograms: string[]; // Módulos del SG-SST (Capacitaciones 1.2, Inspecciones 4.1, etc.)
   followUps: SstObjectiveFollowUp[];
   deviations: SstObjectiveDeviationAction[];
+  sourceModule?: SstObjectiveSourceModule; // Módulo conectado en tiempo real para alimentar métricas sin duplicidad
   createdAt: string;
   updatedAt: string;
 }

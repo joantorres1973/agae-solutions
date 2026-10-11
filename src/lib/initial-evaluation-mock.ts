@@ -868,7 +868,7 @@ export const INITIAL_EVALUATION_ACTIONS_DATA: InitialEvaluationAction[] = [
     implementationEvidence: 'Certificados vigentes de 6 técnicos en trabajo seguro en alturas nivel avanzado.',
     status: 'EN_EJECUCION',
     sentToAcpm: true,
-    acpmFindingId: 'fnd-eval-001',
+    acpmFindingId: 'find-006',
     createdAt: '2026-02-18'
   },
   {
@@ -883,7 +883,7 @@ export const INITIAL_EVALUATION_ACTIONS_DATA: InitialEvaluationAction[] = [
     resourcesNeeded: 'Presupuesto de $450.000 para insumos de práctica y coordinación de pista de entrenamiento.',
     status: 'PENDIENTE',
     sentToAcpm: true,
-    acpmFindingId: 'fnd-eval-002',
+    acpmFindingId: 'find-007',
     createdAt: '2026-02-18'
   },
   {
@@ -898,7 +898,7 @@ export const INITIAL_EVALUATION_ACTIONS_DATA: InitialEvaluationAction[] = [
     resourcesNeeded: 'Horas de análisis estadístico y revisión de matrices GTC 45.',
     status: 'EN_EJECUCION',
     sentToAcpm: true,
-    acpmFindingId: 'fnd-eval-003',
+    acpmFindingId: 'find-008',
     createdAt: '2026-02-18'
   },
   {
@@ -913,7 +913,7 @@ export const INITIAL_EVALUATION_ACTIONS_DATA: InitialEvaluationAction[] = [
     resourcesNeeded: 'Acompañamiento técnico ARL sin costo adicional.',
     status: 'PENDIENTE',
     sentToAcpm: true,
-    acpmFindingId: 'fnd-eval-004',
+    acpmFindingId: 'find-009',
     createdAt: '2026-02-18'
   },
   {

@@ -189,6 +189,110 @@ export const initialFindings: Finding[] = [
     reportedBy: 'Ing. Ambiental Julián Torres',
     createdAt: '2026-03-27 11:20',
     linkedAcpmId: 'acpm-003'
+  },
+  {
+    id: 'find-004',
+    code: 'H-SST-004',
+    title: 'Deterioro en la iluminación artificial del pasillo central de bodega Fontibón',
+    originModule: 'SST',
+    originType: 'ROUTINE',
+    originDetail: 'Acta No. 03 Ordinaria COPASST / Vigía SST',
+    siteName: 'Fontibón (Principal)',
+    processName: 'Almacenamiento y Logística',
+    description: 'Deterioro en la iluminación artificial del pasillo central de almacenamiento en bodega Fontibón, lo que incrementa el riesgo de colisión de montacargas y caídas a nivel.',
+    legalCriterion: 'Resolución 2400 de 1979 Art. 79 & Decreto 1072 Art. 2.2.4.6.15',
+    severity: 'MAYOR',
+    status: 'EN_ACPM',
+    reportedBy: 'COPASST / Vigía de SST',
+    createdAt: '2026-03-20 09:30',
+    linkedAcpmId: 'acpm-004'
+  },
+  {
+    id: 'find-005',
+    code: 'H-SST-005',
+    title: 'Extintor No. 14 con manguera agrietada y tarjeta vencida en muelle exterior',
+    originModule: 'SST',
+    originType: 'INSPECTION',
+    originDetail: 'Inspección Periódica Paritaria COPASST (INSP-2026-001)',
+    sharedAssetId: 'asset-ext-14',
+    sharedAssetName: 'Extintor No. 14 de 20 lbs Muelle',
+    siteName: 'Fontibón (Principal)',
+    processName: 'Despachos y Distribución',
+    description: 'Extintor No. 14 de muelle exterior presenta manguera de descarga reseca con riesgo de fuga de polvo químico y tarjeta de mantenimiento no actualizada.',
+    legalCriterion: 'Decreto 1072 de 2015 Art. 2.2.4.6.24 & NFPA 10',
+    severity: 'MAYOR',
+    status: 'EN_ACPM',
+    reportedBy: 'Javier Ramírez (Presidente COPASST)',
+    createdAt: '2026-02-15 11:00',
+    linkedAcpmId: 'acpm-016'
+  },
+  {
+    id: 'find-006',
+    code: 'H-SST-006',
+    title: 'Faltan evidencias de cumplimiento de Res. 4272/2021 (alturas) en personal técnico',
+    originModule: 'SST',
+    originType: 'LEGAL_REQUIREMENT',
+    originDetail: 'Evaluación Inicial SG-SST (2.1.3 Art. 2.2.4.6.16) - EVAL-02',
+    siteName: 'Fontibón (Principal)',
+    processName: 'Evaluación y Diagnóstico SG-SST',
+    description: 'Faltan evidencias formales de cumplimiento específico para Resolución 4272/2021 (alturas) en personal técnico: certificados de aptitud médica y permisos.',
+    legalCriterion: 'Decreto 1072 de 2015 Art. 2.2.4.6.16 Numeral 1 & Res. 4272/2021',
+    severity: 'MAYOR',
+    status: 'EN_ACPM',
+    reportedBy: 'Ing. Carlos Mendoza (Líder SST)',
+    createdAt: '2026-02-18 14:10',
+    linkedAcpmId: 'acpm-006'
+  },
+  {
+    id: 'find-007',
+    code: 'H-SST-007',
+    title: 'Falta certificación de reentrenamiento anual en primeros auxilios para 4 brigadistas',
+    originModule: 'SST',
+    originType: 'LEGAL_REQUIREMENT',
+    originDetail: 'Evaluación Inicial SG-SST (2.1.3 Art. 2.2.4.6.16) - EVAL-08',
+    siteName: 'Fontibón (Principal)',
+    processName: 'Prevención y Respuesta ante Emergencias',
+    description: 'Falta certificación de reentrenamiento anual en primeros auxilios avanzados con bomberos o Cruz Roja para 4 brigadistas operativos.',
+    legalCriterion: 'Decreto 1072 de 2015 Art. 2.2.4.6.16 Numeral 3 & Art. 2.2.4.6.25',
+    severity: 'MAYOR',
+    status: 'EN_ACPM',
+    reportedBy: 'Coordinador de Brigada / Líder SST',
+    createdAt: '2026-02-18 14:20',
+    linkedAcpmId: 'acpm-007'
+  },
+  {
+    id: 'find-008',
+    code: 'H-SST-008',
+    title: 'Falta consolidar informe anual de efectividad de controles frente a incidentes',
+    originModule: 'SST',
+    originType: 'LEGAL_REQUIREMENT',
+    originDetail: 'Evaluación Inicial SG-SST (2.1.3 Art. 2.2.4.6.16) - EVAL-11',
+    siteName: 'Fontibón (Principal)',
+    processName: 'Evaluación y Diagnóstico SG-SST',
+    description: 'Falta consolidar el informe anual de efectividad de controles frente a la tasa de incidentes y hallazgos de inspección periódica.',
+    legalCriterion: 'Decreto 1072 de 2015 Art. 2.2.4.6.16 Numeral 4',
+    severity: 'MAYOR',
+    status: 'EN_ACPM',
+    reportedBy: 'Ing. Carlos Mendoza (Líder SST)',
+    createdAt: '2026-02-18 14:30',
+    linkedAcpmId: 'acpm-008'
+  },
+  {
+    id: 'find-009',
+    code: 'H-SST-009',
+    title: 'Falta estudio ergonómico de puestos administrativos con pantallas de datos',
+    originModule: 'SST',
+    originType: 'LEGAL_REQUIREMENT',
+    originDetail: 'Evaluación Inicial SG-SST (2.1.3 Art. 2.2.4.6.16) - EVAL-16',
+    siteName: 'Fontibón (Principal)',
+    processName: 'Medicina Preventiva y del Trabajo',
+    description: 'Falta estudio ergonómico específico de puestos de trabajo administrativos con pantallas de visualización de datos y método RULA/ROSA.',
+    legalCriterion: 'Decreto 1072 de 2015 Art. 2.2.4.6.16 Numeral 6',
+    severity: 'MAYOR',
+    status: 'EN_ACPM',
+    reportedBy: 'Líder SST y Médico Laboral IPS',
+    createdAt: '2026-02-18 14:40',
+    linkedAcpmId: 'acpm-009'
   }
 ];
 
@@ -275,6 +379,153 @@ export const initialAcpmActions: AcpmAction[] = [
     history: [
       { id: 'h7', timestamp: '2026-03-27 11:30', userName: 'Julián Torres', action: 'Acción generada desde Inspección Ambiental', newState: 'ABIERTA' }
     ]
+  },
+  {
+    id: 'acpm-004',
+    code: 'ACPM-2026-004',
+    findingId: 'find-004',
+    findingCode: 'H-SST-004',
+    title: 'Adecuación de luminarias industriales en pasillo central de almacenamiento',
+    originModule: 'SST',
+    associatedRequirement: 'Res 2400/79 Art. 79 & Decreto 1072 Art. 2.2.4.6.15 (COPASST)',
+    causeAnalysisMethod: '5_WHY',
+    rootCauses: [
+      'Vibración continua por tránsito de montacargas afectó balastos antiguos.',
+      'Causa Raíz: Ausencia de programa de mantenimiento preventivo de iluminación en bodegas.'
+    ],
+    immediateAction: 'Instalación de reflectores LED provisionales de alto rendimiento.',
+    correctiveAction: 'Reemplazo a luminarias industriales UFO LED 150W con sujeción antivibratoria y medición luxométrica.',
+    responsibleName: 'Ing. Mateo Gómez (Mantenimiento)',
+    responsibleEmail: 'mantenimiento@andina.com.co',
+    dueDate: '2026-04-15',
+    priority: 'ALTA',
+    status: 'EN_EJECUCION',
+    evidences: [],
+    history: [
+      { id: 'h8', timestamp: '2026-03-20 09:35', userName: 'COPASST', action: 'Acción ACPM generada automáticamente desde Sesión Ordinaria COPASST', newState: 'ABIERTA' },
+      { id: 'h9', timestamp: '2026-03-22 11:00', userName: 'Mateo Gómez', action: 'Reflectores provisionales instalados, cotización de luminarias aprobada', previousState: 'ABIERTA', newState: 'EN_EJECUCION' }
+    ]
+  },
+  {
+    id: 'acpm-016',
+    code: 'ACPM-2026-016',
+    findingId: 'find-005',
+    findingCode: 'H-SST-005',
+    title: 'Recarga y cambio de manguera de extintor No. 14 en muelle exterior',
+    originModule: 'SST',
+    associatedRequirement: 'Decreto 1072 de 2015 Art. 2.2.4.6.24 (Inspecciones de Seguridad 4.2.4)',
+    causeAnalysisMethod: '5_WHY',
+    rootCauses: [
+      'Exposición directa a intemperie y radiación solar sin gabinete de protección.',
+      'Causa Raíz: Gabinete exterior deteriorado no reemplazado oportunamente.'
+    ],
+    immediateAction: 'Sustitución inmediata por extintor de reserva de 20 lbs operativo.',
+    correctiveAction: 'Instalación de gabinete protector metálico intemperie con visor acrílico y mantenimiento certificado con proveedor.',
+    responsibleName: 'Javier Ramírez (Presidente COPASST)',
+    responsibleEmail: 'copasst@andina.com.co',
+    dueDate: '2026-03-30',
+    priority: 'ALTA',
+    status: 'EN_EJECUCION',
+    evidences: [],
+    history: [
+      { id: 'h10', timestamp: '2026-02-15 11:15', userName: 'Javier Ramírez', action: 'Acción ACPM generada automáticamente desde Inspección de Seguridad Paritaria 4.2.4 (INSP-2026-001)', newState: 'ABIERTA' }
+    ]
+  },
+  {
+    id: 'acpm-006',
+    code: 'ACPM-2026-006',
+    findingId: 'find-006',
+    findingCode: 'H-SST-006',
+    title: 'Soporte de aptitud médica y permisos para trabajo en alturas (Res. 4272/2021)',
+    originModule: 'SST',
+    associatedRequirement: 'Decreto 1072/15 Art. 2.2.4.6.16 (Evaluación Inicial 2.1.3 - EVAL-02)',
+    causeAnalysisMethod: '5_WHY',
+    rootCauses: [
+      'Falta de archivo centralizado de certificados de aptitud psicofísica para trabajo en alturas emitidos por IPS autorizada.'
+    ],
+    immediateAction: 'Verificar certificados físicos existentes y restringir trabajo en alturas a personal sin soporte.',
+    correctiveAction: 'Digitalizar certificados en módulo Base Maestra y actualizar matriz legal con soportes verificables.',
+    responsibleName: 'Ing. Carlos Mendoza (Líder SST)',
+    responsibleEmail: 'sst@andina.com.co',
+    dueDate: '2026-04-10',
+    priority: 'ALTA',
+    status: 'EN_EJECUCION',
+    evidences: [],
+    history: [
+      { id: 'h11', timestamp: '2026-02-18 14:15', userName: 'Carlos Mendoza', action: 'Acción ACPM vinculada automáticamente desde Evaluación Inicial 2.1.3 (EVAL-02)', newState: 'ABIERTA' }
+    ]
+  },
+  {
+    id: 'acpm-007',
+    code: 'ACPM-2026-007',
+    findingId: 'find-007',
+    findingCode: 'H-SST-007',
+    title: 'Jornada de reentrenamiento anual de primeros auxilios para brigadistas',
+    originModule: 'SST',
+    associatedRequirement: 'Decreto 1072/15 Art. 2.2.4.6.16 (Evaluación Inicial 2.1.3 - EVAL-08)',
+    causeAnalysisMethod: '5_WHY',
+    rootCauses: [
+      'Demoras en la asignación de fecha de entrenamiento práctico por parte del cuerpo de bomberos municipal.'
+    ],
+    immediateAction: 'Coordinación formal con la ARL para taller intermedio de soporte vital básico.',
+    correctiveAction: 'Ejecución y certificación del reentrenamiento de 8 horas con bomberos para los 4 brigadistas.',
+    responsibleName: 'Coordinador de Brigada / Líder SST',
+    responsibleEmail: 'brigada@andina.com.co',
+    dueDate: '2026-03-25',
+    priority: 'ALTA',
+    status: 'ABIERTA',
+    evidences: [],
+    history: [
+      { id: 'h12', timestamp: '2026-02-18 14:25', userName: 'Carlos Mendoza', action: 'Acción ACPM vinculada automáticamente desde Evaluación Inicial 2.1.3 (EVAL-08)', newState: 'ABIERTA' }
+    ]
+  },
+  {
+    id: 'acpm-008',
+    code: 'ACPM-2026-008',
+    findingId: 'find-008',
+    findingCode: 'H-SST-008',
+    title: 'Consolidación de informe anual de efectividad de controles operacionales',
+    originModule: 'SST',
+    associatedRequirement: 'Decreto 1072/15 Art. 2.2.4.6.16 (Evaluación Inicial 2.1.3 - EVAL-11)',
+    causeAnalysisMethod: '5_WHY',
+    rootCauses: [
+      'Falta de consolidación periódica entre indicadores de accidentalidad e inspecciones planeadas.'
+    ],
+    immediateAction: 'Reunir estadísticas trimestrales de accidentabilidad y actas de inspección del COPASST.',
+    correctiveAction: 'Elaborar documento técnico de evaluación de eficacia de controles y presentarlo en revisión por la alta dirección.',
+    responsibleName: 'Ing. Carlos Mendoza (Líder SST)',
+    responsibleEmail: 'sst@andina.com.co',
+    dueDate: '2026-03-15',
+    priority: 'MEDIA',
+    status: 'EN_EJECUCION',
+    evidences: [],
+    history: [
+      { id: 'h13', timestamp: '2026-02-18 14:35', userName: 'Carlos Mendoza', action: 'Acción ACPM vinculada automáticamente desde Evaluación Inicial 2.1.3 (EVAL-11)', newState: 'ABIERTA' }
+    ]
+  },
+  {
+    id: 'acpm-009',
+    code: 'ACPM-2026-009',
+    findingId: 'find-009',
+    findingCode: 'H-SST-009',
+    title: 'Evaluación ergonómica biomecánica de puestos administrativos con pantallas',
+    originModule: 'SST',
+    associatedRequirement: 'Decreto 1072/15 Art. 2.2.4.6.16 (Evaluación Inicial 2.1.3 - EVAL-16)',
+    causeAnalysisMethod: '5_WHY',
+    rootCauses: [
+      'No se había priorizado el riesgo biomecánico en personal de oficina por baja accidentalidad aparente.'
+    ],
+    immediateAction: 'Aplicar encuesta de síntomas osteomusculares y ajustar alturas de monitores con soportes ergonómicos.',
+    correctiveAction: 'Visita técnica de ergonomía con ARL Sura (método ROSA/RULA) e implementación de pausas activas dirigidas.',
+    responsibleName: 'Líder SST y Médico Laboral IPS',
+    responsibleEmail: 'medicina@andina.com.co',
+    dueDate: '2026-04-10',
+    priority: 'MEDIA',
+    status: 'ABIERTA',
+    evidences: [],
+    history: [
+      { id: 'h14', timestamp: '2026-02-18 14:45', userName: 'Carlos Mendoza', action: 'Acción ACPM vinculada automáticamente desde Evaluación Inicial 2.1.3 (EVAL-16)', newState: 'ABIERTA' }
+    ]
   }
 ];
 
@@ -335,6 +586,48 @@ export const initialTasks: Task[] = [
     priority: 'ALTA',
     status: 'EN_PROGRESO',
     siteName: 'Fontibón (Principal)'
+  },
+  {
+    id: 'task-pat-001',
+    title: 'Plan Anual SST: Actualización y Revisión Anual de la Matriz Legal (PAT-004)',
+    module: 'SST',
+    type: 'PLAN_ANUAL',
+    dueDate: '2026-04-10',
+    responsible: 'Asesor Jurídico SST / Especialista',
+    priority: 'ALTA',
+    status: 'PENDIENTE',
+    siteName: 'Todas las Sedes',
+    linkedId: 'pat-act-004',
+    linkedSubTab: 'ANNUAL_PLAN',
+    linkedModuleCode: 'LEGAL_MATRIX'
+  },
+  {
+    id: 'task-pat-002',
+    title: 'Plan Anual SST: Inspección Periódica Planeada de Extintores y Gabinetes (PAT-007)',
+    module: 'SST',
+    type: 'PLAN_ANUAL',
+    dueDate: '2026-04-18',
+    responsible: 'Inspector SST / COPASST',
+    priority: 'ALTA',
+    status: 'PENDIENTE',
+    siteName: 'Sede Principal y Bodegas',
+    linkedId: 'pat-act-007',
+    linkedSubTab: 'ANNUAL_PLAN',
+    linkedModuleCode: 'INSPECTIONS'
+  },
+  {
+    id: 'task-pat-003',
+    title: 'Plan Anual SST: Taller de Prevención del Riesgo Biomecánico y Ergonomía (PAT-005)',
+    module: 'SST',
+    type: 'PLAN_ANUAL',
+    dueDate: '2026-04-25',
+    responsible: 'Fisioterapeuta / Especialista SST',
+    priority: 'MEDIA',
+    status: 'PENDIENTE',
+    siteName: 'Operaciones Bodega',
+    linkedId: 'pat-act-005',
+    linkedSubTab: 'ANNUAL_PLAN',
+    linkedModuleCode: 'TRAINING'
   }
 ];
 

@@ -361,6 +361,8 @@ interface AppContextType {
   // Navigation
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  sstTargetSubTab: string | null;
+  setSstTargetSubTab: (subTab: string | null) => void;
 
   // Shared Assets (Principio: Un dato -> Múltiples usos)
   assets: SharedAsset[];
@@ -375,6 +377,8 @@ interface AppContextType {
   updateAcpmStatus: (id: string, newStatus: AcpmStatus, comment?: string) => void;
   addAcpmRootCause: (id: string, method: '5_WHY' | 'ISHIKAWA' | 'ARBOL_CAUSAS', causes: string[]) => void;
   attachEvidenceToAcpm: (acpmId: string, evidenceId: string) => void;
+  uploadAndAttachEvidenceToAcpm: (acpmId: string, evidenceData: Omit<Evidence, 'id' | 'uploadedAt' | 'linkedEntityCount'>) => Evidence;
+  detachEvidenceFromAcpm: (acpmId: string, evidenceId: string) => void;
   verifyAcpmEfficacy: (acpmId: string, result: 'EFICAZ' | 'NO_EFICAZ', notes: string, verifierName: string) => void;
   createManualAcpm: (action: Omit<AcpmAction, 'id' | 'code' | 'history'>) => void;
 
@@ -885,6 +889,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [organization, setOrganization] = useState<Organization>(initialOrganization);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [sstTargetSubTab, setSstTargetSubTab] = useState<string | null>(null);
   const [assets, setAssets] = useState<SharedAsset[]>(initialSharedAssets);
   const [findings, setFindings] = useState<Finding[]>(initialFindings);
   const [acpmActions, setAcpmActions] = useState<AcpmAction[]>(initialAcpmActions);
@@ -1313,19 +1318,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     if (sendDirectToAcpm) {
       linkedAcpmId = `acpm-${Date.now()}`;
+      const nextConsecutive = String(acpmActions.length + 1).padStart(3, '0');
+      const actionCode = `ACPM-${new Date().getFullYear()}-${nextConsecutive}`;
+      const cleanTitle = findingData.title.startsWith('Gestión de acción para:') || findingData.title.startsWith('Gestión de acción:')
+        ? findingData.title
+        : `Gestión de acción: ${findingData.title}`;
+
       const newAcpm: AcpmAction = {
         id: linkedAcpmId,
-        code: `ACPM-${new Date().getFullYear()}-${String(acpmActions.length + 1).padStart(3, '0')}`,
+        code: actionCode,
         findingId: findingId,
         findingCode: findingCode,
-        title: `Gestión de acción para: ${findingData.title}`,
+        title: cleanTitle,
         originModule: findingData.originModule,
-        associatedRequirement: findingData.legalCriterion || 'Requisito del Sistema Integrado',
+        associatedRequirement: findingData.legalCriterion || 'Requisito del Sistema Integrado HSEQ',
         causeAnalysisMethod: '5_WHY',
-        rootCauses: ['Pendiente de análisis por el equipo de gestión'],
-        immediateAction: 'Mitigación y aseguramiento del área o proceso involucrado',
-        correctiveAction: 'Definición de plan de acción para eliminar causa raíz',
-        responsibleName: 'Responsable de Proceso Asignado',
+        rootCauses: [
+          `¿Por qué ocurrió la desviación? Identificado en ${findingData.originDetail || findingData.originType}.`,
+          '¿Por qué no se previno? Pendiente de profundizar en investigación por el equipo técnico.',
+          'Causa Raíz: En proceso de formulación por el responsable asignado.'
+        ],
+        immediateAction: findingData.description.length > 25 ? findingData.description.slice(0, 160) : 'Mitigación y aseguramiento del área o proceso involucrado',
+        correctiveAction: 'Implementar control correctivo de fondo, documentar lección aprendida y evitar recurrencia.',
+        responsibleName: findingData.reportedBy || 'Responsable de Proceso Asignado',
         responsibleEmail: 'hseq@andina.com.co',
         dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
         priority: findingData.severity === 'CRITICA' ? 'ALTA' : 'MEDIA',
@@ -1335,13 +1350,69 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           {
             id: `h-${Date.now()}`,
             timestamp,
-            userName: findingData.reportedBy,
-            action: `Acción ACPM generada automáticamente desde ${findingData.originType} (${findingData.originModule})`,
+            userName: findingData.reportedBy || 'Sistema Integrado AGAE',
+            action: `Acción ACPM generada automáticamente desde ${findingData.originType} (${findingData.originModule} - ${findingData.originDetail || 'Registro'})`,
             newState: 'ABIERTA'
           }
         ]
       };
       setAcpmActions(prev => [newAcpm, ...prev]);
+
+      // Sincronizar automáticamente con Mejoramiento Continuo (Estándar 7.1)
+      if (findingData.originModule === 'SST') {
+        const newImprovementAction: SstImprovementAction = {
+          id: linkedAcpmId,
+          code: actionCode,
+          type: findingData.severity === 'CRITICA' ? 'CORRECTIVA' : 'PREVENTIVA',
+          origin: findingData.originType === 'INSPECTION' ? 'INSPECCION_SST' :
+                  findingData.originType === 'LEGAL_REQUIREMENT' ? 'EVALUACION_ESTANDARES' :
+                  findingData.originType === 'AUDIT' ? 'AUDITORIA_INTERNA' : 'REPORTE_TRABAJADOR',
+          originReference: findingData.originDetail || 'Verificación Técnica',
+          standardCodeRel: '7.1.1',
+          title: findingData.title,
+          descriptionNonConformity: findingData.description,
+          immediateContainmentAction: newAcpm.immediateAction,
+          methodology: 'CINCO_PORQUES',
+          immediateCauses: {
+            unsafeActs: [],
+            unsafeConditions: [findingData.title]
+          },
+          basicCauses: {
+            personalFactors: [],
+            workJobFactors: ['Condición operacional identificada']
+          },
+          actionPlan: [
+            {
+              id: `p-${Date.now()}`,
+              activity: newAcpm.immediateAction,
+              responsible: newAcpm.responsibleName,
+              targetDate: newAcpm.dueDate,
+              allocatedBudget: 150000,
+              status: 'EN_PROGRESO'
+            },
+            {
+              id: `p-${Date.now() + 1}`,
+              activity: newAcpm.correctiveAction,
+              responsible: newAcpm.responsibleName,
+              targetDate: newAcpm.dueDate,
+              allocatedBudget: 200000,
+              status: 'PENDIENTE'
+            }
+          ],
+          responsibleLeader: newAcpm.responsibleName,
+          openDate: timestamp.split(' ')[0],
+          committedCloseDate: newAcpm.dueDate,
+          status: 'ABIERTA',
+          efficacyVerdict: 'PENDIENTE_EVALUACION',
+          recurrenceDetected: false,
+          totalBudgetCop: 350000,
+          evidenceIds: []
+        };
+        setImprovementGlobalState(prev => ({
+          ...prev,
+          actions: [newImprovementAction, ...prev.actions]
+        }));
+      }
 
       // Agregar automáticamente tarea al centro "¿Qué tengo pendiente?"
       setTasks(prev => [
@@ -1451,6 +1522,68 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     }));
     showNotification('Evidencia asociada a la acción ACPM');
+  };
+
+  const uploadAndAttachEvidenceToAcpm = (
+    acpmId: string,
+    evidenceData: Omit<Evidence, 'id' | 'uploadedAt' | 'linkedEntityCount'>
+  ): Evidence => {
+    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    const newEvidence: Evidence = {
+      ...evidenceData,
+      id: `evi-${Date.now()}`,
+      uploadedAt: timestamp,
+      linkedEntityCount: 1
+    };
+
+    setEvidences(prev => [newEvidence, ...prev]);
+
+    setAcpmActions(prev => prev.map(acpm => {
+      if (acpm.id !== acpmId) return acpm;
+      return {
+        ...acpm,
+        evidences: [...acpm.evidences, newEvidence],
+        status: acpm.status === 'EN_EJECUCION' || acpm.status === 'PENDIENTE_EVIDENCIA' || acpm.status === 'ABIERTA'
+          ? 'PENDIENTE_VERIFICACION'
+          : acpm.status,
+        history: [
+          ...acpm.history,
+          {
+            id: `h-${Date.now()}`,
+            timestamp,
+            userName: newEvidence.uploadedBy || 'Responsable HSEQ',
+            action: `Evidencia cargada y vinculada: "${newEvidence.title}" (${newEvidence.fileName}). Estado pasa a PENDIENTE DE VERIFICACIÓN.`,
+            previousState: acpm.status,
+            newState: 'PENDIENTE_VERIFICACION'
+          }
+        ]
+      };
+    }));
+
+    showNotification(`Evidencia "${newEvidence.title}" cargada y vinculada a la acción ACPM`, 'success');
+    return newEvidence;
+  };
+
+  const detachEvidenceFromAcpm = (acpmId: string, evidenceId: string) => {
+    if (blockedByDemo()) return;
+    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    setAcpmActions(prev => prev.map(acpm => {
+      if (acpm.id !== acpmId) return acpm;
+      return {
+        ...acpm,
+        evidences: acpm.evidences.filter(e => e.id !== evidenceId),
+        history: [
+          ...acpm.history,
+          {
+            id: `h-${Date.now()}`,
+            timestamp,
+            userName: 'Responsable HSEQ',
+            action: 'Evidencia desvinculada de la acción ACPM'
+          }
+        ]
+      };
+    }));
+    showNotification('Evidencia desvinculada de la acción ACPM', 'info');
   };
 
   // Verificación de eficacia profesional: no se cierra solo con cambiar de estado
@@ -8309,15 +8442,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addSafetyInspection = (inspection: Omit<PeriodicSafetyInspection, 'id'>) => {
     if (blockedByDemo()) return;
+    const newInspId = `insp-${Date.now()}`;
+    const generatedAcpmCodes: string[] = [...(inspection.linkedAcpmIds || [])];
+
+    // Detectar si hay hallazgos o no conformidades que requieran enlace con la Matriz ACPM
+    const nonConformingItems = inspection.checklistItems.filter(ci => ci.status === 'NO_CONFORME');
+    if (nonConformingItems.length > 0) {
+      nonConformingItems.forEach((item, idx) => {
+        const nextNum = acpmActions.length + 1 + idx;
+        const generatedCode = `ACPM-${new Date().getFullYear()}-${String(nextNum).padStart(3, '0')}`;
+        generatedAcpmCodes.push(generatedCode);
+
+        addFinding({
+          title: `Desviación en inspección ${inspection.consecutive}: ${item.findingDescription || item.question}`,
+          description: `Hallazgo detectado en inspección periódica con COPASST en área "${inspection.areaLocation}": ${item.findingDescription || item.question}. Medida correctiva: ${item.correctiveAction || 'Subsanar condición y verificar en siguiente acta'}.`,
+          originModule: 'SST',
+          originType: 'INSPECTION',
+          originDetail: `Inspección de Seguridad Paritaria 4.2.4 (${inspection.consecutive} - ${inspection.category})`,
+          processName: 'Inspecciones Planeadas y Control Operacional',
+          siteName: inspection.areaLocation || organization.name,
+          legalCriterion: 'Decreto 1072 de 2015 Art. 2.2.4.6.24 (Estándar 4.2.4)',
+          severity: item.severity || 'MAYOR',
+          status: 'EN_ACPM',
+          reportedBy: inspection.inspectors.copasstRepresentativeName || 'COPASST / Inspector SST'
+        }, true);
+      });
+    }
+
     const newInspection: PeriodicSafetyInspection = {
       ...inspection,
-      id: `insp-${Date.now()}`
+      id: newInspId,
+      linkedAcpmIds: Array.from(new Set(generatedAcpmCodes)),
+      status: nonConformingItems.length > 0 ? 'CON_HALLAZGOS_EN_ACPM' : inspection.status
     };
     setPreventionControlsGlobalState(prev => ({
       ...prev,
       safetyInspections: [newInspection, ...prev.safetyInspections]
     }));
-    showNotification(`Inspección de seguridad ${newInspection.consecutive} con COPASST registrada`, 'success');
+    showNotification(
+      nonConformingItems.length > 0
+        ? `Inspección ${newInspection.consecutive} registrada y ${nonConformingItems.length} hallazgo(s) transferidos automáticamente a la Matriz ACPM`
+        : `Inspección de seguridad ${newInspection.consecutive} con COPASST registrada`,
+      'success'
+    );
   };
 
   const closeSafetyInspection = (id: string) => {
@@ -9540,6 +9707,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })
     }));
     showNotification(`Ejecución del mes ${month} registrada exitosamente`, 'success');
+
+    // Sincronizar con el Centro "¿Qué tengo pendiente?"
+    if (executionData.status === 'CUMPLIDA_VERIFICADA') {
+      setTasks(prev => prev.map(t => {
+        if (t.linkedId === activityId || t.linkedId === `pat-act-${activityId.toLowerCase()}` || t.title.toLowerCase().includes(activityId.toLowerCase())) {
+          return { ...t, status: 'COMPLETADA' };
+        }
+        return t;
+      }));
+    }
   };
 
   const reprogramActivityOccurrence = (activityId: string, month: number, newDate: string, reason: string) => {
@@ -9574,7 +9751,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       })
     }));
-    showNotification(`Ocurrencia reprogramada con justificación documentada`, 'info');
+
+    // Sincronizar fecha en tareas pendientes
+    if (newDate) {
+      setTasks(prev => prev.map(t => {
+        if (t.linkedId === activityId || t.linkedId === `pat-act-${activityId.toLowerCase()}` || t.title.toLowerCase().includes(activityId.toLowerCase())) {
+          return { ...t, dueDate: newDate };
+        }
+        return t;
+      }));
+    }
+
+    showNotification(`Ocurrencia reprogramada para el ${newDate}`, 'warning');
   };
 
   const approveAnnualWorkPlan = (role: 'sstLeader' | 'copasst' | 'employer') => {
@@ -9707,6 +9895,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleModule,
         activeTab,
         setActiveTab: guardedSetActiveTab,
+        sstTargetSubTab,
+        setSstTargetSubTab,
         assets,
         addAsset,
         findings,
@@ -9715,6 +9905,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateAcpmStatus,
         addAcpmRootCause,
         attachEvidenceToAcpm,
+        uploadAndAttachEvidenceToAcpm,
+        detachEvidenceFromAcpm,
         verifyAcpmEfficacy,
         createManualAcpm,
         evidences,

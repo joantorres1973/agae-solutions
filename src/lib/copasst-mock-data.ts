@@ -516,7 +516,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
       proposedAction: 'Reemplazo de 2 luminarias industriales de 150W y verificación luxométrica.',
       evidenceFileName: 'Registro_Fotografico_Pasillo_Oscuro.pdf',
       sentToAcpm: true,
-      linkedAcpmId: 'acpm-003',
+      linkedAcpmId: 'acpm-004',
       status: 'EN_ACPM'
     },
     {
