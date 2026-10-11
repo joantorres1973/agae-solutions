@@ -253,6 +253,20 @@ import {
   initialManagementReviews,
   initialVerificationProcedure
 } from './verification-audit-mock';
+import {
+  SstImprovementAction,
+  ArlAuthorityRecommendation,
+  InstitutionalImprovementPlan,
+  ImprovementProcedure,
+  ImprovementGlobalState
+} from '@/types/continuous-improvement';
+import {
+  initialImprovementActions,
+  initialArlRecommendations,
+  initialInstitutionalImprovementPlan,
+  initialImprovementProcedure,
+  initialImprovementGlobalState
+} from './continuous-improvement-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -802,6 +816,21 @@ interface AppContextType {
   approveVerificationProcedure: (role: 'employer' | 'sstLeader' | 'copasstPresident') => void;
   registerVerificationInRepository: () => void;
 
+  // Mejoramiento del SG-SST (Estándares 7.1.1 al 7.1.4 - 10.0% del SG-SST)
+  improvementGlobalState: ImprovementGlobalState;
+  addImprovementAction: (action: Omit<SstImprovementAction, 'id'>) => void;
+  updateImprovementAction: (id: string, updates: Partial<SstImprovementAction>) => void;
+  closeImprovementAction: (id: string, notes?: string) => void;
+  addArlRecommendation: (rec: Omit<ArlAuthorityRecommendation, 'id'>) => void;
+  updateArlRecommendation: (id: string, updates: Partial<ArlAuthorityRecommendation>) => void;
+  updateInstitutionalImprovementPlan: (updates: Partial<InstitutionalImprovementPlan>) => void;
+  recordInstitutionalPlanSubmission: (filingNumber: string, arlDocketNumber: string) => void;
+  recordEfficacyEvaluation: (actionId: string, verdict: 'EFICAZ' | 'NO_EFICAZ', evaluatorName: string, notes: string) => void;
+  updateImprovementProcedureSection: (sectionNumber: number, content: string) => void;
+  resetImprovementProcedureSectionToDefault: (sectionNumber: number) => void;
+  approveImprovementProcedure: (role: 'employer' | 'sstLeader' | 'copasst') => void;
+  registerImprovementInRepository: () => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -942,6 +971,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     managementReviews: initialManagementReviews,
     procedure: initialVerificationProcedure
   });
+
+  // Mejoramiento del SG-SST (Estándares 7.1.1 al 7.1.4)
+  const [improvementGlobalState, setImprovementGlobalState] = useState<ImprovementGlobalState>(initialImprovementGlobalState);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -9090,6 +9122,220 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Procedimiento ${docCode} archivado con éxito en el Repositorio Documental a 20 Años (Dec. 1072 Art. 2.2.4.6.13)`, 'success');
   };
 
+  // =========================================================================
+  // MEJORAMIENTO DEL SG-SST (Estándares 7.1.1 al 7.1.4 - 10.0% del SG-SST)
+  // =========================================================================
+  const addImprovementAction = (action: Omit<SstImprovementAction, 'id'>) => {
+    const newAction: SstImprovementAction = {
+      ...action,
+      id: `acpm-${Date.now()}`
+    };
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      actions: [newAction, ...prev.actions]
+    }));
+    showNotification(`Acción ${newAction.code} registrada exitosamente`, 'success');
+  };
+
+  const updateImprovementAction = (id: string, updates: Partial<SstImprovementAction>) => {
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      actions: prev.actions.map(a => a.id === id ? { ...a, ...updates } : a)
+    }));
+    showNotification(`Acción ACPM actualizada correctamente`, 'info');
+  };
+
+  const closeImprovementAction = (id: string, notes?: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      actions: prev.actions.map(a => a.id === id ? {
+        ...a,
+        status: 'CERRADA_PENDIENTE_EFICACIA',
+        actualCloseDate: nowIso,
+        actionPlan: a.actionPlan.map(p => ({ ...p, status: 'COMPLETADA', completionDate: p.completionDate || nowIso }))
+      } : a)
+    }));
+    showNotification(`Acción ACPM cerrada, programada para verificación de eficacia`, 'success');
+  };
+
+  const addArlRecommendation = (rec: Omit<ArlAuthorityRecommendation, 'id'>) => {
+    const newRec: ArlAuthorityRecommendation = {
+      ...rec,
+      id: `rec-${Date.now()}`
+    };
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      arlRecommendations: [newRec, ...prev.arlRecommendations]
+    }));
+    showNotification(`Recomendación ${newRec.code} de ARL registrada`, 'success');
+  };
+
+  const updateArlRecommendation = (id: string, updates: Partial<ArlAuthorityRecommendation>) => {
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      arlRecommendations: prev.arlRecommendations.map(r => r.id === id ? { ...r, ...updates } : r)
+    }));
+    showNotification(`Recomendación técnica de ARL actualizada`, 'info');
+  };
+
+  const updateInstitutionalImprovementPlan = (updates: Partial<InstitutionalImprovementPlan>) => {
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      institutionalPlan: { ...prev.institutionalPlan, ...updates }
+    }));
+    showNotification(`Plan de Mejoramiento Institucional actualizado`, 'info');
+  };
+
+  const recordInstitutionalPlanSubmission = (filingNumber: string, arlDocketNumber: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      institutionalPlan: {
+        ...prev.institutionalPlan,
+        filingNumber,
+        filingDate: nowIso,
+        arlDocketNumber,
+        arlTransmissionDate: nowIso,
+        status: 'CONCLUIDO_CONFORME'
+      }
+    }));
+    showNotification(`Plan de Mejoramiento radicado en MinTrabajo (${filingNumber}) y ARL (${arlDocketNumber})`, 'success');
+  };
+
+  const recordEfficacyEvaluation = (actionId: string, verdict: 'EFICAZ' | 'NO_EFICAZ', evaluatorName: string, notes: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      actions: prev.actions.map(a => a.id === actionId ? {
+        ...a,
+        efficacyVerdict: verdict,
+        efficacyEvaluationDate: nowIso,
+        efficacyEvaluatorName: evaluatorName,
+        efficacyNotes: notes,
+        status: verdict === 'EFICAZ' ? 'EFICAZ_CERRADA' : 'NO_EFICAZ_REABIERTA',
+        recurrenceDetected: verdict === 'NO_EFICAZ'
+      } : a)
+    }));
+    showNotification(
+      verdict === 'EFICAZ'
+        ? 'Acción evaluada como EFICAZ y cerrada definitivamente'
+        : 'Acción declarada NO EFICAZ: Reabierta para nuevo análisis de causa raíz',
+      verdict === 'EFICAZ' ? 'success' : 'warning'
+    );
+  };
+
+  const updateImprovementProcedureSection = (sectionNumber: number, content: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.sectionNumber === sectionNumber ? {
+          ...s,
+          content,
+          lastUpdated: nowIso
+        } : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} del Procedimiento PR-SGSST-MEJ-001 actualizada`, 'success');
+  };
+
+  const resetImprovementProcedureSectionToDefault = (sectionNumber: number) => {
+    const defaultSec = initialImprovementProcedure.sections.find(s => s.sectionNumber === sectionNumber);
+    if (!defaultSec) return;
+    setImprovementGlobalState(prev => ({
+      ...prev,
+      procedure: {
+        ...prev.procedure,
+        sections: prev.procedure.sections.map(s => s.sectionNumber === sectionNumber ? defaultSec : s)
+      }
+    }));
+    showNotification(`Sección ${sectionNumber} restablecida al contenido normativo original`, 'info');
+  };
+
+  const approveImprovementProcedure = (role: 'employer' | 'sstLeader' | 'copasst') => {
+    const nowIso = new Date().toISOString();
+    setImprovementGlobalState(prev => {
+      const proc = { ...prev.procedure };
+      if (role === 'employer') {
+        proc.employerSignature = { ...proc.employerSignature, signed: true, signedAt: nowIso };
+      } else if (role === 'sstLeader') {
+        proc.sstLeaderSignature = { ...proc.sstLeaderSignature, signed: true, signedAt: nowIso };
+      } else if (role === 'copasst') {
+        proc.copasstSignature = { ...proc.copasstSignature, signed: true, signedAt: nowIso };
+      }
+      return { ...prev, procedure: proc };
+    });
+    showNotification(`Firma digital tripartita de ${role} registrada en PR-SGSST-MEJ-001`, 'success');
+  };
+
+  const registerImprovementInRepository = () => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const docCode = 'PR-SGSST-MEJ-001';
+    const docTitle = 'Procedimiento Oficial para la Gestión de Acciones Preventivas, Correctivas y de Mejora Continua (ACPM) y No Conformidades';
+    const description = 'Procedimiento institucional de 18 secciones conforme al Decreto 1072/15 Art. 2.2.4.6.33, 2.2.4.6.34 y Res. 0312 Estándares 7.1.1 al 7.1.4 con retención legal a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'MEJ',
+      processId: 'MEJ',
+      processName: 'Mejora Continua y ACPM',
+      typeCode: 'PR',
+      documentTypeId: 'PR',
+      typeName: 'Procedimiento',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST',
+      responsible: 'Ing. Marcela Rincón Ortiz',
+      authorName: 'Ing. Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '003',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 Numeral 4',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Lic. Fernando Ortiz Salazar (Representante Legal)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (['7.1.1', '7.1.2', '7.1.3', '7.1.4'].includes(s.code)) {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Procedimiento ${docCode} formalizado y archivado a 20 Años en el Repositorio Documental Central`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -9481,6 +9727,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetVerificationProcedureSectionToDefault,
         approveVerificationProcedure,
         registerVerificationInRepository,
+
+        // Mejoramiento del SG-SST (Estándares 7.1.1 al 7.1.4 - 10.0% del SG-SST)
+        improvementGlobalState,
+        addImprovementAction,
+        updateImprovementAction,
+        closeImprovementAction,
+        addArlRecommendation,
+        updateArlRecommendation,
+        updateInstitutionalImprovementPlan,
+        recordInstitutionalPlanSubmission,
+        recordEfficacyEvaluation,
+        updateImprovementProcedureSection,
+        resetImprovementProcedureSectionToDefault,
+        approveImprovementProcedure,
+        registerImprovementInRepository,
 
         searchQuery,
         setSearchQuery,

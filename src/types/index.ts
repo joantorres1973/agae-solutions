@@ -292,3 +292,4 @@ export * from './hazards-identification';
 export * from './prevention-controls';
 export * from './emergency-management';
 export * from './verification-audit';
+export * from './continuous-improvement';

@@ -1397,10 +1397,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Verificar la Matriz ACPM con planes de acción que incluyan responsable, fecha de ejecución y análisis de causa raíz.',
+    modeOfVerification: 'Verificar la Matriz ACPM con planes de acción que incluyan responsable, fecha de ejecución, presupuesto asignado y análisis de causa raíz con metodologías estandarizadas (Ishikawa 6M y 5 Porqués).',
     status: 'CUMPLE',
-    evidenceIds: ['ACPM-001'],
-    actionType: 'ACPM'
+    evidenceIds: ['evi-acpm-01-onac', 'evi-acpm-02-estibas', 'evi-acpm-03-foto', 'evi-pr-sgsst-mej-001-20y'],
+    actionType: 'IMPROVEMENT',
+    notes: 'Matriz ACPM interactiva formalizada bajo Decreto 1072 Art. 2.2.4.6.33. Análisis de causa raíz mediante Ishikawa 6M y 5 Porqués encadenados para hallazgos de auditorías, inspecciones e investigaciones ATEL (Res. 1401). Planes de acción con responsables y fechas límite.'
   },
   {
     id: 'std-7.1.2',
@@ -1416,10 +1417,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Revisar informes de asesoría técnica de la ARL con evidencias de cierre de las recomendaciones dadas.',
+    modeOfVerification: 'Revisar informes de asesoría técnica de la ARL con evidencias de cierre de las recomendaciones dadas y radicados oficiales ante las autoridades.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'ACPM'
+    evidenceIds: ['evi-rec-arl-01', 'evi-rec-arl-02', 'evi-rec-mintrabajo-03', 'evi-pr-sgsst-mej-001-20y'],
+    actionType: 'IMPROVEMENT',
+    notes: 'Recomendaciones técnicas emitidas por ARL Sura (visitas de ergonomía y trabajo en alturas) y Ministerio de Trabajo 100% implementadas y cerradas a satisfacción (Decreto 1072 Art. 2.2.4.6.34) con radicados oficiales.'
   },
   {
     id: 'std-7.1.3',
@@ -1435,10 +1437,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: true,
     applicableIn60: true,
-    modeOfVerification: 'Solicitar reporte de autoevaluación de Estándares Mínimos radicado en el fondo de riesgos laborales y plan de mejora concertado.',
+    modeOfVerification: 'Solicitar reporte de autoevaluación de Estándares Mínimos radicado en el Fondo de Riesgos Laborales del Ministerio de Trabajo y constancia de envío a la ARL.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'ACPM'
+    evidenceIds: ['evi-rad-frl-2025-789421', 'evi-rad-arl-sura-019842', 'evi-plan-mej-2025', 'evi-pr-sgsst-mej-001-20y'],
+    actionType: 'IMPROVEMENT',
+    notes: 'Plan de Mejoramiento Institucional Vigencia 2025 formulado conforme a la autoevaluación (96.25% - Nivel Aceptable). Radicado virtual en el Fondo de Riesgos Laborales MinTrabajo (RAD-FRL-2025-789421-BOG) y enviado formalmente a ARL Sura (Res. 0312 Arts. 27 y 28).'
   },
   {
     id: 'std-7.1.4',
@@ -1454,10 +1457,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: false,
     applicableIn21: false,
     applicableIn60: true,
-    modeOfVerification: 'Revisar auditorías de seguimiento a la Matriz ACPM con dictámenes formales de eficacia aprobados.',
+    modeOfVerification: 'Revisar auditorías de seguimiento a la Matriz ACPM con dictámenes formales de eficacia aprobados y verificación de no reincidencia tras 30 a 90 días.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'ACPM'
+    evidenceIds: ['evi-bitacora-eficacia-714', 'evi-dictamenes-copasst', 'evi-pr-sgsst-mej-001-20y'],
+    actionType: 'IMPROVEMENT',
+    notes: 'Verificación sistemática de eficacia ejecutada a los 30-90 días tras el cierre de acciones (Decreto 1072 Art. 2.2.4.6.34 Parágrafo 1). Índice de eficacia global del 100.0%, tasa de reincidencia del 0.0% y dictámenes avalados por el COPASST.'
   }
 ];
 

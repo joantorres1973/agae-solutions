@@ -31,7 +31,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Activity,
-  Flame
+  Flame,
+  Sparkles
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
@@ -61,6 +62,7 @@ interface SstStandardDetailModalProps {
   onOpenControls?: () => void;
   onOpenEmergency?: () => void;
   onOpenVerification?: () => void;
+  onOpenImprovement?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -88,6 +90,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenControls,
   onOpenEmergency,
   onOpenVerification,
+  onOpenImprovement,
 }) => {
   const {
     evidences,
@@ -126,6 +129,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(standard.code) || standard.actionType === 'INSPECTION';
   const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(standard.code) || standard.actionType === 'EMERGENCY';
   const isVerificationStandard = ['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(standard.code) || standard.actionType === 'VERIFICATION';
+  const isImprovementStandard = ['7.1.1', '7.1.2', '7.1.3', '7.1.4'].includes(standard.code) || standard.actionType === 'IMPROVEMENT';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -742,6 +746,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <ClipboardCheck className="w-3.5 h-3.5" />
                   <span>Ir a Verificación & Auditoría (6.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isImprovementStandard && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-emerald-600 shrink-0" />
+                <span>
+                  <strong>Estándar {standard.code} (Capítulo 7.1 - Mejoramiento Continuo):</strong> Matriz ACPM interactiva con Causa Raíz (Ishikawa 6M y 5 Porqués), Medidas de ARL Sura cerradas al 100%, Plan Institucional radicado en MinTrabajo y Verificación Sistemática de Eficacia (100% de los 60 Estándares).
+                </span>
+              </div>
+              {(onOpenImprovement || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenImprovement) onOpenImprovement();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Ir a Mejoramiento Continuo (7.1)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
