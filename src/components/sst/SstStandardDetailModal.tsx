@@ -63,6 +63,7 @@ interface SstStandardDetailModalProps {
   onOpenEmergency?: () => void;
   onOpenVerification?: () => void;
   onOpenImprovement?: () => void;
+  onOpenAnnualPlan?: () => void;
 }
 
 export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
@@ -91,6 +92,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   onOpenEmergency,
   onOpenVerification,
   onOpenImprovement,
+  onOpenAnnualPlan,
 }) => {
   const {
     evidences,
@@ -130,6 +132,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(standard.code) || standard.actionType === 'EMERGENCY';
   const isVerificationStandard = ['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(standard.code) || standard.actionType === 'VERIFICATION';
   const isImprovementStandard = ['7.1.1', '7.1.2', '7.1.3', '7.1.4'].includes(standard.code) || standard.actionType === 'IMPROVEMENT';
+  const isAnnualPlanStandard = standard.code === '2.1.4' || standard.actionType === 'ANNUAL_PLAN';
 
   const handleSave = () => {
     updateStandardStatus(standard.id, status, notes);
@@ -772,6 +775,32 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Ir a Mejoramiento Continuo (7.1)</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {isAnnualPlanStandard && (
+            <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-950 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-blue-600 shrink-0" />
+                <span>
+                  <strong>Estándar 2.1.4 (Plan Anual de Trabajo):</strong> Centro operativo con 14 categorías, cronograma de 12 meses con ocurrencias independientes, recursos asignados, vinculación técnica y cálculo transparente de cumplimiento a la fecha.
+                </span>
+              </div>
+              {(onOpenAnnualPlan || onNavigateToTab) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onOpenAnnualPlan) onOpenAnnualPlan();
+                    else if (onNavigateToTab) onNavigateToTab('sst');
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-600 text-white text-xs font-bold transition-all shrink-0 shadow-sm"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Ir a Plan Anual de Trabajo (2.1.4)</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

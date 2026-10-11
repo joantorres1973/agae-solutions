@@ -542,10 +542,11 @@ export const master60Standards: SstStandardDefinition[] = [
     applicableIn7: true,
     applicableIn21: true,
     applicableIn60: true,
-    modeOfVerification: 'Revisar el plan de trabajo anual firmado por el empleador y el responsable de SST, junto con los avances de su ejecución.',
+    modeOfVerification: 'Revisar el Plan Anual de Trabajo interactivo firmado por el empleador, el responsable de SST y el COPASST, con cronograma mensual de 12 meses, metas, recursos humanos, técnicos y financieros asignados, ocurrencias individuales y porcentaje de cumplimiento legal.',
     status: 'CUMPLE',
-    evidenceIds: [],
-    actionType: 'GENERAL'
+    evidenceIds: ['evi-pat-2026-firmado', 'evi-pat-cronograma-12m', 'evi-doc-pat-2026-20y'],
+    actionType: 'ANNUAL_PLAN',
+    notes: 'Plan Anual de Trabajo Vigencia 2026 formalizado conforme al Decreto 1072 Art. 2.2.4.6.8 num 7, 2.2.4.6.12 num 5 y Res. 0312 Estándar 2.1.4. Centro operativo interactivo con 14 categorías, vinculación a módulos técnicos, cálculo de cumplimiento a la fecha (exigibles) y avance anual.'
   },
   {
     id: 'std-2.2.1',

@@ -293,3 +293,4 @@ export * from './prevention-controls';
 export * from './emergency-management';
 export * from './verification-audit';
 export * from './continuous-improvement';
+export * from './annual-work-plan';

@@ -3,7 +3,7 @@
 import { useAuth } from './auth';
 import { clearDraft, loadDraft, saveDraft } from './characterization-draft';
 import { hasEnvironmentalCore, huellaCarbonoEnPlan, isTabOutsidePlan, MODULE_LABELS, planName, tabModuleLabel } from './plan-rules';
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import {
   Organization,
   SharedAsset,
@@ -267,6 +267,17 @@ import {
   initialImprovementProcedure,
   initialImprovementGlobalState
 } from './continuous-improvement-mock';
+import {
+  AnnualWorkPlanDocument,
+  AnnualPlanActivityItem,
+  MonthScheduleItem,
+  AnnualPlanCalculatedMetrics
+} from '@/types/annual-work-plan';
+import {
+  createDefaultAnnualWorkPlanDocument,
+  calculateAnnualPlanMetrics,
+  generateMonthlyOccurrences
+} from './annual-work-plan-mock';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -831,6 +842,20 @@ interface AppContextType {
   approveImprovementProcedure: (role: 'employer' | 'sstLeader' | 'copasst') => void;
   registerImprovementInRepository: () => void;
 
+  // Plan Anual de Trabajo del SG-SST (Estándar 2.1.4 - Res. 0312 y Dec. 1072)
+  annualWorkPlanDocument: AnnualWorkPlanDocument;
+  annualPlanMetrics: AnnualPlanCalculatedMetrics;
+  addAnnualPlanActivity: (activity: Omit<AnnualPlanActivityItem, 'id' | 'code' | 'history'>) => void;
+  updateAnnualPlanActivity: (id: string, updates: Partial<AnnualPlanActivityItem>) => void;
+  duplicateAnnualPlanActivity: (id: string) => void;
+  deactivateAnnualPlanActivity: (id: string, reason: string) => void;
+  reactivateAnnualPlanActivity: (id: string) => void;
+  recordActivityOccurrenceExecution: (activityId: string, month: number, executionData: Partial<MonthScheduleItem>) => void;
+  reprogramActivityOccurrence: (activityId: string, month: number, newDate: string, reason: string) => void;
+  approveAnnualWorkPlan: (role: 'sstLeader' | 'copasst' | 'employer') => void;
+  resetAnnualWorkPlanToDefault: () => void;
+  registerAnnualPlanInRepository: () => void;
+
   // Global search & filters
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -974,6 +999,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Mejoramiento del SG-SST (Estándares 7.1.1 al 7.1.4)
   const [improvementGlobalState, setImprovementGlobalState] = useState<ImprovementGlobalState>(initialImprovementGlobalState);
+
+  // Plan Anual de Trabajo del SG-SST (Estándar 2.1.4)
+  const [annualWorkPlanDocument, setAnnualWorkPlanDocument] = useState<AnnualWorkPlanDocument>(() =>
+    createDefaultAnnualWorkPlanDocument(2026)
+  );
+
+  const annualPlanMetrics = useMemo(() => {
+    return calculateAnnualPlanMetrics(annualWorkPlanDocument, 10);
+  }, [annualWorkPlanDocument]);
   // Caracterización Inteligente & Motor de Aplicabilidad
   // Saved draft (browser only). The public landing does not render characterization data, so there is no hydration mismatch.
   const [initialDraft] = useState(() => (typeof window === 'undefined' ? null : loadDraft()));
@@ -9336,6 +9370,305 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showNotification(`Procedimiento ${docCode} formalizado y archivado a 20 Años en el Repositorio Documental Central`, 'success');
   };
 
+  // -------------------------------------------------------------
+  // Plan Anual de Trabajo del SG-SST (Estándar 2.1.4)
+  // -------------------------------------------------------------
+  const addAnnualPlanActivity = (activity: Omit<AnnualPlanActivityItem, 'id' | 'code' | 'history'>) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const newCount = annualWorkPlanDocument.activities.length + 1;
+    const code = `PAT-${String(newCount).padStart(3, '0')}`;
+    const newId = `pat-act-${Date.now()}`;
+
+    const newActivity: AnnualPlanActivityItem = {
+      ...activity,
+      id: newId,
+      code,
+      history: [
+        {
+          id: `h-${Date.now()}`,
+          date: nowIso,
+          user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+          action: 'CREADA',
+          detail: `Actividad registrada en el Plan Anual para ${activity.scheduledMonths.length} meses programados`
+        }
+      ]
+    };
+
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: [newActivity, ...prev.activities]
+    }));
+    showNotification(`Actividad ${code} agregada exitosamente al Plan Anual de Trabajo`, 'success');
+  };
+
+  const updateAnnualPlanActivity = (id: string, updates: Partial<AnnualPlanActivityItem>) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: prev.activities.map(act => {
+        if (act.id !== id) return act;
+        const newHistory = [
+          {
+            id: `h-${Date.now()}`,
+            date: nowIso,
+            user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+            action: 'EDITADA' as const,
+            detail: 'Parámetros de la actividad actualizados en el plan'
+          },
+          ...act.history
+        ];
+        return { ...act, ...updates, history: newHistory };
+      })
+    }));
+    showNotification(`Actividad del Plan Anual actualizada`, 'info');
+  };
+
+  const duplicateAnnualPlanActivity = (id: string) => {
+    const original = annualWorkPlanDocument.activities.find(a => a.id === id);
+    if (!original) return;
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const newCount = annualWorkPlanDocument.activities.length + 1;
+    const code = `PAT-${String(newCount).padStart(3, '0')}`;
+    const newId = `pat-act-${Date.now()}`;
+
+    const duplicated: AnnualPlanActivityItem = {
+      ...original,
+      id: newId,
+      code,
+      title: `${original.title} (Copia)`,
+      history: [
+        {
+          id: `h-${Date.now()}`,
+          date: nowIso,
+          user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+          action: 'CREADA',
+          detail: `Duplicada a partir de la actividad ${original.code}`
+        }
+      ]
+    };
+
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: [duplicated, ...prev.activities]
+    }));
+    showNotification(`Actividad duplicada como ${code}`, 'success');
+  };
+
+  const deactivateAnnualPlanActivity = (id: string, reason: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: prev.activities.map(act => {
+        if (act.id !== id) return act;
+        return {
+          ...act,
+          isActive: false,
+          deactivationReason: reason,
+          history: [
+            {
+              id: `h-${Date.now()}`,
+              date: nowIso,
+              user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+              action: 'DESACTIVADA',
+              detail: `Desactivada con justificación: ${reason}`
+            },
+            ...act.history
+          ]
+        };
+      })
+    }));
+    showNotification(`Actividad desactivada con justificación legal registrada`, 'warning');
+  };
+
+  const reactivateAnnualPlanActivity = (id: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: prev.activities.map(act => {
+        if (act.id !== id) return act;
+        return {
+          ...act,
+          isActive: true,
+          deactivationReason: undefined,
+          history: [
+            {
+              id: `h-${Date.now()}`,
+              date: nowIso,
+              user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+              action: 'REACTIVADA',
+              detail: 'Actividad reincorporada al Plan Anual de Trabajo'
+            },
+            ...act.history
+          ]
+        };
+      })
+    }));
+    showNotification(`Actividad reactivada en el Plan Anual`, 'success');
+  };
+
+  const recordActivityOccurrenceExecution = (activityId: string, month: number, executionData: Partial<MonthScheduleItem>) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: prev.activities.map(act => {
+        if (act.id !== activityId) return act;
+        const updatedOccurrences = act.monthlyOccurrences.map(occ => {
+          if (occ.month !== month) return occ;
+          return {
+            ...occ,
+            ...executionData,
+            executionDate: executionData.executionDate || nowIso,
+            registeredBy: executionData.registeredBy || 'Ing. Marcela Rincón Ortiz (Líder SG-SST)'
+          };
+        });
+
+        const statusLabel = executionData.status === 'CUMPLIDA_VERIFICADA' ? 'Cumplida y Verificada' : 'Ejecutada';
+        return {
+          ...act,
+          monthlyOccurrences: updatedOccurrences,
+          history: [
+            {
+              id: `h-${Date.now()}`,
+              date: nowIso,
+              user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+              action: executionData.status === 'CUMPLIDA_VERIFICADA' ? 'VERIFICADA' : 'EJECUTADA',
+              detail: `Mes ${month} registrado como ${statusLabel}. Evidencia: ${executionData.evidenceFileName || 'Registro interno'}`
+            },
+            ...act.history
+          ]
+        };
+      })
+    }));
+    showNotification(`Ejecución del mes ${month} registrada exitosamente`, 'success');
+  };
+
+  const reprogramActivityOccurrence = (activityId: string, month: number, newDate: string, reason: string) => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    setAnnualWorkPlanDocument(prev => ({
+      ...prev,
+      activities: prev.activities.map(act => {
+        if (act.id !== activityId) return act;
+        const updatedOccurrences = act.monthlyOccurrences.map(occ => {
+          if (occ.month !== month) return occ;
+          return {
+            ...occ,
+            status: 'REPROGRAMADA' as const,
+            reprogrammedReason: reason,
+            reprogrammedNewDate: newDate
+          };
+        });
+
+        return {
+          ...act,
+          monthlyOccurrences: updatedOccurrences,
+          history: [
+            {
+              id: `h-${Date.now()}`,
+              date: nowIso,
+              user: 'Ing. Marcela Rincón Ortiz (Líder SG-SST)',
+              action: 'REPROGRAMADA',
+              detail: `Mes ${month} reprogramado para ${newDate}. Motivo: ${reason}`
+            },
+            ...act.history
+          ]
+        };
+      })
+    }));
+    showNotification(`Ocurrencia reprogramada con justificación documentada`, 'info');
+  };
+
+  const approveAnnualWorkPlan = (role: 'sstLeader' | 'copasst' | 'employer') => {
+    const nowIso = new Date().toISOString();
+    setAnnualWorkPlanDocument(prev => {
+      const doc = { ...prev };
+      if (role === 'sstLeader') {
+        doc.sstLeaderSignature = { ...doc.sstLeaderSignature, signed: true, signedAt: nowIso };
+      } else if (role === 'copasst') {
+        doc.copasstSignature = { ...doc.copasstSignature, signed: true, signedAt: nowIso };
+      } else if (role === 'employer') {
+        doc.employerSignature = { ...doc.employerSignature, signed: true, signedAt: nowIso };
+      }
+
+      const allSigned = doc.sstLeaderSignature.signed && doc.copasstSignature.signed && doc.employerSignature.signed;
+      if (allSigned) {
+        doc.status = 'APROBADO_VIGENTE';
+      }
+      return doc;
+    });
+    showNotification(`Firma digital de ${role} registrada en el Plan Anual de Trabajo`, 'success');
+  };
+
+  const resetAnnualWorkPlanToDefault = () => {
+    setAnnualWorkPlanDocument(createDefaultAnnualWorkPlanDocument(2026));
+    showNotification(`Plan Anual de Trabajo restablecido al catálogo normativo de 14 categorías`, 'info');
+  };
+
+  const registerAnnualPlanInRepository = () => {
+    const nowIso = new Date().toISOString().substring(0, 10);
+    const docCode = 'PL-SGSST-PAT-2026';
+    const docTitle = 'Plan Anual de Trabajo del SG-SST 2026 Firmado con Metas, Recursos y Cronograma';
+    const description = 'Documento oficial del Plan Anual de Trabajo 2026 conforme al Decreto 1072/15 Art. 2.2.4.6.8 num 7, 2.2.4.6.12 num 5 y Res. 0312 Estándar 2.1.4 con retención legal a 20 años.';
+
+    const newDoc: ControlledDocument = {
+      id: `doc-${docCode.toLowerCase()}-${Date.now()}`,
+      code: docCode,
+      title: docTitle,
+      description,
+      system: 'SGSST',
+      processCode: 'PLA',
+      processId: 'PLA',
+      processName: 'Planificación Estratégica del SG-SST',
+      typeCode: 'PL',
+      documentTypeId: 'PL',
+      typeName: 'Plan Anual',
+      originModule: 'SST',
+      isControlledDocument: true,
+      responsibleRole: 'Líder SG-SST',
+      responsible: 'Ing. Marcela Rincón Ortiz',
+      authorName: 'Ing. Marcela Rincón Ortiz',
+      status: 'VIGENTE',
+      storageSupport: 'DIGITAL_CLOUD',
+      currentVersion: '002',
+      versionHistory: [],
+      retentionYears: 20,
+      retentionLegalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 Numeral 1',
+      retentionBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13',
+      retentionStartEvent: 'FECHA_EMISION',
+      isMandatory20Years: true,
+      confidentiality: 'INTERNO',
+      physicalLocation: 'Bóveda Digital Central SG-SST AGAE / Repositorio 20 Años',
+      approvedDate: nowIso,
+      approvedAt: nowIso,
+      approvedBy: 'Lic. Fernando Ortiz Salazar (Representante Legal)',
+      createdDate: nowIso,
+      createdAt: nowIso,
+      lastUpdatedDate: nowIso,
+      updatedAt: nowIso
+    };
+
+    setDocumentManagementState(prev => {
+      const updated = [newDoc, ...prev.documents];
+      return {
+        ...prev,
+        documents: updated,
+        metrics: calculateDocumentMetrics(updated)
+      };
+    });
+
+    setSstStandards(prev => prev.map(s => {
+      if (s.code === '2.1.4') {
+        return {
+          ...s,
+          status: 'CUMPLE',
+          evidenceIds: Array.from(new Set([...s.evidenceIds, `evi-${docCode.toLowerCase()}-20y`]))
+        };
+      }
+      return s;
+    }));
+
+    showNotification(`Plan Anual ${docCode} formalizado y archivado a 20 Años en el Repositorio Documental Central`, 'success');
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -9742,6 +10075,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetImprovementProcedureSectionToDefault,
         approveImprovementProcedure,
         registerImprovementInRepository,
+
+        // Plan Anual de Trabajo del SG-SST (Estándar 2.1.4)
+        annualWorkPlanDocument,
+        annualPlanMetrics,
+        addAnnualPlanActivity,
+        updateAnnualPlanActivity,
+        duplicateAnnualPlanActivity,
+        deactivateAnnualPlanActivity,
+        reactivateAnnualPlanActivity,
+        recordActivityOccurrenceExecution,
+        reprogramActivityOccurrence,
+        approveAnnualWorkPlan,
+        resetAnnualWorkPlanToDefault,
+        registerAnnualPlanInRepository,
 
         searchQuery,
         setSearchQuery,

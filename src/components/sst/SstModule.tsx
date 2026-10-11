@@ -37,7 +37,8 @@ import {
   GitCompare,
   ShieldAlert,
   Activity,
-  Flame
+  Flame,
+  Calendar
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
 import { SstHazardItem } from '@/types';
@@ -65,6 +66,7 @@ import { PreventionControlsModule } from './controls/PreventionControlsModule';
 import { EmergencyManagementModule } from './emergency/EmergencyManagementModule';
 import { VerificationAuditModule } from './verification/VerificationAuditModule';
 import { ContinuousImprovementModule } from './improvement/ContinuousImprovementModule';
+import { AnnualWorkPlanModule } from './annual-plan/AnnualWorkPlanModule';
 
 export const SstModule: React.FC = () => {
   const {
@@ -86,7 +88,7 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY' | 'VERIFICATION' | 'IMPROVEMENT'
+    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY' | 'VERIFICATION' | 'IMPROVEMENT' | 'ANNUAL_PLAN'
   >('STANDARDS');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
@@ -426,6 +428,16 @@ export const SstModule: React.FC = () => {
           >
             <ClipboardCheck className="w-3.5 h-3.5" />
             <span>2.1.3 Evaluación Inicial (Dec. 1072)</span>
+          </button>
+
+          <button
+            onClick={() => setActiveSubTab('ANNUAL_PLAN')}
+            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+              activeSubTab === 'ANNUAL_PLAN' ? 'bg-blue-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>2.1.4 Plan Anual</span>
           </button>
 
           <button
@@ -784,6 +796,7 @@ export const SstModule: React.FC = () => {
               const isPolicyStandard = std.code === '2.1.1';
               const isObjectivesStandard = std.code === '2.1.2';
               const isEvaluationStandard = std.code === '2.1.3' || std.actionType === 'INITIAL_EVALUATION';
+              const isAnnualPlanStandard = std.code === '2.1.4' || std.actionType === 'ANNUAL_PLAN';
               const isDocumentationStandard = std.code === '2.2.1' || std.actionType === 'DOCUMENTATION';
               const isAccountabilityStandard = std.code === '2.3.1' || std.actionType === 'ACCOUNTABILITY';
               const isLegalMatrixStandard = std.code === '2.4.1' || std.actionType === 'LEGAL_MATRIX';
@@ -907,6 +920,17 @@ export const SstModule: React.FC = () => {
                   >
                     <ClipboardCheck className="w-3.5 h-3.5" />
                     <span>2.1.3 Evaluación Inicial (Dec. 1072)</span>
+                  </button>
+                ) : isAnnualPlanStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubTab('ANNUAL_PLAN');
+                    }}
+                    className={`${actionBtn} bg-blue-700 hover:bg-blue-600 text-white shadow-sm`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>2.1.4 Plan Anual de Trabajo</span>
                   </button>
                 ) : isDocumentationStandard ? (
                   <button
@@ -1597,6 +1621,32 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB 23: PLAN ANUAL DE TRABAJO EN SST (Estándar 2.1.4 - 2.0%) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'ANNUAL_PLAN' && (
+        <AnnualWorkPlanModule
+          onNavigateToDocumentManagement={() => {
+            setDocumentInitialTab('REPOSITORY');
+            setActiveSubTab('DOCUMENTATION');
+          }}
+          onNavigateToModule={(modKey) => {
+            if (modKey === 'TRAINING') setActiveSubTab('TRAINING');
+            else if (modKey === 'LEGAL_MATRIX') setActiveSubTab('LEGAL_MATRIX');
+            else if (modKey === 'MATRIX') setActiveSubTab('MATRIX');
+            else if (modKey === 'INSPECTIONS') setActiveSubTab('INSPECTIONS');
+            else if (modKey === 'COMMITTEES') setActiveSubTab('COMMITTEES');
+            else if (modKey === 'HEALTH') setActiveSubTab('HEALTH');
+            else if (modKey === 'ATEL') setActiveSubTab('ATEL');
+            else if (modKey === 'EPIDEMIOLOGY') setActiveSubTab('EPIDEMIOLOGY');
+            else if (modKey === 'EMERGENCY') setActiveSubTab('EMERGENCY');
+            else if (modKey === 'VERIFICATION') setActiveSubTab('VERIFICATION');
+            else if (modKey === 'IMPROVEMENT') setActiveSubTab('IMPROVEMENT');
+            else if (modKey === 'DOCUMENTATION') setActiveSubTab('DOCUMENTATION');
+          }}
+        />
+      )}
+
+      {/* ============================================================== */}
       {/* MODALS */}
       {/* ============================================================== */}
 
@@ -1654,6 +1704,7 @@ export const SstModule: React.FC = () => {
         onOpenEmergency={() => setActiveSubTab('EMERGENCY')}
         onOpenVerification={() => setActiveSubTab('VERIFICATION')}
         onOpenImprovement={() => setActiveSubTab('IMPROVEMENT')}
+        onOpenAnnualPlan={() => setActiveSubTab('ANNUAL_PLAN')}
       />
 
       {/* 4. Modal Add Hazard GTC 45 */}
