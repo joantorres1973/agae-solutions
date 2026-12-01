@@ -21,7 +21,8 @@ import {
   Lock,
   FileText,
   Download,
-  Loader2
+  Loader2,
+  ArrowLeft
 } from 'lucide-react';
 import { GhgEmissionRecord, PgirsRecord } from '@/types';
 
@@ -32,7 +33,8 @@ export const EnvironmentalModule: React.FC = () => {
     addGhgRecord,
     pgirsRecords,
     addPgirsRecord,
-    showNotification
+    showNotification,
+    setActiveTab
   } = useApp();
 
   // The carbon calculator is part of the plan only with ISO 14001, 3+ modules or as an add-on.
@@ -166,7 +168,7 @@ export const EnvironmentalModule: React.FC = () => {
               <Leaf className="w-5 h-5" />
             </span>
             <h1 className="text-xl font-bold text-slate-900">
-              Gestión Ambiental & Calculadora de Huella de Carbono
+              Sistema de Gestión Ambiental (SGA)
             </h1>
           </div>
           <p className="text-xs text-slate-600 mt-1">
@@ -174,33 +176,43 @@ export const EnvironmentalModule: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex rounded-lg bg-slate-50 p-0.5 border border-slate-300 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex rounded-lg bg-slate-50 p-0.5 border border-slate-300 shrink-0">
+            <button
+              onClick={() => setActiveSubTab('CARBON')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeSubTab === 'CARBON' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {!huellaHabilitada && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
+              Calculadora Huella GEI
+            </button>
+            <button
+              onClick={() => setActiveSubTab('PGIRS')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeSubTab === 'PGIRS' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {!envCoreIncluido && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
+              PGIRS & Residuos ({pgirsRecords.length})
+            </button>
+            <button
+              onClick={() => setActiveSubTab('ASPECTS')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeSubTab === 'ASPECTS' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {!envCoreIncluido && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
+              Aspectos e Impactos
+            </button>
+          </div>
           <button
-            onClick={() => setActiveSubTab('CARBON')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              activeSubTab === 'CARBON' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            onClick={() => setActiveTab('inicio')}
+            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+            title="Regresar al panel principal"
           >
-            {!huellaHabilitada && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
-            Calculadora Huella GEI
-          </button>
-          <button
-            onClick={() => setActiveSubTab('PGIRS')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              activeSubTab === 'PGIRS' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {!envCoreIncluido && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
-            PGIRS & Residuos ({pgirsRecords.length})
-          </button>
-          <button
-            onClick={() => setActiveSubTab('ASPECTS')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              activeSubTab === 'ASPECTS' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            {!envCoreIncluido && <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />}
-            Aspectos e Impactos
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Panel Principal</span>
           </button>
         </div>
       </div>

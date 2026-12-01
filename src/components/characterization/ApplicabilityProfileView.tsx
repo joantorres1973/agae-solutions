@@ -153,7 +153,7 @@ export const ApplicabilityProfileView: React.FC = () => {
               {characterization.calculatedSstStandards} Estándares Mínimos
             </span>
             <span className="text-[10px] text-slate-600">
-              Riesgo ARL {characterization.sst.claseRiesgoArl} • Res. 0312/19
+              Riesgo ARL {characterization.sst.claseRiesgoArl || characterization.identification.claseRiesgoArl || 'I'} • Res. 0312/19
             </span>
           </div>
 
@@ -166,7 +166,7 @@ export const ApplicabilityProfileView: React.FC = () => {
             </span>
             <span className="text-[10px] text-slate-600">
               {characterization.pesv.utilizaVehiculosParaActividades 
-                ? `${characterization.pesv.detallesPesv?.numeroVehiculosTotal || 0} Vehículos • Res. 40595`
+                ? `${characterization.pesv.numeroVehiculosTotal ?? characterization.pesv.detallesPesv?.numeroVehiculosTotal ?? 0} Vehículos • Res. 40595`
                 : 'Sin operación vehicular'}
             </span>
           </div>

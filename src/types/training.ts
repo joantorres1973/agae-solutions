@@ -95,6 +95,8 @@ export interface TrainingPlanActivity {
   passingScoreMin: number; // e.g. 80%
   averageEvaluationScore?: number;
   evidenceFileNames: string[];
+  evidenceFileUrls?: string[];
+  evidenceFileType?: 'LISTA_FISICA_FIRMADA' | 'CAPTURA_REUNION_VIRTUAL' | 'REPORTE_ASISTENCIA_DIGITAL' | 'OTRO';
   evidenceIds?: string[];
   observations?: string;
   
@@ -207,6 +209,10 @@ export interface InductionPackage {
   hireDate: string;
   type: 'INDUCCION' | 'REINDUCCION';
   status: 'PENDIENTE' | 'EN_CURSO' | 'EVALUADO_APROBADO' | 'REPROBADO';
+  modality?: 'AULA_VIRTUAL' | 'PRESENCIAL';
+  linkedVirtualCourseId?: string;
+  publicEnrollmentUrl?: string;
+  attemptsCount?: number;
   assignedDate: string;
   dueDate: string; // Antes del inicio de labores
   completedDate?: string;

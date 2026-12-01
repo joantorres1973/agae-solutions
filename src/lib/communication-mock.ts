@@ -930,6 +930,7 @@ export function calculateCommunicationMetrics(state: CommunicationState): Commun
     PELIGRO_IDENTIFICADO: 0,
     INCIDENTE_TRABAJO: 0,
     ACCIDENTE_TRABAJO: 0,
+    ENFERMEDAD_LABORAL: 0,
     PROPUESTA_MEJORA: 0,
     OTRO_SST: 0
   };

@@ -13,7 +13,8 @@ import {
   Clock,
   ArrowRight,
   CheckCircle2,
-  Check
+  Check,
+  ArrowLeft
 } from 'lucide-react';
 import { PesvDriver, PesvVehicle } from '@/types';
 
@@ -24,7 +25,9 @@ export const PesvModule: React.FC = () => {
     pesvDrivers,
     addPesvVehicle,
     addPesvDriver,
-    showNotification
+    isCleanClientEnvironment,
+    showNotification,
+    setActiveTab
   } = useApp();
 
   const [activeSubTab, setActiveSubTab] = useState<'STEPS' | 'VEHICLES' | 'DRIVERS'>('STEPS');
@@ -92,7 +95,7 @@ export const PesvModule: React.FC = () => {
   };
 
   // Los 24 Pasos del PESV (Res. 40595 de 2022)
-  const pesvSteps = [
+  const rawPesvSteps = [
     { num: 1, title: 'Líder del diseño e implementación del PESV', phase: 'Planificación', status: 'CUMPLIDO' },
     { num: 2, title: 'Comité de seguridad vial', phase: 'Planificación', status: 'CUMPLIDO' },
     { num: 3, title: 'Política de Seguridad Vial de la organización', phase: 'Planificación', status: 'CUMPLIDO' },
@@ -119,6 +122,13 @@ export const PesvModule: React.FC = () => {
     { num: 24, title: 'Acciones preventivas, correctivas y de mejora (ACPM)', phase: 'Mejora', status: 'CUMPLIDO' }
   ];
 
+  const pesvSteps = rawPesvSteps.map(step => ({
+    ...step,
+    status: isCleanClientEnvironment ? 'PENDIENTE' : step.status
+  }));
+
+  const progressPercentage = isCleanClientEnvironment ? 0 : 83.3;
+
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
       {/* Module Title Banner */}
@@ -137,30 +147,40 @@ export const PesvModule: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex rounded-lg bg-slate-50 p-0.5 border border-slate-300 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex rounded-lg bg-slate-50 p-0.5 border border-slate-300 shrink-0">
+            <button
+              onClick={() => setActiveSubTab('STEPS')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeSubTab === 'STEPS' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Los 24 Pasos PESV
+            </button>
+            <button
+              onClick={() => setActiveSubTab('VEHICLES')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeSubTab === 'VEHICLES' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Matriz de Vehículos ({pesvVehicles.length})
+            </button>
+            <button
+              onClick={() => setActiveSubTab('DRIVERS')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                activeSubTab === 'DRIVERS' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Matriz de Conductores ({pesvDrivers.length})
+            </button>
+          </div>
           <button
-            onClick={() => setActiveSubTab('STEPS')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              activeSubTab === 'STEPS' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            onClick={() => setActiveTab('inicio')}
+            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+            title="Regresar al panel principal"
           >
-            Los 24 Pasos PESV
-          </button>
-          <button
-            onClick={() => setActiveSubTab('VEHICLES')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              activeSubTab === 'VEHICLES' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Matriz de Vehículos ({pesvVehicles.length})
-          </button>
-          <button
-            onClick={() => setActiveSubTab('DRIVERS')}
-            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-              activeSubTab === 'DRIVERS' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Matriz de Conductores ({pesvDrivers.length})
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Panel Principal</span>
           </button>
         </div>
       </div>
@@ -174,10 +194,12 @@ export const PesvModule: React.FC = () => {
                 Nivel Aplicable Autocalculado
               </span>
               <div className="text-base font-bold text-slate-900 mt-1">
-                Nivel {organization.pesvLevel} (Avanzado)
+                Nivel {organization.pesvLevel}
               </div>
               <p className="text-xs text-slate-600 mt-0.5">
-                Organización dedicada a prestación de servicios de transporte con flota superior a 50 vehículos y conductores.
+                {isCleanClientEnvironment
+                  ? `Flota registrada actualmente: ${pesvVehicles.length} vehículo(s) y ${pesvDrivers.length} conductor(es).`
+                  : 'Organización dedicada a prestación de servicios de transporte con flota superior a 50 vehículos y conductores.'}
               </p>
             </div>
 
@@ -185,9 +207,9 @@ export const PesvModule: React.FC = () => {
               <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">
                 Avance de Implementación
               </span>
-              <div className="text-2xl font-black text-slate-900 mt-1">83.3%</div>
+              <div className="text-2xl font-black text-slate-900 mt-1">{progressPercentage}%</div>
               <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2">
-                <div className="bg-sky-500 h-1.5 rounded-full w-[83.3%]" />
+                <div className="bg-sky-500 h-1.5 rounded-full transition-all" style={{ width: `${progressPercentage}%` }} />
               </div>
             </div>
 
@@ -196,10 +218,14 @@ export const PesvModule: React.FC = () => {
                 Alertas Activas en el PESV
               </span>
               <div className="text-sm font-bold text-slate-900 mt-1">
-                1 Examen Médico Vencido • 1 RTM Próxima
+                {isCleanClientEnvironment
+                  ? 'Sin alertas ni vencimientos viales activos'
+                  : '1 Examen Médico Vencido • 1 RTM Próxima'}
               </div>
               <span className="text-[11px] text-amber-700 block mt-1">
-                Vinculado a ACPM-2026-002 y Centro de Tareas
+                {isCleanClientEnvironment
+                  ? 'Registra vehículos y conductores para activar alertas automáticas de SOAT, RTM y licencias.'
+                  : 'Vinculado a ACPM-2026-002 y Centro de Tareas'}
               </span>
             </div>
           </div>
@@ -229,9 +255,10 @@ export const PesvModule: React.FC = () => {
                   <span className={`px-2 py-0.5 text-[9px] font-bold rounded shrink-0 ${
                     step.status === 'CUMPLIDO' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                     step.status === 'EN_ACPM' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
+                    step.status === 'PENDIENTE' ? 'bg-slate-100 text-slate-600 border border-slate-200' :
                     'bg-amber-50 text-amber-700 border border-amber-200'
                   }`}>
-                    {step.status === 'EN_ACPM' ? 'En ACPM' : step.status === 'ALERTA' ? 'Alerta' : 'Cumplido'}
+                    {step.status === 'EN_ACPM' ? 'En ACPM' : step.status === 'ALERTA' ? 'Alerta' : step.status === 'PENDIENTE' ? 'Pendiente' : 'Cumplido'}
                   </span>
                 </div>
               ))}

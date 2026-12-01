@@ -19,22 +19,20 @@ const useGoToContact = () => {
 
 /** Thin banner shown on top of the workspace while using the demo account. */
 export const DemoBanner: React.FC = () => {
-  const { isDemo, demoActionsLeft } = useAuth();
+  const { isDemo } = useAuth();
   const goToContact = useGoToContact();
   if (!isDemo) return null;
 
   return (
-    <div className="bg-gradient-to-r from-[#0e6f86] via-[#16788a] to-[#4c9a2a] text-slate-900 px-4 py-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
-      <span className="flex items-center gap-1.5 font-semibold">
-        <Sparkles className="w-3.5 h-3.5" /> Estás en el MODO DEMO de AGAE Integral 360+
+    <div className="bg-gradient-to-r from-[#0e6f86] via-[#16788a] to-[#4c9a2a] text-white px-4 py-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs">
+      <span className="flex items-center gap-1.5 font-bold">
+        <Sparkles className="w-3.5 h-3.5 text-amber-300" /> MODO DEMO (SOLO LECTURA)
       </span>
-      <span className="text-white/85">
-        {demoActionsLeft > 0
-          ? `Te quedan ${demoActionsLeft} de ${DEMO_ACTION_LIMIT} acciones de prueba`
-          : 'Ya usaste tus acciones de prueba'}
+      <span className="text-white/90">
+        Plataforma en modo visualización y consulta. La creación y edición de datos está reservada para cuentas autorizadas.
       </span>
-      <button onClick={goToContact} className="px-3 py-1 rounded-full bg-white text-[#0e6f86] font-bold hover:bg-emerald-50">
-        Contratar AGAE
+      <button onClick={goToContact} className="px-3 py-1 rounded-full bg-white text-[#0e6f86] font-bold hover:bg-emerald-50 transition-colors">
+        Solicitar cuenta para mi empresa
       </button>
     </div>
   );

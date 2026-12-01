@@ -29,8 +29,10 @@ export type NormativeTopicCategory =
   | 'COMITES_SST'               // COPASST Res. 2013/86, Convivencia Res. 3461/25
   | 'EMERGENCIAS_BRIGADA'       // Ley 1523/12, Res. 256/14, Planes de Emergencia
   | 'RIESGOS_ESPECIFICOS'       // Biomecánico, Psicosocial Res. 2764/22, Eléctrico RETIE
-  | 'SEGURIDAD_VIAL_PESV'       // Ley 1503/11, Res. 40595/22
-  | 'GESTION_AMBIENTAL';        // Dec. 1076/15, Residuos Res. 2184/19, Vertimientos
+  | 'SEGURIDAD_VIAL_PESV'       // Ley 1503/11, Res. 40595/22, Ley 2251/22
+  | 'GESTION_AMBIENTAL'         // Dec. 1076/15, Residuos Res. 2184/19, Ley 2232/22 Plásticos
+  | 'RECURSOS_HUMANOS_LABORAL'  // Ley 2101/21 Jornada 44h/42h, Ley 2365/24, Ley 2191/22 Desconexión, Ley 2381/24
+  | 'SECRETARIAS_TERRITORIALES';// Secretarías de Salud, Ambiente, Movilidad, Bomberos, IDIGER / Alcaldías
 
 export type LegalNormJuridicalStatus =
   | 'VIGENTE'
@@ -56,6 +58,8 @@ export type LegalComplianceStatus =
 
 export type ControlImplementationStatus =
   | 'IMPLEMENTADO'
+  | 'IMPLEMENTADO_TOTAL'
+  | 'IMPLEMENTADO_PARCIAL'
   | 'EN_PROCESO'
   | 'NO_IMPLEMENTADO';
 

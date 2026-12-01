@@ -358,7 +358,7 @@ export const initialArlRecommendations: ArlAuthorityRecommendation[] = [
     code: 'REC-ARL-2025-03',
     entity: 'MINISTERIO_DEL_TRABAJO',
     visitDate: '2025-03-05',
-    technicalSpecialist: 'Dra. Sandra Milena Rivas (Inspectora de Trabajo y Seguridad Social MinTrabajo)',
+    technicalSpecialist: 'Dr. Roberto Gómez (Inspector de Trabajo y Seguridad Social MinTrabajo)',
     officialDocketNumber: 'RAD-MINT-DT-BOG-2025-10492',
     focusArea: 'LEGAL_0312',
     findingDescription: 'Verificación del cumplimiento de la autoevaluación anual de estándares mínimos y radicación en el Fondo de Riesgos Laborales según Resolución 0312 de 2019.',
@@ -400,7 +400,7 @@ export const initialInstitutionalImprovementPlan: InstitutionalImprovementPlan =
 export const initialImprovementProcedure: ImprovementProcedure = {
   code: 'PR-SGSST-MEJ-001',
   name: 'Procedimiento Oficial para la Gestión de Acciones Preventivas, Correctivas y de Mejora Continua (ACPM) y No Conformidades',
-  version: '3.0',
+  version: 'V001',
   effectiveDate: '2025-01-15',
   reviewFrequencyMonths: 12,
   approvalStatus: 'APROBADO_VIGENTE',
@@ -430,7 +430,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Establecer directrices metodológicas y operativas para identificar, documentar, analizar la causa raíz, planificar, ejecutar y evaluar la eficacia de las Acciones Preventivas, Correctivas y de Mejora (ACPM) derivadas del SG-SST, asegurando la no reincidencia de desviaciones y la optimización continua del desempeño en seguridad y salud.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.33 y Art. 2.2.4.6.34',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -439,7 +439,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Aplica a todas las sedes de AGAE Solutions S.A.S., procesos operativos y administrativos, centros de trabajo, trabajadores directos, temporales, contratistas, subcontratistas y proveedores en misión a nivel nacional.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.28 y Art. 2.2.4.6.33',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -448,7 +448,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Decreto Único Reglamentario 1072 de 2015 (Artículos 2.2.4.6.13, 2.2.4.6.33, 2.2.4.6.34), Resolución 0312 de 2019 (Estándares Mínimos 7.1.1, 7.1.2, 7.1.3, 7.1.4 y Artículos 27 y 28 sobre Planes de Mejoramiento), Resolución 1401 de 2007 (Investigación de Accidentes e Incidentes de Trabajo) y Norma ISO 45001:2018 Cláusula 10.2.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.33 y Resolución 0312 de 2019',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -457,7 +457,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Acción Correctiva: Acción tomada para eliminar la causa de una no conformidad u otra situación no deseable y evitar que vuelva a ocurrir. Acción Preventiva: Acción para eliminar la causa de una no conformidad potencial u otra situación potencial no deseable. Mejora Continua: Proceso recurrente de optimización del SG-SST. No Conformidad: Incumplimiento de un requisito normativo o procedimental.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.2 y Norma ISO 45001',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -466,7 +466,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Las acciones se originan obligatoriamente en: 1) Investigaciones de incidentes, accidentes de trabajo y enfermedades laborales (ATEL). 2) Auditorías internas anuales. 3) Revisiones por la alta dirección. 4) Inspecciones planeadas de seguridad del COPASST. 5) Recomendaciones de la ARL o entes de vigilancia. 6) Reportes de condiciones inseguras por trabajadores. 7) Resultados de la autoevaluación de Estándares Mínimos.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.33 Parágrafos 1 y 2',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -475,7 +475,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Identificada una no conformidad real o potencial, el líder del proceso y el SST deben implementar una acción de contención inmediata en un plazo máximo de 24 horas para mitigar el riesgo inminente, seguida del aislamiento del peligro y la notificación al COPASST.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.33 Numeral 1',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -484,7 +484,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Toda ACPM debe analizar su causa raíz utilizando métodos estandarizados: Diagrama de Causa-Efecto (Ishikawa 6M: Mano de Obra, Método, Maquinaria, Materiales, Medio Ambiente, Medición), Técnica de los 5 Porqués (cadena causal consecutiva) o Árbol de Fallos/Causas, diferenciando causas inmediatas (actos y condiciones) de causas básicas (factores personales y del trabajo).',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.33 Numeral 2 y Res. 1401 de 2007',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -493,7 +493,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'El plan de acción debe formularse dentro de los 10 días hábiles posteriores a la identificación. Cada tarea debe contener: actividad específica, responsable nominal, fecha límite impostergable, recursos presupuestales asignados e indicador verificable de entrega.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.33 Numeral 3',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -502,7 +502,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Las medidas técnicas prescritas por la ARL Sura y autoridades gubernamentales en visitas de asesoría o fiscalización deben registrarse en la Matriz de Recomendaciones y ejecutarse dentro de los plazos concertados, reportando el cierre formal mediante radicado oficial.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.34',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -511,7 +511,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Anualmente, con base en el puntaje de la Autoevaluación de Estándares Mínimos (Res. 0312 Arts. 27 y 28), se formulará el Plan de Mejoramiento Institucional, radicándolo en diciembre/enero en la plataforma del Fondo de Riesgos Laborales del Ministerio del Trabajo y enviándolo formalmente a la ARL.',
       legalBasis: 'Resolución 0312 de 2019 Artículos 27 y 28',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -520,7 +520,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Transcurridos entre 30 y 90 días naturales posteriores al cierre del plan de acción, el Líder SST y el COPASST verificarán la eficacia comprobando objetivamente si: 1) Se eliminó o controló la causa raíz. 2) No hubo reincidencia de la desviación. 3) Mejoró el desempeño del indicador asociado.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.34 Parágrafo 1',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -529,7 +529,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Si durante la evaluación de eficacia se detecta que la no conformidad reincidió o la causa no fue mitigada, la acción se declara NO EFICAZ, se reabre inmediatamente y se convoca a un nuevo equipo de análisis causal para reformular la intervención en un término no mayor a 5 días.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.34 Parágrafo 1',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -538,7 +538,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'La Gerencia General garantiza los recursos financieros y la aprobación del plan de mejora. El Líder SST custodia la matriz ACPM y lidera el análisis de causa raíz. El COPASST participa en las investigaciones, aprueba los planes de acción y audita la eficacia. Los líderes de proceso ejecutan las tareas asignadas.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.8 y Art. 2.2.4.6.12',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -547,7 +547,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'El COPASST revisará el estado de las ACPM en cada una de sus reuniones mensuales ordinarias, consignando en el acta el porcentaje de avance, desviaciones de fechas y dictámenes de eficacia evaluados en el periodo.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.15 y Art. 2.2.4.6.33',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -556,7 +556,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Se medirán mensualmente: 1) Porcentaje de ACPM cerradas a tiempo: (Cerradas en fecha / Total programadas) * 100 (Meta >= 90%). 2) Porcentaje de Eficacia: (Acciones eficaces verificadas / Total acciones cerradas) * 100 (Meta >= 85%). 3) Tasa de reincidencia (Meta = 0%).',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.21 y Art. 2.2.4.6.22',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -565,7 +565,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Las lecciones aprendidas y los cambios procedimentales derivados de las ACPM deben ser divulgados a todos los trabajadores mediante boletines de seguridad, charlas de 5 minutos y actualización de matrices de peligros en un plazo máximo de 15 días tras el cierre.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.14',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -574,7 +574,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Todas las matrices ACPM, análisis de Ishikawa, 5 Porqués, evidencias de ejecución, radicados ante MinTrabajo/ARL y actas de verificación de eficacia deben conservarse bajo archivo digital inmutable por un periodo mínimo de veinte (20) años contados a partir de su cierre.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.13 Numeral 4',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     },
     {
@@ -583,7 +583,7 @@ export const initialImprovementProcedure: ImprovementProcedure = {
       content: 'Este procedimiento se revisará como mínimo una (1) vez al año o extraordinariamente ante cambios normativos o auditorías. Toda modificación requiere la aprobación y firma conjunta del Representante Legal, el Líder SST y el Presidente del COPASST.',
       legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.34',
       isMandatory: true,
-      version: '3.0',
+      version: 'V001',
       lastUpdated: '2025-01-15'
     }
   ]

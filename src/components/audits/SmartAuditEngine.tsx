@@ -103,7 +103,7 @@ export const SmartAuditEngine: React.FC = () => {
               <Sparkles className="w-5 h-5" />
             </span>
             <h1 className="text-xl font-bold text-slate-900">
-              Auditoría Inteligente & Asistente IA
+              Auditoría Interna del SG-SST
             </h1>
           </div>
           <p className="text-xs text-slate-600 mt-1">

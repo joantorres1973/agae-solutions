@@ -62,11 +62,13 @@ export const InteractiveDemoPreview: React.FC = () => {
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
+              type="button"
               onClick={() => setPortalView('landing')}
-              className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-colors"
+              className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition-colors flex items-center gap-1.5 font-bold text-xs border border-slate-300 shadow-2xs cursor-pointer"
               title="Volver a la Página Principal"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-4 h-4 text-emerald-700" />
+              <span>Volver al Inicio</span>
             </button>
             <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center font-bold">
               <Eye className="w-4 h-4" />

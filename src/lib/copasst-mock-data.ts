@@ -81,7 +81,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
       },
       {
         id: 'cand-002',
-        workerId: 'wrk-003', // Sandra Milena Gómez
+        workerId: 'wrk-003', // Andrés Felipe Gómez Restrepo
         registrationDate: '2025-02-14',
         proposalBrief: 'Mejorar los tiempos de pausas activas e iluminación en el área de bodega y almacenamiento.',
         status: 'ACEPTADO',
@@ -128,13 +128,13 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
     },
     {
       id: 'mem-004',
-      workerId: 'wrk-003', // Sandra Milena Gómez
+      workerId: 'wrk-003', // Andrés Felipe Gómez Restrepo
       role: 'SECRETARIO',
       party: 'TRABAJADORES',
       appointmentDate: '2025-03-01',
       isActive: true,
       signatureDate: '2025-03-01 10:15:00',
-      signatureToken: 'SIG-SECR-SGOMEZ-2025'
+      signatureToken: 'SIG-SECR-AFGOMEZ-2025'
     }
   ],
   presidentWorkerId: 'wrk-001',
@@ -175,7 +175,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
           meetingId: 'mtg-001',
           description: 'Elaborar lista de chequeo para inspección de botiquines y estaciones lavaojos.',
           responsibleWorkerId: 'wrk-003',
-          responsibleName: 'Sandra Milena Gómez (Secretaria)',
+          responsibleName: 'Andrés Felipe Gómez Restrepo (Secretario)',
           dueDate: '2026-01-30',
           status: 'CUMPLIDO',
           evidenceFileName: 'Formato_Inspeccion_Botiquines_V1.xlsx',
@@ -228,7 +228,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
         },
         {
           workerId: 'wrk-003',
-          memberName: 'Sandra Milena Gómez',
+          memberName: 'Andrés Felipe Gómez Restrepo',
           role: 'Secretaria del COPASST',
           party: 'TRABAJADORES',
           docNumber: 'CC 80.123.456',
@@ -327,7 +327,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
         },
         {
           workerId: 'wrk-003',
-          memberName: 'Sandra Milena Gómez',
+          memberName: 'Andrés Felipe Gómez Restrepo',
           role: 'Secretaria del COPASST',
           party: 'TRABAJADORES',
           docNumber: 'CC 80.123.456',
@@ -374,7 +374,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
           meetingId: 'mtg-003',
           description: 'Pasar requerimiento de compra de luminarias LED de 150W para bodega C a Dirección Administrativa.',
           responsibleWorkerId: 'wrk-003',
-          responsibleName: 'Sandra Milena Gómez (Secretaria)',
+          responsibleName: 'Andrés Felipe Gómez Restrepo (Secretario)',
           dueDate: '2026-03-27',
           status: 'EN_PROCESO'
         },
@@ -421,7 +421,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
         },
         {
           workerId: 'wrk-003',
-          memberName: 'Sandra Milena Gómez',
+          memberName: 'Andrés Felipe Gómez Restrepo',
           role: 'Secretaria del COPASST',
           party: 'TRABAJADORES',
           docNumber: 'CC 80.123.456',
@@ -441,7 +441,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
       meetingId: 'mtg-001',
       description: 'Elaborar lista de chequeo para inspección de botiquines y estaciones lavaojos.',
       responsibleWorkerId: 'wrk-003',
-      responsibleName: 'Sandra Milena Gómez (Secretaria)',
+      responsibleName: 'Andrés Felipe Gómez Restrepo (Secretario)',
       dueDate: '2026-01-30',
       status: 'CUMPLIDO',
       evidenceFileName: 'Formato_Inspeccion_Botiquines_V1.xlsx',
@@ -484,7 +484,7 @@ export const initialCopasstGlobalState: CopasstGlobalState = {
       meetingId: 'mtg-003',
       description: 'Pasar requerimiento de compra de luminarias LED de 150W para bodega C a Dirección Administrativa.',
       responsibleWorkerId: 'wrk-003',
-      responsibleName: 'Sandra Milena Gómez (Secretaria)',
+      responsibleName: 'Andrés Felipe Gómez Restrepo (Secretario)',
       dueDate: '2026-03-27',
       status: 'EN_PROCESO'
     },

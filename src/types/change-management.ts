@@ -11,33 +11,49 @@
 export type ChangeCategory = 'INTERNO' | 'EXTERNO';
 
 export type ChangeSourceType =
-  // Cambios Internos
+  // Categorías unificadas conforme a la norma (Art. 2.2.4.6.26)
+  | 'PROCESOS'
+  | 'INSTALACIONES'
+  | 'EQUIPOS'
+  | 'MAQUINARIA'
+  | 'METODOS_TRABAJO'
+  | 'PERSONAL'
+  | 'SUSTANCIAS_QUIMICAS'
+  | 'TECNOLOGIA'
+  | 'NORMATIVIDAD'
+  // Compatibilidad con registros históricos
   | 'NUEVO_PROCESO'
   | 'METODO_TRABAJO'
   | 'INSTALACIONES_LOCATIVAS'
   | 'MAQUINARIA_EQUIPOS'
   | 'CAMBIO_ORGANIZACIONAL'
   | 'CARGOS_CRITICOS'
-  // Cambios Externos
   | 'NUEVA_LEGISLACION'
   | 'AVANCE_TECNOLOGICO'
   | 'EMERGENCIA_SANITARIA'
   | 'PROVEEDORES_CRITICOS';
 
 export type ChangeStatus =
+  | 'RADICADO'
+  | 'EN_EVALUACION'
+  | 'PENDIENTE_CONTROLES'
+  | 'AUTORIZADO'
+  | 'EN_IMPLEMENTACION'
+  | 'CERRADO'
+  | 'RECHAZADO'
+  | 'CANCELADO'
+  // Compatibilidad con estados históricos
   | 'SOLICITADO'
   | 'EVALUACION_SST'
   | 'CONCEPTO_COPASST'
   | 'APROBADO_CON_PLAN'
-  | 'EN_IMPLEMENTACION'
   | 'VERIFICACION_POST'
-  | 'CERRADO_EFECTIVO'
-  | 'RECHAZADO';
+  | 'CERRADO_EFECTIVO';
 
-export type ChangeRiskLevel = 
-  | 'I_NO_ACEPTABLE' 
-  | 'II_ACEPTABLE_CONTROL' 
-  | 'III_MEJORABLE' 
+export type ChangeRiskLevel =
+  | 'I_NO_ACEPTABLE'
+  | 'II_ACEPTABLE_CONTROL'
+  | 'III_MEJORABLE'
   | 'IV_ACEPTABLE';
 
 export type TransitionActionCategory =
@@ -66,6 +82,11 @@ export interface PreChangeHazardAssessment {
   residualRisk: ChangeRiskLevel;
   requiresIpecUpdate: boolean;
   requiresAnnualPlanUpdate: boolean;
+  linkedHazardMatrixId?: string;
+  linkedHazardMatrixCode?: string;
+  responsible?: string;
+  dueDate?: string;
+  evidenceRef?: string;
 }
 
 export interface CopasstConcept {
@@ -140,6 +161,35 @@ export interface ChangeManagementRecord {
     sstLicense: string;
     sstLeaderDate?: string;
   };
+  // Campos del Expediente Único Optimizado (Art. 2.2.4.6.26)
+  possibleSstImpacts?: string;
+  hasSstImpact?: boolean; // Si es false, evaluación simplificada con justificación
+  noImpactJustification?: string;
+  noImpactReviewedBy?: string;
+  noImpactReviewDate?: string;
+  linkedHazardMatrixIds?: string[];
+  linkedDocumentIds?: string[];
+  linkedWorkPlanIds?: string[];
+  linkedTrainingIds?: string[];
+  copasstParticipationRequired?: boolean;
+  authorization?: {
+    authorizedBy: string;
+    authorizedRole: string;
+    authorizedDate: string;
+    preControlsVerified: boolean;
+    notes?: string;
+  };
+  rejectionJustification?: string;
+  implementationNotes?: string;
+  workerCommunicationDone?: boolean;
+  workerCommunicationDetails?: string;
+  evidences?: {
+    id: string;
+    name: string;
+    stage: 'EVALUACION' | 'IMPLEMENTACION' | 'VERIFICACION';
+    date: string;
+    fileRef: string;
+  }[];
 }
 
 export interface ChangeProcedureSection {

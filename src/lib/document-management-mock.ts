@@ -15,42 +15,62 @@ import {
 } from '@/types/document-management';
 
 // ----------------------------------------------------------------------------
-// 1. CATÁLOGO INICIAL DE TIPOS DOCUMENTALES (Configurable por la empresa)
+// 1. CATÁLOGO INICIAL DE TIPOS DOCUMENTALES (Jerarquía Lógica Documental)
 // ----------------------------------------------------------------------------
 export const DEFAULT_DOCUMENT_TYPES: DocumentTypeCatalogItem[] = [
-  { code: 'AC', name: 'Acta', description: 'Actas de reunión, conformación, designación y comités', isDefault: true },
-  { code: 'PR', name: 'Procedimiento', description: 'Documentos que especifican la forma de llevar a cabo una actividad o proceso', isDefault: true },
-  { code: 'FT', name: 'Formato', description: 'Plantillas y formularios estandarizados para captura de datos', isDefault: true },
-  { code: 'RG', name: 'Registro', description: 'Documentos que presentan resultados obtenidos o proporcionan evidencia de actividades desempeñadas', isDefault: true },
-  { code: 'PG', name: 'Programa', description: 'Conjunto estructurado de actividades de gestión con objetivos, metas y recursos', isDefault: true },
-  { code: 'PL', name: 'Plan', description: 'Documentos que establecen la planificación operativa, anual o estratégica', isDefault: true },
-  { code: 'MT', name: 'Matriz', description: 'Herramientas tabulares de identificación, evaluación y valoración técnica', isDefault: true },
-  { code: 'IF', name: 'Informe', description: 'Reportes técnicos, diagnósticos, resultados de auditoría y evaluaciones', isDefault: true },
+  { code: 'PO', name: 'Política', description: 'Directrices formales y compromisos de la alta dirección', isDefault: true },
+  { code: 'PR', name: 'Procedimiento', description: 'Documentos que especifican la forma estandarizada de llevar a cabo un proceso del SG-SST', isDefault: true },
+  { code: 'PL', name: 'Plan', description: 'Documentos que establecen la planificación operativa, anual, presupuestal o de emergencias', isDefault: true },
+  { code: 'PG', name: 'Programa', description: 'Conjunto estructurado de actividades de gestión con objetivos, metas e indicadores', isDefault: true },
+  { code: 'MT', name: 'Matriz', description: 'Herramientas tabulares de identificación, evaluación y valoración técnica y legal', isDefault: true },
+  { code: 'FT', name: 'Formato', description: 'Plantillas y formularios estandarizados para captura de registros y evidencias', isDefault: true },
+  { code: 'AC', name: 'Acta', description: 'Actas formales de conformación, posesión, reunión y decisiones de comités', isDefault: true },
+  { code: 'RG', name: 'Registro', description: 'Evidencias objetivas de actividades ejecutadas y resultados obtenidos', isDefault: true },
+  { code: 'IF', name: 'Informe', description: 'Reportes técnicos, diagnósticos, resultados de auditoría y rendición de cuentas', isDefault: true },
   { code: 'IN', name: 'Instructivo', description: 'Guías paso a paso de ejecución de tareas operativas específicas', isDefault: true },
   { code: 'MN', name: 'Manual', description: 'Compendios normativos, reglamentos internos y directrices del sistema', isDefault: true },
-  { code: 'PO', name: 'Política', description: 'Directrices formales y compromisos de la alta dirección', isDefault: true },
-  { code: 'LC', name: 'Lista de Chequeo', description: 'Listas de verificación estructuradas para inspecciones y control', isDefault: true }
+  { code: 'LC', name: 'Lista de Chequeo', description: 'Listas de verificación estructuradas para inspecciones y control operativo', isDefault: true }
 ];
+
+// Orden jerárquico oficial por tipo documental para mantener siempre estructurado el Listado Maestro
+export const DOCUMENT_TYPE_HIERARCHY_ORDER: Record<string, number> = {
+  PO: 1, // 1. Políticas
+  MN: 2, // 2. Manuales
+  PR: 3, // 3. Procedimientos
+  PL: 4, // 4. Planes
+  PG: 5, // 5. Programas
+  MT: 6, // 6. Matrices
+  IN: 7, // 7. Instructivos
+  FT: 8, // 8. Formatos
+  LC: 9, // 9. Listas de Chequeo
+  AC: 10, // 10. Actas
+  IF: 11, // 11. Informes
+  RG: 12  // 12. Registros
+};
 
 // ----------------------------------------------------------------------------
 // 2. CATÁLOGO INICIAL DE PROCESOS (Configurable por la empresa)
 // ----------------------------------------------------------------------------
 export const DEFAULT_DOCUMENT_PROCESSES: DocumentProcessCatalogItem[] = [
-  { code: 'GEN', name: 'General', description: 'Gestión general, transversal y de dirección', isDefault: true },
-  { code: 'COP', name: 'COPASST', description: 'Comité Paritario de Seguridad y Salud en el Trabajo', isDefault: true },
-  { code: 'CCL', name: 'Convivencia', description: 'Comité de Convivencia Laboral y prevención de acoso (Res. 3461)', isDefault: true },
-  { code: 'CAP', name: 'Capacitación', description: 'Formación, inducción, entrenamiento y aula virtual', isDefault: true },
-  { code: 'INS', name: 'Inspecciones', description: 'Inspecciones de seguridad, instalaciones y equipos', isDefault: true },
-  { code: 'EME', name: 'Emergencias', description: 'Prevención, preparación y respuesta ante emergencias', isDefault: true },
-  { code: 'PEL', name: 'Peligros y Riesgos', description: 'Identificación de peligros y valoración GTC 45', isDefault: true },
-  { code: 'LEG', name: 'Requisitos Legales', description: 'Identificación y evaluación de cumplimiento normativo', isDefault: true },
-  { code: 'PVE', name: 'Vigilancia Epidemiológica', description: 'Programas de salud y vigilancia médica en el trabajo', isDefault: true },
-  { code: 'EPP', name: 'Elementos de Protección', description: 'Suministro, dotación y uso de EPP', isDefault: true },
-  { code: 'ACC', name: 'Accidentes e Incidentes', description: 'Reporte e investigación de eventos ATEL', isDefault: true },
-  { code: 'AUD', name: 'Auditorías', description: 'Auditorías internas, externas y revisión por la dirección', isDefault: true },
-  { code: 'IND', name: 'Indicadores', description: 'Medición de indicadores de estructura, proceso y resultado', isDefault: true },
+  { code: 'GEN', name: 'General y Dirección', description: 'Gestión general, transversal y de dirección del SG-SST', isDefault: true },
   { code: 'PLA', name: 'Planificación', description: 'Plan de trabajo anual, asignación de recursos y presupuestos', isDefault: true },
-  { code: 'MED', name: 'Medicina del Trabajo', description: 'Evaluaciones médicas ocupacionales y custodia médica', isDefault: true }
+  { code: 'IND', name: 'Objetivos e Indicadores', description: 'Medición de objetivos e indicadores de estructura, proceso y resultado', isDefault: true },
+  { code: 'LEG', name: 'Requisitos Legales', description: 'Identificación y evaluación de cumplimiento normativo', isDefault: true },
+  { code: 'COM', name: 'Comunicación y Participación', description: 'Mecanismos de comunicación interna, externa y reporte de condiciones', isDefault: true },
+  { code: 'PRO', name: 'Compras y Contratistas', description: 'Adquisiciones, evaluación de proveedores y gestión de contratistas SST', isDefault: true },
+  { code: 'CAM', name: 'Gestión del Cambio', description: 'Evaluación de impacto SST en cambios internos, tecnológicos o normativos', isDefault: true },
+  { code: 'COP', name: 'COPASST / Vigía SST', description: 'Comité Paritario de Seguridad y Salud en el Trabajo', isDefault: true },
+  { code: 'CCL', name: 'Convivencia Laboral', description: 'Comité de Convivencia Laboral y prevención de acoso (Res. 3461)', isDefault: true },
+  { code: 'CAP', name: 'Capacitación', description: 'Formación, inducción, entrenamiento y aula virtual', isDefault: true },
+  { code: 'MED', name: 'Medicina del Trabajo', description: 'Evaluaciones médicas ocupacionales y custodia médica', isDefault: true },
+  { code: 'PVE', name: 'Vigilancia Epidemiológica', description: 'Programas de salud, ausentismo y vigilancia médica en el trabajo', isDefault: true },
+  { code: 'ACC', name: 'Accidentes e Incidentes', description: 'Reporte e investigación de eventos ATEL', isDefault: true },
+  { code: 'PEL', name: 'Peligros y Riesgos', description: 'Identificación de peligros y valoración GTC 45', isDefault: true },
+  { code: 'INS', name: 'Inspecciones y Control', description: 'Inspecciones de seguridad, instalaciones, máquinas y equipos', isDefault: true },
+  { code: 'EPP', name: 'Elementos de Protección', description: 'Suministro, dotación y uso de EPP', isDefault: true },
+  { code: 'EME', name: 'Emergencias', description: 'Prevención, preparación y respuesta ante emergencias', isDefault: true },
+  { code: 'AUD', name: 'Auditorías y Revisión', description: 'Auditorías internas, externas y revisión por la dirección', isDefault: true },
+  { code: 'MEJ', name: 'Mejoramiento Continuo', description: 'Acciones correctivas, preventivas, de mejora (ACPM) y planes de mejoramiento', isDefault: true }
 ];
 
 // ----------------------------------------------------------------------------
@@ -67,7 +87,7 @@ export const DEFAULT_RETENTION_RULES: DocumentRetentionRule[] = [
     custodianRole: 'Médico Especialista en SST / IPS Ocupacional Proveedora',
     confidentiality: 'MEDICA_RESTRINGIDA',
     mandatoryByDec1072_20Years: true,
-    associatedTypes: ['RG', 'IF']
+    associatedTypes: ['FT', 'RG', 'IF']
   },
   {
     id: 'ret-20-hig',
@@ -79,7 +99,7 @@ export const DEFAULT_RETENTION_RULES: DocumentRetentionRule[] = [
     custodianRole: 'Líder SG-SST / Especialista Higienista',
     confidentiality: 'INTERNO',
     mandatoryByDec1072_20Years: true,
-    associatedTypes: ['IF', 'RG']
+    associatedTypes: ['IF', 'RG', 'MT']
   },
   {
     id: 'ret-20-cap',
@@ -91,7 +111,7 @@ export const DEFAULT_RETENTION_RULES: DocumentRetentionRule[] = [
     custodianRole: 'Líder SG-SST / Gestión Humana',
     confidentiality: 'INTERNO',
     mandatoryByDec1072_20Years: true,
-    associatedTypes: ['RG', 'AC', 'FT']
+    associatedTypes: ['PG', 'FT', 'RG', 'AC']
   },
   {
     id: 'ret-20-epp',
@@ -103,7 +123,7 @@ export const DEFAULT_RETENTION_RULES: DocumentRetentionRule[] = [
     custodianRole: 'Líder SG-SST / Almacén',
     confidentiality: 'INTERNO',
     mandatoryByDec1072_20Years: true,
-    associatedTypes: ['RG', 'FT']
+    associatedTypes: ['FT', 'RG']
   },
   {
     id: 'ret-20-atel',
@@ -115,25 +135,25 @@ export const DEFAULT_RETENTION_RULES: DocumentRetentionRule[] = [
     custodianRole: 'Líder SG-SST / COPASST',
     confidentiality: 'CONFIDENCIAL',
     mandatoryByDec1072_20Years: true,
-    associatedTypes: ['IF', 'RG', 'AC']
+    associatedTypes: ['PR', 'IF', 'RG', 'AC']
   },
   {
     id: 'ret-05-com',
-    categoryName: 'Actas de Comités y Auditorías Internas',
-    description: 'Actas mensuales del COPASST, actas del Comité de Convivencia Laboral, informes de auditorías y revisiones por la alta dirección.',
+    categoryName: 'Políticas, Procedimientos, Actas de Comités y Auditorías Internas',
+    description: 'Políticas firmadas, procedimientos estructurales, actas del COPASST y CCL, informes de auditorías y revisiones por la alta dirección.',
     retentionYears: 5,
     retentionStartRule: 'A partir de la fecha de aprobación del documento',
     legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.12 • Res. 0312 de 2019 Estándar 2.2.1',
     custodianRole: 'Presidente COPASST / Presidente CCL / Líder SST',
     confidentiality: 'INTERNO',
     mandatoryByDec1072_20Years: false,
-    associatedTypes: ['AC', 'IF']
+    associatedTypes: ['PO', 'PR', 'AC', 'IF']
   },
   {
     id: 'ret-01-anual',
     categoryName: 'Planes Operativos, Presupuestos y Fichas Anuales',
     description: 'Plan de trabajo anual del SG-SST, presupuesto integrado, cronograma anual de capacitación e informe anual de gestión.',
-    retentionYears: 1,
+    retentionYears: 5,
     retentionStartRule: 'Vigencia durante el año fiscal correspondiente + 5 años en archivo histórico',
     legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.8 Numeral 7 y Art. 2.2.4.6.17',
     custodianRole: 'Líder SG-SST / Gerencia General',
@@ -156,19 +176,19 @@ export const DEFAULT_CONTROL_PROCEDURE: DocumentControlProcedure = {
   lastUpdatedAt: '2026-01-15',
   status: 'VIGENTE',
   preparedBy: {
-    name: 'Ing. Laura Moreno Cárdenas',
-    role: 'Líder SG-SST (Licencia SST 14589-2022)',
+    name: 'Responsable del SG-SST',
+    role: 'Líder SG-SST',
     date: '2026-01-10',
     signatureText: 'Revisión Técnica Cumplida'
   },
   reviewedBy: {
-    name: 'Carlos Mario Mendoza Varela',
-    role: 'Representante del COPASST',
+    name: 'Representante del COPASST / Vigía SST',
+    role: 'COPASST / Vigía SST',
     date: '2026-01-12',
     signatureText: 'Revisión Paritaria Conforme'
   },
   approvedBy: {
-    name: 'Santiago Morales Gutiérrez',
+    name: 'Representante Legal',
     role: 'Representante Legal / Gerente General',
     date: '2026-01-15',
     signatureText: 'Aprobado Formalmente'
@@ -214,7 +234,7 @@ export const DEFAULT_CONTROL_PROCEDURE: DocumentControlProcedure = {
       id: 'sec-7',
       number: '7',
       title: 'Términos y Definiciones',
-      content: '• Documento: Información y su medio de soporte.\n• Documento Controlado: Documento formal que ha superado el ciclo de revisión y aprobación, sometido a control de cambios y registrado en el Listado Maestro.\n• Registro: Documento que presenta resultados obtenidos o proporciona evidencia objetiva de actividades desempeñadas.\n• Documento Obsoleto: Documento que ha perdido vigencia debido a una modificación o reemplazo por una versión superior.\n• Retención Documental: Periodo de tiempo que un documento o registro debe ser conservado antes de su disposición final.'
+      content: '• Documento: Información y su medio de soporte.\n• Documento Controlado: Documento formal que ha superado el ciclo de revisión y aprobación, sometido a control de cambios y registrado en el Listado Maestro.\n• Registro: Documento que presenta resultados obtenidos o proporcionan evidencia objetiva de actividades desempeñadas.\n• Documento Obsoleto: Documento que ha perdido vigencia debido a una modificación o reemplazo por una versión superior.\n• Retención Documental: Periodo de tiempo que un documento o registro debe ser conservado antes de su disposición final.'
     },
     {
       id: 'sec-8',
@@ -226,13 +246,13 @@ export const DEFAULT_CONTROL_PROCEDURE: DocumentControlProcedure = {
       id: 'sec-9',
       number: '9',
       title: 'Estructura de Codificación Documental',
-      content: 'Todos los documentos del sistema se identifican mediante una estructura estandarizada de cuatro bloques:\n[TIPO DOCUMENTAL]-[SISTEMA DE GESTIÓN]-[PROCESO]-[CONSECUTIVO]\nEjemplo: AC-SGSST-COP-001 (Acta del COPASST número 001).\nEl sistema asigna y valida los consecutivos de forma automática en la base de datos de AGAE SOLUTIONS para prevenir duplicidades o huecos en la serie.'
+      content: 'Todos los documentos del sistema se identifican mediante una estructura estandarizada y jerárquica de cuatro bloques:\n[TIPO DOCUMENTAL]-[SISTEMA DE GESTIÓN]-[PROCESO]-[CONSECUTIVO DE SERIE]\n• PO: Políticas de Alta Dirección (PO-SGSST-GEN-001, 002...)\n• PR: Procedimientos Estructurales (PR-SGSST-GEN-001 al 010...)\n• PL / PG: Planes y Programas (PL-SGSST-PLA-001... / PG-SGSST-CAP-001...)\n• MT: Matrices Técnicas y Legales (MT-SGSST-LEG-001, MT-SGSST-PEL-002...)\n• FT: Formatos y Registros Estandarizados (FT-SGSST-GEN-001 al 010...)'
     },
     {
       id: 'sec-10',
       number: '10',
       title: 'Elaboración, Revisión y Aprobación de Documentos',
-      content: '1. Elaboración: Realizada por el líder del proceso correspondiente o especialista técnico.\n2. Revisión: Efectuada por el Líder SG-SST o comité respectivo para validar consistencia técnica y legal.\n3. Aprobación: Ejecutada por la Alta Dirección o cargo delegado antes de la publicación oficial.\nNingún documento adquiere estado de "Vigente" sin haber completado las tres firmas del flujo.'
+      content: '1. Elaboración: Realizada por el líder del proceso correspondiente o especialista técnico.\n2. Revisión: Efectuada por el Líder SG-SST o comité respectivo para validar consistencia técnica y legal.\n3. Aprobación: Ejecutada por la Alta Dirección o cargo delegado antes de la publicación oficial.\nNingún documento adquiere estado de "Vigente" sin haber completado las firmas o validaciones del flujo.'
     },
     {
       id: 'sec-11',
@@ -292,23 +312,108 @@ export const DEFAULT_CONTROL_PROCEDURE: DocumentControlProcedure = {
 };
 
 // ----------------------------------------------------------------------------
-// 5. DOCUMENTOS CONTROLADOS INICIALES (Mapeados 1 a 1 a módulos de AGAE)
+// 5. LISTADO MAESTRO INSTITUCIONAL ORGANIZADO POR JERARQUÍA Y TIPO DOCUMENTAL
+//    1. Políticas (PO) -> 2. Procedimientos (PR) -> 3. Planes y Programas (PL/PG)
+//    -> 4. Matrices (MT) -> 5. Formatos Controlados (FT)
 // ----------------------------------------------------------------------------
 export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
+  // ==========================================================================
+  // I. POLÍTICAS DEL SISTEMA DE GESTIÓN (PO-SGSST-...)
+  // ==========================================================================
+  {
+    id: 'doc-po-001',
+    code: 'PO-SGSST-GEN-001',
+    title: 'Política Integral del Sistema de Gestión de Seguridad y Salud en el Trabajo (SG-SST)',
+    system: 'SGSST',
+    processCode: 'GEN',
+    processName: 'General y Dirección',
+    typeCode: 'PO',
+    typeName: 'Política',
+    originModule: '2.1.1 Política SG-SST',
+    responsibleRole: 'Representante Legal / Gerencia General',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-10',
+    approvedDate: '2026-01-15',
+    lastUpdatedDate: '2026-01-15',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'HIBRIDO',
+    physicalLocation: 'Cartelera Sede Principal / Repositorio Digital AGAE',
+    digitalPath: '/documentos/PO-SGSST-GEN-001.pdf',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.5, 2.2.4.6.6 y Res. 0312 Estándar 2.1.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'PUBLICO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-15',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Emisión oficial de la Política Integral del SG-SST en plataforma',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-po-002',
+    code: 'PO-SGSST-GEN-002',
+    title: 'Política de Prevención del Consumo de Alcohol, Tabaco y Sustancias Psicoactivas',
+    system: 'SGSST',
+    processCode: 'GEN',
+    processName: 'General y Dirección',
+    typeCode: 'PO',
+    typeName: 'Política',
+    originModule: '2.1.1 Política SG-SST',
+    responsibleRole: 'Representante Legal / Gerencia General',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-10',
+    approvedDate: '2026-01-15',
+    lastUpdatedDate: '2026-01-15',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    physicalLocation: 'Repositorio Digital Central AGAE',
+    digitalPath: '/documentos/PO-SGSST-GEN-002.pdf',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Res. 1075 de 1992 • Dec. 1072/15 Art. 2.2.4.6.5',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'PUBLICO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-15',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Adopción de directriz de entornos laborales libres de alcohol y sustancias psicoactivas',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+
+  // ==========================================================================
+  // II. PROCEDIMIENTOS ESTRUCTURALES DEL SG-SST (PR-SGSST-... 001 al 010)
+  // ==========================================================================
   {
     id: 'doc-001',
     code: 'PR-SGSST-GEN-001',
-    title: 'Procedimiento para el Control, Conservación y Retención Documental',
+    title: 'Procedimiento para el Control, Conservación y Retención Documental del SG-SST',
     system: 'SGSST',
     processCode: 'GEN',
-    processName: 'General',
+    processName: 'General y Dirección',
     typeCode: 'PR',
     typeName: 'Procedimiento',
     originModule: '2.2.1 Archivo y Retención Documental',
     responsibleRole: 'Líder SG-SST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    reviewerName: 'Carlos Mario Mendoza',
-    approverName: 'Santiago Morales Gutiérrez',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-15',
     approvedDate: '2026-01-15',
     lastUpdatedDate: '2026-01-15',
@@ -318,7 +423,7 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
     digitalPath: '/documentos/PR-SGSST-GEN-001.pdf',
     originRouteTab: 'sst',
     retentionYears: 20,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.13 e ISO 9001 Num. 7.5',
+    retentionLegalBasis: 'Dec. 1072/15 Arts. 2.2.4.6.12 y 2.2.4.6.13 • Res. 0312 Estándar 2.2.1',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
     isControlledDocument: true,
@@ -326,72 +431,147 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
       {
         version: '001',
         approvedDate: '2026-01-15',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Emisión inicial del procedimiento de gestión documental',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Emisión oficial del procedimiento de control y retención documental de 19 secciones',
         status: 'VIGENTE'
       }
     ]
   },
   {
-    id: 'doc-002',
-    code: 'PO-SGSST-GEN-001',
-    title: 'Política del Sistema de Gestión de Seguridad y Salud en el Trabajo',
+    id: 'doc-pr-002',
+    code: 'PR-SGSST-LEG-002',
+    title: 'Procedimiento para la Identificación, Evaluación y Actualización de Requisitos Legales',
     system: 'SGSST',
-    processCode: 'GEN',
-    processName: 'General',
-    typeCode: 'PO',
-    typeName: 'Política',
-    originModule: '2.1.1 Política SG-SST',
-    responsibleRole: 'Representante Legal / Gerencia General',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    reviewerName: 'COPASST',
-    approverName: 'Santiago Morales Gutiérrez',
-    createdDate: '2026-01-10',
-    approvedDate: '2026-01-15',
-    lastUpdatedDate: '2026-01-15',
-    currentVersion: '003',
+    processCode: 'LEG',
+    processName: 'Requisitos Legales',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '2.4.1 Matriz Legal',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-16',
+    approvedDate: '2026-01-18',
+    lastUpdatedDate: '2026-01-18',
+    currentVersion: '001',
     status: 'VIGENTE',
-    storageSupport: 'HIBRIDO',
-    physicalLocation: 'Cartelera Sede Principal / Archivo AZ Gerencia',
-    digitalPath: '/documentos/PO-SGSST-GEN-001.pdf',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-LEG-002.pdf',
     originRouteTab: 'sst',
     retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.5 y 2.2.4.6.6',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Num. 5 y Art. 2.2.4.6.12 Num. 15 • Estándar 2.4.1',
     retentionStartEvent: 'FECHA_EMISION',
-    confidentiality: 'PUBLICO',
+    confidentiality: 'INTERNO',
     isControlledDocument: true,
     versionHistory: [
       {
-        version: '003',
-        approvedDate: '2026-01-15',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Revisión anual obligatoria y actualización con compromisos PESV',
+        version: '001',
+        approvedDate: '2026-01-18',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Procedimiento institucional para seguimiento normativo en riesgos laborales',
         status: 'VIGENTE'
       }
     ]
   },
   {
-    id: 'doc-003',
-    code: 'PL-SGSST-IND-001',
-    title: 'Ficha Técnica de Objetivos e Indicadores del SG-SST (Estructura, Proceso, Resultado)',
+    id: 'doc-pr-003',
+    code: 'PR-SGSST-COM-003',
+    title: 'Procedimiento de Comunicación, Participación, Consulta y Reporte de Condiciones SST',
     system: 'SGSST',
-    processCode: 'IND',
-    processName: 'Indicadores',
-    typeCode: 'PL',
-    typeName: 'Plan',
-    originModule: '2.1.2 Objetivos del SG-SST',
+    processCode: 'COM',
+    processName: 'Comunicación y Participación',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '2.5.1 Comunicación y Reportes QR',
     responsibleRole: 'Líder SG-SST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    approverName: 'Santiago Morales Gutiérrez',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-16',
+    approvedDate: '2026-01-18',
+    lastUpdatedDate: '2026-01-18',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-COM-003.pdf',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.14 • Res. 0312 Estándar 2.5.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-18',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Mecanismos de comunicación interna, externa y autorreporte de condiciones inseguras',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-pr-004',
+    code: 'PR-SGSST-PRO-004',
+    title: 'Procedimiento de Adquisiciones, Compras y Gestión de Proveedores y Contratistas en SST',
+    system: 'SGSST',
+    processCode: 'PRO',
+    processName: 'Compras y Contratistas',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '2.6.1 / 2.7.1 Compras y Contratistas',
+    responsibleRole: 'Líder SG-SST / Compras',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-17',
+    approvedDate: '2026-01-19',
+    lastUpdatedDate: '2026-01-19',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-PRO-004.pdf',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Arts. 2.2.4.6.27 y 2.2.4.6.28 • Res. 0312 Estándares 2.6.1 y 2.7.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-19',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Especificaciones SST en compras, selección y evaluación de contratistas',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-pr-005',
+    code: 'PR-SGSST-CAM-005',
+    title: 'Procedimiento para la Gestión del Cambio y Evaluación de Impacto en SST',
+    system: 'SGSST',
+    processCode: 'CAM',
+    processName: 'Gestión del Cambio',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '2.8.1 Gestión del Cambio',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-18',
     approvedDate: '2026-01-20',
     lastUpdatedDate: '2026-01-20',
     currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-CAM-005.pdf',
     originRouteTab: 'sst',
     retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.19 al 2.2.4.6.22',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.26 • Res. 0312 Estándar 2.8.1',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
     isControlledDocument: true,
@@ -399,97 +579,251 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
       {
         version: '001',
         approvedDate: '2026-01-20',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Aprobación de fichas técnicas de 10 indicadores de ley',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Metodología de identificación de peligros ante cambios internos y normativos',
         status: 'VIGENTE'
       }
     ]
   },
   {
-    id: 'doc-004',
-    code: 'IF-SGSST-GEN-001',
-    title: 'Informe Técnico de Evaluación Inicial del SG-SST (Dec. 1072 Art. 2.2.4.6.16)',
+    id: 'doc-pr-006',
+    code: 'PR-SGSST-MED-006',
+    title: 'Procedimiento de Evaluaciones Médicas Ocupacionales, Restricciones y Custodia Clínica',
     system: 'SGSST',
-    processCode: 'GEN',
-    processName: 'General',
-    typeCode: 'IF',
-    typeName: 'Informe',
-    originModule: '2.1.3 Evaluación Inicial Dec. 1072',
-    responsibleRole: 'Líder SG-SST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    approverName: 'Santiago Morales Gutiérrez',
-    createdDate: '2026-01-25',
-    approvedDate: '2026-01-28',
-    lastUpdatedDate: '2026-01-28',
+    processCode: 'MED',
+    processName: 'Medicina del Trabajo',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '3.1.4 Evaluaciones Médicas Ocupacionales',
+    responsibleRole: 'Líder SG-SST / Médico Ocupacional',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-18',
+    approvedDate: '2026-01-20',
+    lastUpdatedDate: '2026-01-20',
     currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-MED-006.pdf',
     originRouteTab: 'sst',
-    retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.16',
+    retentionYears: 20,
+    retentionLegalBasis: 'Res. 2346 de 2007 • Dec. 1072/15 Art. 2.2.4.6.13 Num. 1 y Art. 2.2.4.6.24',
+    retentionStartEvent: 'CESE_LABORAL',
+    confidentiality: 'MEDICA_RESTRINGIDA',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-20',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Lineamientos de exámenes médicos, profesiograma y reserva de historias clínicas a 20 años',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-pr-007',
+    code: 'PR-SGSST-ACC-007',
+    title: 'Procedimiento para el Reporte e Investigación de Incidentes, Accidentes de Trabajo y Enfermedad Laboral (ATEL)',
+    system: 'SGSST',
+    processCode: 'ACC',
+    processName: 'Accidentes e Incidentes',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '3.2.1 Investigación ATEL',
+    responsibleRole: 'Líder SG-SST / Equipo Investigador',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-19',
+    approvedDate: '2026-01-21',
+    lastUpdatedDate: '2026-01-21',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-ACC-007.pdf',
+    originRouteTab: 'sst',
+    retentionYears: 20,
+    retentionLegalBasis: 'Res. 1401 de 2007 • Dec. 1072/15 Art. 2.2.4.6.13 Num. 5 y Art. 2.2.4.6.32',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'CONFIDENCIAL',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-21',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Reporte FURAT/FUREL en 2 días hábiles e investigación causal en 15 días calendario',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-pr-008',
+    code: 'PR-SGSST-PEL-008',
+    title: 'Procedimiento Metodológico para la Identificación de Peligros, Evaluación y Valoración de Riesgos (GTC 45)',
+    system: 'SGSST',
+    processCode: 'PEL',
+    processName: 'Peligros y Riesgos',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '4.1.1 Metodología GTC 45',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-20',
+    approvedDate: '2026-01-22',
+    lastUpdatedDate: '2026-01-22',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-PEL-008.pdf',
+    originRouteTab: 'riesgos',
+    retentionYears: 20,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.15 y Art. 2.2.4.6.23 • Res. 0312 Estándar 4.1.1',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
     isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
-        approvedDate: '2026-01-28',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Diagnóstico basal de 30 aspectos evaluados y plan de intervención',
+        approvedDate: '2026-01-22',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Metodología sistemática GTC 45:2012 y jerarquía de controles',
         status: 'VIGENTE'
       }
     ]
   },
   {
-    id: 'doc-005',
-    code: 'AC-SGSST-GEN-001',
-    title: 'Carta Formal de Asignación de Responsabilidades y Designación del Líder SST',
+    id: 'doc-pr-009',
+    code: 'PR-SGSST-AUD-009',
+    title: 'Procedimiento de Auditoría Interna Anual del SG-SST y Revisión por la Alta Dirección',
     system: 'SGSST',
-    processCode: 'GEN',
-    processName: 'General',
-    typeCode: 'AC',
-    typeName: 'Acta',
-    originModule: '1.1.1 Responsable SG-SST',
-    responsibleRole: 'Gerente General / Representante Legal',
-    authorName: 'Santiago Morales Gutiérrez',
-    approverName: 'Santiago Morales Gutiérrez',
-    createdDate: '2026-01-05',
-    approvedDate: '2026-01-08',
-    lastUpdatedDate: '2026-01-08',
+    processCode: 'AUD',
+    processName: 'Auditorías y Revisión',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '6.1.2 Auditoría Anual SG-SST',
+    responsibleRole: 'Líder SG-SST / Alta Dirección',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-21',
+    approvedDate: '2026-01-24',
+    lastUpdatedDate: '2026-01-24',
     currentVersion: '001',
     status: 'VIGENTE',
-    storageSupport: 'HIBRIDO',
-    physicalLocation: 'Carpeta Contrato y HV Líder SST',
-    originRouteTab: 'sst',
-    retentionYears: 20,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Par. 1 y Art. 2.2.4.6.35',
-    retentionStartEvent: 'CESE_LABORAL',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-AUD-009.pdf',
+    originRouteTab: 'indicadores',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Arts. 2.2.4.6.29 al 2.2.4.6.31 • Res. 0312 Estándares 6.1.2 al 6.1.4',
+    retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
-    isControlledDocument: false,
+    isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
-        approvedDate: '2026-01-08',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Carta firmada electrónicamente con verificación de curso 50h y licencia SST',
+        approvedDate: '2026-01-24',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Planificación de auditoría anual con participación del COPASST y revisión gerencial',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-017',
+    code: 'PR-SGSST-MEJ-010',
+    title: 'Procedimiento para la Gestión de Acciones Preventivas, Correctivas y de Mejora Continua (ACPM)',
+    system: 'SGSST',
+    processCode: 'MEJ',
+    processName: 'Mejoramiento Continuo',
+    typeCode: 'PR',
+    typeName: 'Procedimiento',
+    originModule: '7.1.1 Acciones Correctivas y Preventivas',
+    responsibleRole: 'Líder SG-SST / Responsable HSEQ',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-22',
+    approvedDate: '2026-01-25',
+    lastUpdatedDate: '2026-01-25',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/PR-SGSST-MEJ-010.pdf',
+    originRouteTab: 'acpm',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.33 y 2.2.4.6.34 • Res. 0312/19 Estándar 7.1.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-25',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Tratamiento de hallazgos, análisis de causa raíz (5 Porqués / Ishikawa) y cierre de eficacia',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+
+  // ==========================================================================
+  // III. PLANES Y PROGRAMAS DEL SG-SST (PL-SGSST-... / PG-SGSST-...)
+  // ==========================================================================
+  {
+    id: 'doc-pl-001',
+    code: 'PL-SGSST-PLA-001',
+    title: 'Plan Anual de Trabajo del SG-SST con Metas, Responsables, Recursos y Cronograma',
+    system: 'SGSST',
+    processCode: 'PLA',
+    processName: 'Planificación',
+    typeCode: 'PL',
+    typeName: 'Plan',
+    originModule: '2.1.4 Plan Anual de Trabajo',
+    responsibleRole: 'Líder SG-SST / Representante Legal',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-10',
+    approvedDate: '2026-01-15',
+    lastUpdatedDate: '2026-01-15',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'sst',
+    retentionYears: 20,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Num. 7 y Art. 2.2.4.6.12 Num. 5 • Estándar 2.1.4',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-15',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Cronograma oficial del Plan Anual de Trabajo del SG-SST',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-006',
-    code: 'PL-SGSST-PLA-001',
-    title: 'Presupuesto Integrado Anual del SG-SST y Plan Estratégico de Seguridad Vial (PESV)',
-    system: 'INTEGRADO',
+    code: 'PL-SGSST-PLA-002',
+    title: 'Plan de Presupuesto Anual de Recursos Financieros, Técnicos y Humanos del SG-SST',
+    system: 'SGSST',
     processCode: 'PLA',
     processName: 'Planificación',
     typeCode: 'PL',
     typeName: 'Plan',
     originModule: '1.1.3 Presupuesto SST',
-    responsibleRole: 'Director Financiero / Gerencia General',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    reviewerName: 'Director Financiero',
-    approverName: 'Santiago Morales Gutiérrez',
+    responsibleRole: 'Gerencia General / Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-10',
     approvedDate: '2026-01-14',
     lastUpdatedDate: '2026-01-14',
@@ -498,7 +832,7 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
     storageSupport: 'DIGITAL_CLOUD',
     originRouteTab: 'sst',
     retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Numeral 4',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Numeral 4 • Res. 0312 Estándar 1.1.3',
     retentionStartEvent: 'CIERRE_ANUAL',
     confidentiality: 'CONFIDENCIAL',
     isControlledDocument: true,
@@ -506,16 +840,163 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
       {
         version: '001',
         approvedDate: '2026-01-14',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Asignación de $48.5M COP con revisión del COPASST',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Asignación y seguimiento de recursos financieros, técnicos y humanos para el SG-SST',
         status: 'VIGENTE'
       }
     ]
   },
   {
+    id: 'doc-003',
+    code: 'PL-SGSST-IND-003',
+    title: 'Plan de Objetivos y Fichas Técnicas de Indicadores del SG-SST (Estructura, Proceso y Resultado)',
+    system: 'SGSST',
+    processCode: 'IND',
+    processName: 'Objetivos e Indicadores',
+    typeCode: 'PL',
+    typeName: 'Plan',
+    originModule: '2.1.2 Objetivos del SG-SST',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-18',
+    approvedDate: '2026-01-20',
+    lastUpdatedDate: '2026-01-20',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Arts. 2.2.4.6.18 al 2.2.4.6.22 • Res. 0312 Estándares 2.1.2 y 6.1.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-20',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Definición de objetivos medibles y fichas técnicas de indicadores del SG-SST',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-016',
+    code: 'PL-SGSST-EME-004',
+    title: 'Plan de Prevención, Preparación y Respuesta ante Emergencias y Contingencias',
+    system: 'SGSST',
+    processCode: 'EME',
+    processName: 'Emergencias',
+    typeCode: 'PL',
+    typeName: 'Plan',
+    originModule: '5.1.1 Plan de Emergencias',
+    responsibleRole: 'Líder SG-SST / Brigada de Emergencias',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-10',
+    approvedDate: '2026-01-15',
+    lastUpdatedDate: '2026-01-15',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'HIBRIDO',
+    physicalLocation: 'Sede Principal / Repositorio Digital AGAE',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.25 • Res. 0312 Estándares 5.1.1 y 5.1.2',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-15',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Análisis de amenazas, vulnerabilidad, PONs, brigada y simulacros',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-011',
+    code: 'PG-SGSST-CAP-001',
+    title: 'Programa Anual de Capacitación, Entrenamiento, Inducción y Reinducción en SST',
+    system: 'SGSST',
+    processCode: 'CAP',
+    processName: 'Capacitación',
+    typeCode: 'PG',
+    typeName: 'Programa',
+    originModule: '1.2 Capacitación & Aula Virtual',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-08',
+    approvedDate: '2026-01-12',
+    lastUpdatedDate: '2026-01-12',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'capacitacion',
+    retentionYears: 20,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.11 y Art. 2.2.4.6.13 Numeral 3 • Estándar 1.2.1',
+    retentionStartEvent: 'CESE_LABORAL',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-12',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Programa anual de formación, inducción y reinducción por cargos y riesgos',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-pg-002',
+    code: 'PG-SGSST-PVE-002',
+    title: 'Programa de Vigilancia Epidemiológica, Prevención en Salud y Control de Ausentismo',
+    system: 'SGSST',
+    processCode: 'PVE',
+    processName: 'Vigilancia Epidemiológica',
+    typeCode: 'PG',
+    typeName: 'Programa',
+    originModule: '3.3 Vigilancia Epidemiológica',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-15',
+    approvedDate: '2026-01-18',
+    lastUpdatedDate: '2026-01-18',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'sst',
+    retentionYears: 20,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 Num. 12 y Art. 2.2.4.6.13 • Estándares 3.1.7 y 3.3.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-18',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Seguimiento de indicadores epidemiológicos, estilos de vida saludable y ausentismo',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+
+  // ==========================================================================
+  // IV. MATRICES TÉCNICAS Y LEGALES DEL SG-SST (MT-SGSST-...)
+  // ==========================================================================
+  {
     id: 'doc-007',
     code: 'MT-SGSST-LEG-001',
-    title: 'Matriz de Identificación y Evaluación de Requisitos Legales en Riesgos Laborales',
+    title: 'Matriz de Identificación y Evaluación de Requisitos Legales del SG-SST',
     system: 'SGSST',
     processCode: 'LEG',
     processName: 'Requisitos Legales',
@@ -523,34 +1004,34 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
     typeName: 'Matriz',
     originModule: '2.4.1 Matriz Legal',
     responsibleRole: 'Líder SG-SST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    approverName: 'Santiago Morales Gutiérrez',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-20',
     approvedDate: '2026-01-22',
     lastUpdatedDate: '2026-01-22',
-    currentVersion: '002',
+    currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
     originRouteTab: 'sst',
     retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 Numeral 15',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 Numeral 15 • Res. 0312 Estándar 2.4.1',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
     isControlledDocument: true,
     versionHistory: [
       {
-        version: '002',
+        version: '001',
         approvedDate: '2026-01-22',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Incorporación de Resolución 3461 de 2025 (Comités de Convivencia)',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Matriz normativa aplicable al sector económico de la organización',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-008',
-    code: 'MT-SGSST-PEL-001',
-    title: 'Matriz de Identificación de Peligros, Evaluación y Valoración de Riesgos (GTC 45:2012)',
+    code: 'MT-SGSST-PEL-002',
+    title: 'Matriz de Identificación de Peligros, Evaluación y Valoración de Riesgos (IPEVR - GTC 45)',
     system: 'SGSST',
     processCode: 'PEL',
     processName: 'Peligros y Riesgos',
@@ -558,80 +1039,190 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
     typeName: 'Matriz',
     originModule: '4.1.2 Matriz GTC 45',
     responsibleRole: 'Líder SG-SST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    reviewerName: 'COPASST',
-    approverName: 'Santiago Morales Gutiérrez',
+    authorName: 'Responsable del SG-SST',
+    reviewerName: 'COPASST / Vigía SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-15',
     approvedDate: '2026-01-20',
     lastUpdatedDate: '2026-01-20',
-    currentVersion: '002',
+    currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
-    originRouteTab: 'sst',
+    originRouteTab: 'riesgos',
     retentionYears: 20,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 y 2.2.4.6.15',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 y 2.2.4.6.15 • Res. 0312 Estándar 4.1.2',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
     isControlledDocument: true,
     versionHistory: [
       {
-        version: '002',
+        version: '001',
         approvedDate: '2026-01-20',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Valoración integral de procesos de transporte, logística y taller',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Valoración integral de peligros por procesos y jerarquía de controles',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+
+  // ==========================================================================
+  // V. FORMATOS Y ACTAS CONTROLADAS DEL SG-SST (FT-SGSST-... 001 al 010)
+  // ==========================================================================
+  {
+    id: 'doc-005',
+    code: 'FT-SGSST-GEN-001',
+    title: 'Formato Carta Oficial de Asignación del Responsable del SG-SST',
+    system: 'SGSST',
+    processCode: 'GEN',
+    processName: 'General y Dirección',
+    typeCode: 'FT',
+    typeName: 'Formato',
+    originModule: '1.1.1 Responsable SG-SST',
+    responsibleRole: 'Representante Legal / Gerencia General',
+    authorName: 'Representante Legal',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-05',
+    approvedDate: '2026-01-08',
+    lastUpdatedDate: '2026-01-08',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'HIBRIDO',
+    physicalLocation: 'Expediente Responsable SG-SST',
+    originRouteTab: 'sst',
+    retentionYears: 20,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Num. 2 y 10 • Res. 0312 Estándar 1.1.1',
+    retentionStartEvent: 'CESE_LABORAL',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-08',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formato oficial de designación del líder del SG-SST con verificación de licencia y curso 50h/20h',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-004',
+    code: 'FT-SGSST-GEN-002',
+    title: 'Formato de Evaluación Inicial del SG-SST (Autoevaluación de Estándares Mínimos Res. 0312)',
+    system: 'SGSST',
+    processCode: 'GEN',
+    processName: 'General y Dirección',
+    typeCode: 'FT',
+    typeName: 'Formato',
+    originModule: '2.1.3 Evaluación Inicial Dec. 1072',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-25',
+    approvedDate: '2026-01-28',
+    lastUpdatedDate: '2026-01-28',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.16 • Res. 0312 de 2019 Art. 27 y Estándar 2.1.3',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-28',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formato normativo de autoevaluación de estándares mínimos y plan de mejora inicial',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-ft-003',
+    code: 'FT-SGSST-GEN-003',
+    title: 'Formato de Rendición de Cuentas Anual sobre el Desempeño en el SG-SST',
+    system: 'SGSST',
+    processCode: 'GEN',
+    processName: 'General y Dirección',
+    typeCode: 'FT',
+    typeName: 'Formato',
+    originModule: '2.3.1 Rendición de Cuentas',
+    responsibleRole: 'Líder SG-SST / Responsables con Rol SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-20',
+    approvedDate: '2026-01-25',
+    lastUpdatedDate: '2026-01-25',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'sst',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.8 Numeral 3 • Res. 0312 Estándar 2.3.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-25',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Checklist individual y consolidado de rendición de cuentas por cargo con rol SST',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-009',
-    code: 'AC-SGSST-COP-001',
-    title: 'Acta de Conformación, Elección y Posesión del COPASST Periodo 2026-2028',
+    code: 'FT-SGSST-COP-004',
+    title: 'Formato de Acta de Conformación, Elección y Reuniones Mensuales del COPASST / Vigía SST',
     system: 'SGSST',
     processCode: 'COP',
-    processName: 'COPASST',
-    typeCode: 'AC',
-    typeName: 'Acta',
+    processName: 'COPASST / Vigía SST',
+    typeCode: 'FT',
+    typeName: 'Formato',
     originModule: '1.1.6 Conformación COPASST',
-    responsibleRole: 'Presidente y Secretario COPASST',
-    authorName: 'Comisión Escrutadora',
-    approverName: 'Santiago Morales Gutiérrez',
+    responsibleRole: 'Presidente y Secretario COPASST / Vigía SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-10',
     approvedDate: '2026-01-11',
     lastUpdatedDate: '2026-01-11',
     currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'HIBRIDO',
-    physicalLocation: 'Libro de Actas COPASST / Carpeta AZ No. 1',
+    physicalLocation: 'Archivo Digital COPASST / Libro de Actas',
     originRouteTab: 'sst',
     retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 Numeral 7 • Res. 2013 de 1986',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.12 Numeral 7 • Res. 2013 de 1986 • Estándares 1.1.6 y 1.1.7',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
-    isControlledDocument: false,
+    isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
         approvedDate: '2026-01-11',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Acta formal de instalación con firmas de los 4 representantes principales y suplentes',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formato oficial de convocatoria, elección, acta de constitución y actas mensuales COPASST',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-010',
-    code: 'AC-SGSST-CCL-001',
-    title: 'Acta de Constitución y Elección del Comité de Convivencia Laboral (Res. 3461 de 2025)',
+    code: 'FT-SGSST-CCL-005',
+    title: 'Formato de Acta de Constitución y Reuniones Trimestrales del Comité de Convivencia Laboral (CCL)',
     system: 'SGSST',
     processCode: 'CCL',
-    processName: 'Convivencia',
-    typeCode: 'AC',
-    typeName: 'Acta',
+    processName: 'Convivencia Laboral',
+    typeCode: 'FT',
+    typeName: 'Formato',
     originModule: '1.1.8 Convivencia (CCL)',
     responsibleRole: 'Presidente y Secretario CCL',
-    authorName: 'Comisión de Elecciones',
-    approverName: 'Santiago Morales Gutiérrez',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-12',
     approvedDate: '2026-01-14',
     lastUpdatedDate: '2026-01-14',
@@ -641,228 +1232,192 @@ export const DEFAULT_CONTROLLED_DOCUMENTS: ControlledDocument[] = [
     physicalLocation: 'Archivo Confidencial CCL',
     originRouteTab: 'sst',
     retentionYears: 5,
-    retentionLegalBasis: 'Resolución 3461 de 2025 • Res. 652 de 2012',
+    retentionLegalBasis: 'Res. 652 y 1356 de 2012 • Ley 1010 de 2006 • Estándar 1.1.8',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'CONFIDENCIAL',
-    isControlledDocument: false,
-    versionHistory: [
-      {
-        version: '001',
-        approvedDate: '2026-01-14',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Constitución con firmas de confidencialidad de todos los miembros',
-        status: 'VIGENTE'
-      }
-    ]
-  },
-  {
-    id: 'doc-011',
-    code: 'PG-SGSST-CAP-001',
-    title: 'Programa Anual de Capacitación, Entrenamiento, Inducción y Aula Virtual',
-    system: 'SGSST',
-    processCode: 'CAP',
-    processName: 'Capacitación',
-    typeCode: 'PG',
-    typeName: 'Programa',
-    originModule: '1.2 Capacitación & Aula Virtual',
-    responsibleRole: 'Líder SG-SST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    reviewerName: 'COPASST',
-    approverName: 'Santiago Morales Gutiérrez',
-    createdDate: '2026-01-08',
-    approvedDate: '2026-01-12',
-    lastUpdatedDate: '2026-01-12',
-    currentVersion: '001',
-    status: 'VIGENTE',
-    storageSupport: 'DIGITAL_CLOUD',
-    originRouteTab: 'sst',
-    retentionYears: 20,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.11 y Art. 2.2.4.6.13 Numeral 3',
-    retentionStartEvent: 'CESE_LABORAL',
-    confidentiality: 'INTERNO',
     isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
-        approvedDate: '2026-01-12',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Cronograma anual de 12 actividades con aula virtual y certificados verificables',
+        approvedDate: '2026-01-14',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formato de constitución, acuerdos de confidencialidad y actas trimestrales del CCL',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-012',
-    code: 'RG-SGSST-CAP-001',
-    title: 'Registro de Certificados Digitales y Asistencias del Aula Virtual AGAE',
+    code: 'FT-SGSST-CAP-006',
+    title: 'Formato de Registro de Asistencia, Inducción y Certificación de Capacitación en SST',
     system: 'SGSST',
     processCode: 'CAP',
     processName: 'Capacitación',
-    typeCode: 'RG',
-    typeName: 'Registro',
+    typeCode: 'FT',
+    typeName: 'Formato',
     originModule: '1.2 Capacitación (Aula Virtual)',
     responsibleRole: 'Líder SG-SST',
-    authorName: 'Sistema Automatizado AGAE',
-    approverName: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-20',
     approvedDate: '2026-01-20',
-    lastUpdatedDate: '2026-02-19',
+    lastUpdatedDate: '2026-01-20',
     currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
-    originRouteTab: 'sst',
+    originRouteTab: 'capacitacion',
     retentionYears: 20,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.13 Numeral 3 (20 años obligatorios)',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.13 Numeral 3 (20 años obligatorios) • Estándares 1.2.1 y 1.2.2',
     retentionStartEvent: 'CESE_LABORAL',
     confidentiality: 'INTERNO',
-    isControlledDocument: false,
+    isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
         approvedDate: '2026-01-20',
-        approvedBy: 'Ing. Laura Moreno Cárdenas',
-        changeSummary: 'Emisión continua de certificados con código QR y verificación pública',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Planilla oficial de asistencia a capacitaciones y constancia de inducción/reinducción',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-013',
-    code: 'RG-SGSST-MED-001',
-    title: 'Registro Consolidado de Evaluaciones Médicas Ocupacionales y Perfil Sociodemográfico',
+    code: 'FT-SGSST-MED-007',
+    title: 'Formato Consolidado de Evaluaciones Médicas Ocupacionales y Perfil Sociodemográfico',
     system: 'SGSST',
     processCode: 'MED',
     processName: 'Medicina del Trabajo',
-    typeCode: 'RG',
-    typeName: 'Registro',
-    originModule: 'Expediente Digital de Trabajadores',
-    responsibleRole: 'Médico Especialista SST / IPS Ocupacional',
-    authorName: 'Dra. Sandra Milena Restrepo',
-    approverName: 'Líder SG-SST',
+    typeCode: 'FT',
+    typeName: 'Formato',
+    originModule: '3.1.4 Evaluaciones Médicas Ocupacionales',
+    responsibleRole: 'Médico Especialista SST / Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-15',
     approvedDate: '2026-01-18',
     lastUpdatedDate: '2026-01-18',
     currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
-    originRouteTab: 'workers',
+    originRouteTab: 'sst',
     retentionYears: 20,
     retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.13 Numeral 1 (20 años posteriores al cese)',
     retentionStartEvent: 'CESE_LABORAL',
     confidentiality: 'MEDICA_RESTRINGIDA',
-    isControlledDocument: false,
+    isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
         approvedDate: '2026-01-18',
-        approvedBy: 'Dra. Sandra Milena Restrepo',
-        changeSummary: 'Conceptos de aptitud médica de ingreso y periódicos',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Control de conceptos de aptitud médica, restricciones y descripción sociodemográfica',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-014',
-    code: 'RG-SGSST-EPP-001',
-    title: 'Registro Digital de Entrega, Reposición y Dotación de Elementos de Protección Personal',
+    code: 'FT-SGSST-EPP-008',
+    title: 'Formato de Entrega, Reposición y Dotación de Elementos de Protección Personal (EPP)',
     system: 'SGSST',
     processCode: 'EPP',
     processName: 'Elementos de Protección',
-    typeCode: 'RG',
-    typeName: 'Registro',
+    typeCode: 'FT',
+    typeName: 'Formato',
     originModule: 'Expediente Digital de Trabajadores',
-    responsibleRole: 'Líder SG-SST / Supervisor de Patio',
-    authorName: 'Juan Carlos Pérez',
-    approverName: 'Líder SG-SST',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-20',
     approvedDate: '2026-01-20',
-    lastUpdatedDate: '2026-02-15',
+    lastUpdatedDate: '2026-01-20',
     currentVersion: '001',
     status: 'VIGENTE',
     storageSupport: 'DIGITAL_CLOUD',
     originRouteTab: 'workers',
     retentionYears: 20,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.13 Numeral 4 (20 años posteriores al cese)',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.13 Numeral 4 (20 años posteriores al cese) • Estándar 4.2.6',
     retentionStartEvent: 'CESE_LABORAL',
     confidentiality: 'INTERNO',
-    isControlledDocument: false,
+    isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
         approvedDate: '2026-01-20',
-        approvedBy: 'Ing. Laura Moreno Cárdenas',
-        changeSummary: 'Control de firmas electrónicas de entrega de cascos, botas y guantes',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formato individual de constancia firmada de suministro y reposición de EPP',
         status: 'VIGENTE'
       }
     ]
   },
   {
     id: 'doc-015',
-    code: 'FT-SGSST-INS-001',
-    title: 'Lista de Chequeo para Inspecciones Locativas, Vehiculares y de Equipos',
+    code: 'FT-SGSST-INS-009',
+    title: 'Formato Lista de Chequeo para Inspecciones de Seguridad, Instalaciones, Máquinas y Equipos',
     system: 'SGSST',
     processCode: 'INS',
-    processName: 'Inspecciones',
+    processName: 'Inspecciones y Control',
     typeCode: 'FT',
     typeName: 'Formato',
     originModule: '4.1.4 Inspecciones y Mantenimiento',
     responsibleRole: 'Líder SG-SST / COPASST',
-    authorName: 'Ing. Laura Moreno Cárdenas',
-    approverName: 'Santiago Morales Gutiérrez',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
     createdDate: '2026-01-15',
     approvedDate: '2026-01-18',
     lastUpdatedDate: '2026-01-18',
-    currentVersion: '002',
-    status: 'VIGENTE',
-    storageSupport: 'DIGITAL_CLOUD',
-    originRouteTab: 'sst',
-    retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.24',
-    retentionStartEvent: 'FECHA_EMISION',
-    confidentiality: 'INTERNO',
-    isControlledDocument: true,
-    versionHistory: [
-      {
-        version: '002',
-        approvedDate: '2026-01-18',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Inclusión de verificación de extintores y botiquines',
-        status: 'VIGENTE'
-      }
-    ]
-  },
-  {
-    id: 'doc-016',
-    code: 'PL-SGSST-EME-001',
-    title: 'Plan de Prevención, Preparación y Respuesta ante Emergencias y Contingencias',
-    system: 'SGSST',
-    processCode: 'EME',
-    processName: 'Emergencias',
-    typeCode: 'PL',
-    typeName: 'Plan',
-    originModule: '5.1.1 Plan de Emergencias',
-    responsibleRole: 'Coordinador de Brigada / Líder SST',
-    authorName: 'Sgto. Andrés Felipe Salazar',
-    approverName: 'Santiago Morales Gutiérrez',
-    createdDate: '2026-01-10',
-    approvedDate: '2026-01-15',
-    lastUpdatedDate: '2026-01-15',
     currentVersion: '001',
     status: 'VIGENTE',
-    storageSupport: 'HIBRIDO',
-    physicalLocation: 'Punto de Encuentro / Garita Principal',
-    originRouteTab: 'sst',
+    storageSupport: 'DIGITAL_CLOUD',
+    originRouteTab: 'inspecciones',
     retentionYears: 5,
-    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.25',
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.24 • Res. 0312 Estándares 4.2.4 y 4.2.5',
     retentionStartEvent: 'FECHA_EMISION',
     confidentiality: 'INTERNO',
     isControlledDocument: true,
     versionHistory: [
       {
         version: '001',
-        approvedDate: '2026-01-15',
-        approvedBy: 'Santiago Morales Gutiérrez',
-        changeSummary: 'Análisis de vulnerabilidad, directorio de emergencias y rutas de evacuación',
+        approvedDate: '2026-01-18',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formatos de inspección locativa, extintores, botiquines, equipos y mantenimiento preventivo',
+        status: 'VIGENTE'
+      }
+    ]
+  },
+  {
+    id: 'doc-018',
+    code: 'FT-SGSST-MEJ-010',
+    title: 'Formato Matriz de Acciones Preventivas, Correctivas y de Mejora (ACPM)',
+    system: 'SGSST',
+    processCode: 'MEJ',
+    processName: 'Mejoramiento Continuo',
+    typeCode: 'FT',
+    typeName: 'Formato',
+    originModule: '7.1.1 Matriz Central ACPM',
+    responsibleRole: 'Líder SG-SST',
+    authorName: 'Responsable del SG-SST',
+    approverName: 'Representante Legal',
+    createdDate: '2026-01-22',
+    approvedDate: '2026-01-25',
+    lastUpdatedDate: '2026-01-25',
+    currentVersion: '001',
+    status: 'VIGENTE',
+    storageSupport: 'DIGITAL_CLOUD',
+    digitalPath: '/documentos/FT-SGSST-MEJ-010.pdf',
+    originRouteTab: 'acpm',
+    retentionYears: 5,
+    retentionLegalBasis: 'Dec. 1072/15 Art. 2.2.4.6.33 y 2.2.4.6.34 • Res. 0312/19 Art. 30 y Estándar 7.1.1',
+    retentionStartEvent: 'FECHA_EMISION',
+    confidentiality: 'INTERNO',
+    isControlledDocument: true,
+    versionHistory: [
+      {
+        version: '001',
+        approvedDate: '2026-01-25',
+        approvedBy: 'Representante Legal',
+        changeSummary: 'Formato estandarizado de seguimiento a hallazgos, causas raíz y cierre de eficacia ACPM',
         status: 'VIGENTE'
       }
     ]
@@ -898,7 +1453,8 @@ export const calculateDocumentMetrics = (documents: ControlledDocument[]): Docum
 };
 
 // ----------------------------------------------------------------------------
-// 7. GENERADOR AUTOMÁTICO DE CÓDIGOS DOCUMENTALES SEGUROS
+// 7. GENERADOR AUTOMÁTICO Y ESTRUCTURADO DE CÓDIGOS DOCUMENTALES
+//    Secuencia lógica por Tipo Documental + Sistema ([TIPO]-[SISTEMA]-[PROCESO]-[SEQ])
 // ----------------------------------------------------------------------------
 export const generateNextDocumentCode = (
   typeCode: string,
@@ -907,17 +1463,22 @@ export const generateNextDocumentCode = (
   existingDocs: ControlledDocument[],
   customConsecutive?: number
 ): string => {
-  const prefix = `${typeCode.toUpperCase()}-${systemCode.toUpperCase()}-${processCode.toUpperCase()}`;
-  
+  const cleanType = typeCode.toUpperCase();
+  const cleanSystem = systemCode.toUpperCase();
+  const cleanProcess = processCode.toUpperCase();
+  const fullPrefix = `${cleanType}-${cleanSystem}-${cleanProcess}`;
+  const typeSystemPrefix = `${cleanType}-${cleanSystem}-`;
+
   if (customConsecutive && customConsecutive > 0) {
-    return `${prefix}-${customConsecutive.toString().padStart(3, '0')}`;
+    return `${fullPrefix}-${customConsecutive.toString().padStart(3, '0')}`;
   }
 
-  // Find all existing docs with this prefix
-  const matching = existingDocs.filter(d => d.code.startsWith(prefix));
-  
+  // Buscar el mayor consecutivo dentro de la misma categoría documental (ej: PO-SGSST-..., PR-SGSST-..., FT-SGSST-...)
+  // para mantener un orden secuencial estructurado sin repetir consecutivos por tipo
+  const matchingSeries = existingDocs.filter(d => (d.code || '').toUpperCase().startsWith(typeSystemPrefix));
+
   let maxSeq = 0;
-  matching.forEach(d => {
+  matchingSeries.forEach(d => {
     const parts = d.code.split('-');
     const seqStr = parts[parts.length - 1];
     const seqNum = parseInt(seqStr, 10);
@@ -927,25 +1488,52 @@ export const generateNextDocumentCode = (
   });
 
   const nextSeq = (maxSeq + 1).toString().padStart(3, '0');
-  return `${prefix}-${nextSeq}`;
+  return `${fullPrefix}-${nextSeq}`;
 };
 
 // ----------------------------------------------------------------------------
-// 8. ESTADO INICIAL DEL GESTOR DOCUMENTAL
+// 8. CONSTRUCTOR DE LISTADO MAESTRO INSTITUCIONAL PARA EMPRESAS CLIENTES
+// ----------------------------------------------------------------------------
+export function createCleanInstitutionalDocuments(
+  sstLeaderName?: string,
+  legalRepName?: string
+): ControlledDocument[] {
+  const cleanLeader = sstLeaderName?.trim() || 'Responsable del SG-SST';
+  const cleanLegal = legalRepName?.trim() || 'Representante Legal';
+
+  return DEFAULT_CONTROLLED_DOCUMENTS.map(d => {
+    const isLegalResponsible =
+      d.typeCode === 'PO' ||
+      d.code === 'FT-SGSST-GEN-001' ||
+      d.code === 'PL-SGSST-PLA-002';
+
+    return {
+      ...d,
+      processId: d.processCode,
+      documentTypeId: d.typeCode,
+      responsibleRole: isLegalResponsible ? cleanLegal : cleanLeader,
+      responsible: isLegalResponsible ? cleanLegal : cleanLeader,
+      authorName: cleanLeader,
+      approverName: cleanLegal,
+      createdAt: d.createdDate,
+      updatedAt: d.lastUpdatedDate,
+      retentionBasis: d.retentionLegalBasis,
+      isMandatory20Years: d.retentionYears >= 20,
+      isExternal: Boolean(d.isExternalDocument),
+      versionHistory: d.versionHistory.map(vh => ({
+        ...vh,
+        approvedBy: cleanLegal
+      }))
+    };
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 9. ESTADO INICIAL DEL GESTOR DOCUMENTAL
 // ----------------------------------------------------------------------------
 export const INITIAL_DOCUMENT_MANAGEMENT_STATE: DocumentManagementState = {
   procedure: DEFAULT_CONTROL_PROCEDURE,
-  documents: DEFAULT_CONTROLLED_DOCUMENTS.map(d => ({
-    ...d,
-    processId: d.processCode,
-    documentTypeId: d.typeCode,
-    responsible: d.responsibleRole,
-    createdAt: d.createdDate,
-    updatedAt: d.lastUpdatedDate,
-    retentionBasis: d.retentionLegalBasis,
-    isMandatory20Years: d.retentionYears >= 20,
-    isExternal: Boolean(d.isExternalDocument)
-  })),
+  documents: createCleanInstitutionalDocuments(),
   typeCatalog: DEFAULT_DOCUMENT_TYPES.map(t => ({ ...t, id: t.code, prefix: t.code, isActive: true })),
   typesCatalog: DEFAULT_DOCUMENT_TYPES.map(t => ({ ...t, id: t.code, prefix: t.code, isActive: true })),
   processCatalog: DEFAULT_DOCUMENT_PROCESSES.map(p => ({ ...p, id: p.code, isActive: true })),

@@ -1,5 +1,6 @@
 import { HUELLA_CARBONO_PRECIO_MES } from './plan-rules';
 import { evaluarAltura, formatoAltura } from './alturas';
+import { getOfficialCiiuByCode } from './ciiu-official-data';
 import {
   CompanyCharacterization,
   StructuredVariablesRecord,
@@ -8,7 +9,8 @@ import {
   RequirementEvaluation,
   ModuleEvaluation,
   CommercialProposal,
-  CharacterizationVersion
+  CharacterizationVersion,
+  SstNormativeClassification
 } from '@/types/characterization';
 import { ModuleType, PesvLevel, SstStandardCount } from '@/types';
 
@@ -16,163 +18,484 @@ import { ModuleType, PesvLevel, SstStandardCount } from '@/types';
 // 1. CONVERTIDOR DE CARACTERIZACIÓN A VARIABLES ESTRUCTURADAS
 // ==============================================================
 export function extractStructuredVariables(c: CompanyCharacterization): StructuredVariablesRecord {
-  const { identification, size, operational, highRisk, environmental, pesv, iso, sst } = c;
+  const identification = c?.identification || ({} as CompanyCharacterization['identification']);
+  const size = c?.size || ({} as CompanyCharacterization['size']);
+  const operational = c?.operational || ({} as CompanyCharacterization['operational']);
+  const highRisk = c?.highRisk || ({} as CompanyCharacterization['highRisk']);
+  const environmental = c?.environmental || ({} as CompanyCharacterization['environmental']);
+  const pesv = c?.pesv || ({ utilizaVehiculosParaActividades: false } as CompanyCharacterization['pesv']);
+  const iso = c?.iso || ({} as CompanyCharacterization['iso']);
+  const sst = c?.sst || ({ claseRiesgoArl: 1 } as CompanyCharacterization['sst']);
 
-  const totalVehicles = pesv.utilizaVehiculosParaActividades && pesv.detallesPesv 
-    ? pesv.detallesPesv.numeroVehiculosTotal 
-    : 0;
-  
-  const totalDrivers = pesv.utilizaVehiculosParaActividades && pesv.detallesPesv
-    ? pesv.detallesPesv.numeroConductoresTotal
+  const rawVehicles = Number(pesv?.numeroVehiculosTotal ?? pesv?.detallesPesv?.numeroVehiculosTotal ?? 0) || 0;
+  const rawDrivers = Number(pesv?.numeroConductoresTotal ?? pesv?.detallesPesv?.numeroConductoresTotal ?? 0) || 0;
+  const hasVehiclesActive = Boolean(pesv?.utilizaVehiculosParaActividades || rawVehicles > 0 || rawDrivers > 0);
+
+  const totalVehicles = hasVehiclesActive ? rawVehicles : 0;
+  const totalDrivers = hasVehiclesActive ? rawDrivers : 0;
+
+  const heavyVehicles = hasVehiclesActive
+    ? (Number(pesv?.detallesPesv?.tiposFlota?.vehiculosPesados) || 0)
     : 0;
 
-  const heavyVehicles = pesv.utilizaVehiculosParaActividades && pesv.detallesPesv
-    ? pesv.detallesPesv.tiposFlota.vehiculosPesados
+  const motorcycles = hasVehiclesActive
+    ? (Number(pesv?.detallesPesv?.tiposFlota?.motocicletas) || 0)
     : 0;
 
-  const motorcycles = pesv.utilizaVehiculosParaActividades && pesv.detallesPesv
-    ? pesv.detallesPesv.tiposFlota.motocicletas
-    : 0;
-
-  const isTransportMission = pesv.utilizaVehiculosParaActividades && pesv.detallesPesv
-    ? pesv.detallesPesv.misionOrganizacional === 'TRANSPORTE_BIENES_PERSONAS'
+  const isTransportMission = hasVehiclesActive
+    ? (pesv?.esActividadPrincipalTransporte !== undefined
+        ? Boolean(pesv.esActividadPrincipalTransporte)
+        : pesv?.detallesPesv?.misionOrganizacional === 'TRANSPORTE_BIENES_PERSONAS')
     : false;
 
-  const respelKg = environmental.generaResiduosPeligrosos && environmental.detallesRespel
-    ? environmental.detallesRespel.volumenKgMes
+  const respelKg = environmental?.generaResiduosPeligrosos
+    ? (Number(environmental?.detallesRespel?.volumenKgMes) || 0)
     : 0;
 
   // Composite label of operations
   const operationsArray: string[] = [];
-  if (operational.actividadesAdministrativas) operationsArray.push('Administrativa');
-  if (operational.actividadesOperativas) operationsArray.push('Operativa');
-  if (operational.actividadesProductivas) operationsArray.push('Productiva');
-  if (operational.actividadesLogisticas) operationsArray.push('Logística');
-  if (operational.transporte) operationsArray.push('Transporte');
-  if (operational.trabajoEnCampo) operationsArray.push('Campo');
+  if (operational?.actividadesAdministrativas) operationsArray.push('Administrativa');
+  if (operational?.actividadesOperativas) operationsArray.push('Operativa');
+  if (operational?.actividadesProductivas) operationsArray.push('Productiva');
+  if (operational?.actividadesLogisticas) operationsArray.push('Logística');
+  if (operational?.transporte) operationsArray.push('Transporte');
+  if (operational?.trabajoEnCampo) operationsArray.push('Campo');
 
   return {
-    numero_trabajadores: size.totalTrabajadores,
-    numero_trabajadores_directos: size.trabajadoresDirectos,
-    numero_contratistas: size.contratistas,
-    numero_sedes: size.numeroSedes,
-    codigo_ciiu: identification.codigoCiiu,
-    clase_riesgo_arl: sst.claseRiesgoArl,
-    sector_economico: identification.sectorEconomico,
+    numero_trabajadores: Number(size?.totalTrabajadores) || 0,
+    numero_trabajadores_directos: Number(size?.trabajadoresDirectos) || 0,
+    numero_contratistas: Number(size?.contratistas) || 0,
+    numero_sedes: Number(size?.numeroSedes) || 1,
+    codigo_ciiu: identification?.codigoCiiu || '',
+    clase_riesgo_arl: (sst?.claseRiesgoArl || 1) as 1 | 2 | 3 | 4 | 5,
+    sector_economico: identification?.sectorEconomico || 'SERVICIOS',
     
-    tiene_turnos: size.tieneTurnos,
-    tiene_trabajo_nocturno: size.tieneTrabajoNocturno,
-    tiene_trabajadores_remotos: size.tieneTrabajadoresRemotos,
-    tiene_trabajadores_campo: size.tieneTrabajadoresEnCampo,
-    tiene_contratistas: size.contratistas > 0,
+    tiene_turnos: Boolean(size?.tieneTurnos),
+    tiene_trabajo_nocturno: Boolean(size?.tieneTrabajoNocturno),
+    tiene_trabajadores_remotos: Boolean(size?.tieneTrabajadoresRemotos),
+    tiene_trabajadores_campo: Boolean(size?.tieneTrabajadoresEnCampo),
+    tiene_contratistas: (Number(size?.contratistas) || 0) > 0,
     
-    trabajo_alturas: highRisk.trabajoAlturas,
-    altura_maxima_metros: highRisk.detallesAlturas?.alturaMaximaMetros ?? 0,
-    trabajo_caliente: !!highRisk.trabajoCaliente,
-    espacios_confinados: highRisk.espaciosConfinados,
-    manejo_sustancias_quimicas: highRisk.manejoSustanciasQuimicas,
-    manejo_maquinaria_pesada: highRisk.manejoMaquinaria,
-    trabajo_via_publica: operational.trabajoViaPublica,
+    trabajo_alturas: Boolean(highRisk?.trabajoAlturas),
+    altura_maxima_metros: Number(highRisk?.detallesAlturas?.alturaMaximaMetros) || 0,
+    trabajo_caliente: Boolean(highRisk?.trabajoCaliente),
+    espacios_confinados: Boolean(highRisk?.espaciosConfinados),
+    manejo_sustancias_quimicas: Boolean(highRisk?.manejoSustanciasQuimicas),
+    manejo_maquinaria_pesada: Boolean(highRisk?.manejoMaquinaria),
+    trabajo_via_publica: Boolean(operational?.trabajoViaPublica),
     
-    genera_residuos_ordinarios: environmental.generaResiduosOrdinarios,
-    genera_residuos_aprovechables: environmental.generaResiduosAprovechables,
-    genera_respel: environmental.generaResiduosPeligrosos,
+    genera_residuos_ordinarios: Boolean(environmental?.generaResiduosOrdinarios),
+    genera_residuos_aprovechables: Boolean(environmental?.generaResiduosAprovechables),
+    genera_respel: Boolean(environmental?.generaResiduosPeligrosos),
     respel_kg_mes: respelKg,
-    genera_raee: environmental.generaRaee,
-    maneja_baterias: environmental.generaManejaBaterias,
-    genera_aceites_usados: environmental.generaAceitesUsados,
-    utiliza_combustibles: environmental.utilizaCombustibles,
-    consume_agua: environmental.consumeAgua,
-    tiene_vertimientos: environmental.generaVertimientos,
-    tipo_vertimiento: environmental.generaVertimientos && environmental.detallesVertimientos 
+    genera_raee: Boolean(environmental?.generaRaee),
+    maneja_baterias: Boolean(environmental?.generaManejaBaterias),
+    genera_aceites_usados: Boolean(environmental?.generaAceitesUsados),
+    utiliza_combustibles: Boolean(environmental?.utilizaCombustibles),
+    consume_agua: Boolean(environmental?.consumeAgua),
+    tiene_vertimientos: Boolean(environmental?.generaVertimientos),
+    tipo_vertimiento: environmental?.generaVertimientos && environmental?.detallesVertimientos?.tipoVertimiento
       ? environmental.detallesVertimientos.tipoVertimiento 
       : 'NO_APLICA',
-    tiene_emisiones_atmosfericas: environmental.generaEmisionesAtmosfericas,
-    tiene_permisos_ambientales: environmental.tienePermisosAmbientales,
-    tiene_licencias_ambientales: environmental.tieneLicenciasAmbientales,
-    tiene_reportes_rua: environmental.tieneRegistrosReportesAmbientales,
+    tiene_emisiones_atmosfericas: Boolean(environmental?.generaEmisionesAtmosfericas),
+    tiene_permisos_ambientales: Boolean(environmental?.tienePermisosAmbientales),
+    tiene_licencias_ambientales: Boolean(environmental?.tieneLicenciasAmbientales),
+    tiene_reportes_rua: Boolean(environmental?.tieneRegistrosReportesAmbientales),
     
-    tiene_vehiculos: pesv.utilizaVehiculosParaActividades,
+    tiene_vehiculos: hasVehiclesActive,
     mision_transporte: isTransportMission,
     total_vehiculos: totalVehicles,
     total_conductores: totalDrivers,
     vehiculos_pesados: heavyVehicles,
     motocicletas: motorcycles,
-    transporte_mercancias: pesv.utilizaVehiculosParaActividades && !!pesv.detallesPesv?.operaciones.transporteMercancias,
-    transporte_pasajeros: pesv.utilizaVehiculosParaActividades && !!pesv.detallesPesv?.operaciones.transportePasajeros,
-    transporte_quimicos_peligrosos: pesv.utilizaVehiculosParaActividades && !!pesv.detallesPesv?.operaciones.transporteSustanciasPeligrosas,
+    transporte_mercancias: Boolean(hasVehiclesActive && pesv?.detallesPesv?.operaciones?.transporteMercancias),
+    transporte_pasajeros: Boolean(hasVehiclesActive && pesv?.detallesPesv?.operaciones?.transportePasajeros),
+    transporte_quimicos_peligrosos: Boolean(hasVehiclesActive && pesv?.detallesPesv?.operaciones?.transporteSustanciasPeligrosas),
     
-    tiene_iso_9001: iso.tieneIso9001,
-    tiene_iso_14001: iso.tieneIso14001,
-    tiene_iso_45001: iso.tieneIso45001,
-    sistema_integrado: iso.tieneSistemaIntegrado,
-    desea_certificarse: iso.deseaCertificarse,
+    tiene_iso_9001: Boolean(iso?.tieneIso9001),
+    tiene_iso_14001: Boolean(iso?.tieneIso14001),
+    tiene_iso_45001: Boolean(iso?.tieneIso45001),
+    sistema_integrado: Boolean(iso?.tieneSistemaIntegrado),
+    desea_certificarse: Boolean(iso?.deseaCertificarse),
     
+    // UPA (Resolución 0312 de 2019 Art. 7 y 8)
+    es_upa: Boolean(
+      identification?.esUnidadProduccionAgropecuaria ??
+      (identification?.sectorEconomico === 'AGROPECUARIO' || (identification?.codigoCiiu && (identification.codigoCiiu.startsWith('01') || identification.codigoCiiu.startsWith('02') || identification.codigoCiiu.startsWith('03'))))
+    ),
+    trabajadores_permanentes_upa: size?.trabajadoresPermanentesUpa ?? identification?.trabajadoresPermanentesUpa,
+
     tipo_operacion: operationsArray.join(' + ') || 'Administrativa'
   };
 }
 
 // ==============================================================
-// 2. CÁLCULO DE ESTÁNDARES SST (Resolución 0312 de 2019)
+// 2. CÁLCULO Y CLASIFICACIÓN DE ESTÁNDARES SST (Resolución 0312 de 2019)
 // ==============================================================
-export function calculateSstStandardsCount(workers: number, risk: 1 | 2 | 3 | 4 | 5): SstStandardCount {
-  // Regla estricta Resolución 0312 de 2019:
-  // Si la empresa tiene Riesgo IV o V, OBLIGATORIAMENTE le aplican los 60 Estándares, sin importar cuántos trabajadores tenga!
-  if (risk >= 4) {
-    return 60;
-  }
-  // Si Riesgo es I, II o III:
-  if (workers <= 10) {
-    return 7;
-  }
-  if (workers <= 50) {
-    return 21;
-  }
-  return 60;
+
+export interface DetermineSstParams {
+  workers: number;
+  risk: 1 | 2 | 3 | 4 | 5;
+  isUpa?: boolean;
+  permanentWorkersUpa?: number;
+  economicSector?: string;
+  ciiuCode?: string;
+  economicActivity?: string;
+  organizationType?: string;
 }
 
-/** Explicación legal del grupo de estándares que aplica (Res. 0312 de 2019). */
-export function explainSstStandards(workers: number, risk: number): { count: SstStandardCount; article: string; reason: string } {
-  const riesgo = ['I', 'II', 'III', 'IV', 'V'][risk - 1] ?? String(risk);
-  if (risk >= 4) {
-    return {
-      count: 60,
-      article: 'Res. 0312 de 2019, Art. 16',
-      reason: `Clase de riesgo ${riesgo}: las empresas con riesgo IV o V deben cumplir los 60 estándares sin importar su número de trabajadores.`,
-    };
+/**
+ * Determina rigurosamente la categoría y estándares aplicables según la Resolución 0312 de 2019.
+ * Lee de la caracterización: Código CIIU, Actividad económica, Clase de riesgo I-V,
+ * Número total de trabajadores y Tipo de organización.
+ * El CIIU permite identificar y validar la actividad económica y su correspondencia con la clase de riesgo,
+ * pero no se utiliza por sí solo para determinar la cantidad de estándares.
+ * Cumple con los casos normativos:
+ * 1. <= 10 trab, riesgo I-III (Art. 3) -> 7 estándares
+ * 2. UPA <= 10 trab permanentes, riesgo I-III (Art. 7) -> 3 criterios específicos
+ * 3. 11 a 50 trab, riesgo I-III (Art. 9) -> 21 estándares
+ * 4. <= 10 trab, riesgo IV-V (Art. 8 -> Cap. III / Art. 16) -> 60 estándares
+ * 5. 11 a 50 trab, riesgo IV-V (Art. 15 -> Cap. III / Art. 16) -> 60 estándares
+ * 6. > 50 trab, cualquier riesgo (Art. 16) -> 60 estándares
+ * 7. UPA <= 10 trab permanentes, riesgo IV-V (Art. 8 -> Cap. III / Art. 16) -> 60 estándares
+ * 8. UPA 11 a 50 trab permanentes:
+ *    - Riesgo I-III: Art. 9 -> 21 estándares
+ *    - Riesgo IV-V: Art. 15 -> Cap. III / Art. 16 -> 60 estándares
+ */
+export function determineSstCategory(params: DetermineSstParams | CompanyCharacterization): SstNormativeClassification {
+  let workers = 0;
+  let risk: 1 | 2 | 3 | 4 | 5 = 1;
+  let isUpa = false;
+  let permanentWorkersUpa: number | undefined;
+  let ciiuCode = '';
+  let economicActivity = '';
+  let organizationType = 'SAS';
+
+  if ('identification' in params && 'size' in params && 'sst' in params) {
+    const c = params as CompanyCharacterization;
+    workers = Number(c.size?.totalTrabajadores) || 1;
+    const rawRisk = c.sst?.claseRiesgoArl ?? c.identification?.claseRiesgoArl ?? 1;
+    risk = (typeof rawRisk === 'number'
+      ? Math.max(1, Math.min(5, rawRisk))
+      : rawRisk === 'I' ? 1 : rawRisk === 'II' ? 2 : rawRisk === 'III' ? 3 : rawRisk === 'IV' ? 4 : 5) as 1 | 2 | 3 | 4 | 5;
+
+    ciiuCode = (c.identification?.codigoCiiu || '').trim();
+    const officialCiiu = getOfficialCiiuByCode(ciiuCode);
+    economicActivity = (c.identification?.actividadEconomicaPrincipal || officialCiiu?.description || '').trim();
+    organizationType = c.identification?.tipoOrganizacion || 'SAS';
+
+    // UPA aplica únicamente cuando la organización ha sido declarada como Unidad de Producción Agropecuaria
+    isUpa = Boolean(
+      c.identification?.esUnidadProduccionAgropecuaria === true ||
+      c.size?.esUnidadProduccionAgropecuaria === true
+    );
+    permanentWorkersUpa = c.size?.trabajadoresPermanentesUpa ?? c.identification?.trabajadoresPermanentesUpa;
+  } else {
+    const p = params as DetermineSstParams;
+    workers = Number(p.workers) || 1;
+    risk = (p.risk >= 1 && p.risk <= 5 ? p.risk : 1) as 1 | 2 | 3 | 4 | 5;
+    ciiuCode = (p.ciiuCode || '').trim();
+    const officialCiiu = getOfficialCiiuByCode(ciiuCode);
+    economicActivity = (p.economicActivity || officialCiiu?.description || '').trim();
+    organizationType = p.organizationType || 'SAS';
+    isUpa = Boolean(p.isUpa === true);
+    permanentWorkersUpa = p.permanentWorkersUpa;
   }
-  if (workers <= 10) {
+
+  // Validación del CIIU frente a la actividad económica y la clase de riesgo (Decreto 768 de 2022)
+  const officialCiiu = getOfficialCiiuByCode(ciiuCode);
+  const ciiuDefaultRisk = officialCiiu?.defaultRisk;
+  const ciiuMatchesRisk = ciiuDefaultRisk ? ciiuDefaultRisk === risk : true;
+  const romanRisk = (['I', 'II', 'III', 'IV', 'V'][risk - 1] || 'I') as 'I' | 'II' | 'III' | 'IV' | 'V';
+  const romanDefaultRisk = ciiuDefaultRisk ? (['I', 'II', 'III', 'IV', 'V'][ciiuDefaultRisk - 1] || 'I') : undefined;
+
+  const ciiuValidationNote = officialCiiu
+    ? (ciiuMatchesRisk
+        ? `CIIU ${officialCiiu.code} (${officialCiiu.description}) validado con Clase de Riesgo ${romanRisk} conforme al Decreto 768 de 2022.`
+        : `CIIU ${officialCiiu.code} (${officialCiiu.description}) tiene riesgo de referencia Clase ${romanDefaultRisk} (Dec. 768/2022); se clasifica con la Clase de Riesgo ${romanRisk} declarada para el centro de trabajo.`)
+    : (ciiuCode
+        ? `CIIU ${ciiuCode}${economicActivity ? ` - ${economicActivity}` : ''} registrado con Clase de Riesgo ${romanRisk}.`
+        : `Actividad económica pendiente de código CIIU; se clasifica con Clase de Riesgo ${romanRisk} y ${workers} trabajador(es).`);
+
+  // En UPAs la norma toma como base los trabajadores vinculados de forma permanente
+  const effectiveWorkers = (isUpa && permanentWorkersUpa !== undefined && permanentWorkersUpa > 0)
+    ? permanentWorkersUpa
+    : workers;
+
+  const makeResult = (base: {
+    caseNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+    standardsCount: SstStandardCount;
+    primaryArticle: 'Artículo 3' | 'Artículo 7' | 'Artículo 8' | 'Artículo 9' | 'Artículo 15' | 'Artículo 16';
+    normativeReference: string;
+    categoryTitle: string;
+    isUpa: boolean;
+    applicableSet: 'ART_3_STANDARDS' | 'ART_7_CRITERIA' | 'ART_9_STANDARDS' | 'ART_16_STANDARDS';
+    justification: string;
+    verificationNotes: string;
+  }): SstNormativeClassification => {
+    const isRemission = base.primaryArticle === 'Artículo 8' || base.primaryArticle === 'Artículo 15';
+    const chapter = (base.primaryArticle === 'Artículo 3' || base.primaryArticle === 'Artículo 7')
+      ? 'Capítulo I'
+      : base.primaryArticle === 'Artículo 9'
+      ? 'Capítulo II'
+      : 'Capítulo III';
+
     return {
-      count: 7,
-      article: 'Res. 0312 de 2019, Art. 3',
-      reason: `${workers} trabajador(es) y clase de riesgo ${riesgo}: empresas de 10 o menos trabajadores con riesgo I, II o III.`,
+      ...base,
+      articleTitle: base.primaryArticle,
+      chapter,
+      isRemission,
+      riskClass: romanRisk,
+      workersCount: effectiveWorkers,
+      ciiuCode: officialCiiu?.code || ciiuCode,
+      economicActivity: economicActivity || officialCiiu?.description || '',
+      organizationType,
+      ciiuDefaultRisk,
+      ciiuMatchesRisk,
+      ciiuValidationNote,
+      legalJustification: base.justification
     };
+  };
+
+  // Caso 6: Más de 50 trabajadores, cualquier clase de riesgo (Art. 16)
+  if (effectiveWorkers > 50) {
+    return makeResult({
+      caseNumber: 6,
+      standardsCount: 60,
+      primaryArticle: 'Artículo 16',
+      normativeReference: 'Resolución 0312 de 2019, Artículo 16',
+      categoryTitle: isUpa
+        ? 'Unidades de Producción Agropecuaria con más de 50 trabajadores permanentes (Cualquier clase de riesgo)'
+        : 'Empresas de más de 50 trabajadores (Cualquier clase de riesgo)',
+      isUpa,
+      applicableSet: 'ART_16_STANDARDS',
+      justification: `Cuenta con ${effectiveWorkers} trabajadores. Las empresas y UPAs de más de cincuenta (50) trabajadores deben cumplir los 60 estándares señalados en el Capítulo III (Art. 16), independientemente de la clase de riesgo.`,
+      verificationNotes: 'Tabla de Valores y Calificación del Artículo 27 (Ciclos Planear, Hacer, Verificar y Actuar).'
+    });
   }
-  if (workers <= 50) {
-    return {
-      count: 21,
-      article: 'Res. 0312 de 2019, Art. 9',
-      reason: `${workers} trabajadores y clase de riesgo ${riesgo}: empresas de 11 a 50 trabajadores con riesgo I, II o III.`,
-    };
+
+  // Clasificación para Unidades de Producción Agropecuaria (UPA):
+  if (isUpa) {
+    // Caso 2: UPA de hasta 10 trabajadores permanentes, riesgo I, II o III (Art. 7)
+    if (effectiveWorkers <= 10 && risk <= 3) {
+      return makeResult({
+        caseNumber: 2,
+        standardsCount: 3,
+        primaryArticle: 'Artículo 7',
+        normativeReference: 'Resolución 0312 de 2019, Artículo 7',
+        categoryTitle: 'Unidades de Producción Agropecuaria (UPA) de hasta 10 trabajadores permanentes, riesgo I, II o III',
+        isUpa: true,
+        applicableSet: 'ART_7_CRITERIA',
+        justification: `Unidad de producción agropecuaria con ${effectiveWorkers} trabajador(es) permanente(s) en clase de riesgo ${romanRisk}. Aplican de forma exclusiva los tres (3) criterios específicos establecidos en el artículo 7 (no aplica automáticamente el artículo 3).`,
+        verificationNotes: '3 criterios específicos de protección, prevención de ATEL y control de peligros agropecuarios (Art. 7).'
+      });
+    }
+
+    // Caso 7: UPA de hasta 10 trabajadores permanentes, riesgo IV o V (Art. 8)
+    if (effectiveWorkers <= 10 && risk >= 4) {
+      return makeResult({
+        caseNumber: 7,
+        standardsCount: 60,
+        primaryArticle: 'Artículo 8',
+        normativeReference: 'Resolución 0312 de 2019, Artículo 8 (remisión a Capítulo III / Art. 16)',
+        categoryTitle: 'Unidades de Producción Agropecuaria (UPA) de hasta 10 trabajadores permanentes, riesgo IV o V',
+        isUpa: true,
+        applicableSet: 'ART_16_STANDARDS',
+        justification: `Unidad de producción agropecuaria con ${effectiveWorkers} trabajador(es) permanente(s) pero clasificada en riesgo ${romanRisk} (alto/máximo). Por remisión expresa del artículo 8, no aplica el régimen simplificado sino los estándares del Capítulo III (Art. 16).`,
+        verificationNotes: 'Remisión legal expresa: Artículo 8 remite a los estándares del Capítulo III (Art. 16).'
+      });
+    }
+
+    // Caso 8: UPA de 11 a 50 trabajadores permanentes
+    if (effectiveWorkers <= 50 && risk <= 3) {
+      // Caso 8a: UPA 11-50 permanentes, riesgo I, II o III (Art. 9)
+      return makeResult({
+        caseNumber: 8,
+        standardsCount: 21,
+        primaryArticle: 'Artículo 9',
+        normativeReference: 'Resolución 0312 de 2019, Artículo 9',
+        categoryTitle: 'Unidades de Producción Agropecuaria (UPA) de 11 a 50 trabajadores permanentes, riesgo I, II o III',
+        isUpa: true,
+        applicableSet: 'ART_9_STANDARDS',
+        justification: `Unidad de producción agropecuaria con ${effectiveWorkers} trabajadores permanentes en clase de riesgo ${romanRisk}. Conforme al artículo 9, cumple los 21 estándares mínimos para empresas y UPAs de 11 a 50 trabajadores.`,
+        verificationNotes: '21 estándares mínimos del Artículo 9 de la Resolución 0312 de 2019.'
+      });
+    }
+
+    // Caso 8b: UPA 11-50 permanentes, riesgo IV o V (Art. 15)
+    return makeResult({
+      caseNumber: 8,
+      standardsCount: 60,
+      primaryArticle: 'Artículo 15',
+      normativeReference: 'Resolución 0312 de 2019, Artículo 15 (remisión a Capítulo III / Art. 16)',
+      categoryTitle: 'Unidades de Producción Agropecuaria (UPA) de 11 a 50 trabajadores permanentes, riesgo IV o V',
+      isUpa: true,
+      applicableSet: 'ART_16_STANDARDS',
+      justification: `Unidad de producción agropecuaria con ${effectiveWorkers} trabajadores permanentes clasificada en riesgo ${romanRisk} (alto/máximo). Por remisión expresa del artículo 15, debe cumplir los estándares señalados en el Capítulo III (Art. 16).`,
+      verificationNotes: 'Remisión legal expresa: Artículo 15 remite a los estándares del Capítulo III (Art. 16).'
+    });
   }
+
+  // Clasificación para Empresas Generales (No UPA):
+  // Caso 1: Empresas de hasta 10 trabajadores, riesgo I, II o III (Art. 3)
+  if (effectiveWorkers <= 10 && risk <= 3) {
+    return makeResult({
+      caseNumber: 1,
+      standardsCount: 7,
+      primaryArticle: 'Artículo 3',
+      normativeReference: 'Resolución 0312 de 2019, Artículo 3',
+      categoryTitle: 'Empresas de hasta 10 trabajadores, riesgo I, II o III',
+      isUpa: false,
+      applicableSet: 'ART_3_STANDARDS',
+      justification: `Empresa con ${effectiveWorkers} trabajador(es) y clase de riesgo ${romanRisk}. Aplican los siete (7) estándares mínimos previstos en el artículo 3.`,
+      verificationNotes: '7 estándares mínimos del Artículo 3 de la Resolución 0312 de 2019.'
+    });
+  }
+
+  // Caso 4: Empresas de hasta 10 trabajadores, riesgo IV o V (Art. 8)
+  if (effectiveWorkers <= 10 && risk >= 4) {
+    return makeResult({
+      caseNumber: 4,
+      standardsCount: 60,
+      primaryArticle: 'Artículo 8',
+      normativeReference: 'Resolución 0312 de 2019, Artículo 8 (remisión a Capítulo III / Art. 16)',
+      categoryTitle: 'Empresas de hasta 10 trabajadores, riesgo IV o V',
+      isUpa: false,
+      applicableSet: 'ART_16_STANDARDS',
+      justification: `Empresa con ${effectiveWorkers} trabajador(es) clasificada en clase de riesgo ${romanRisk} (alto/máximo). Por remisión expresa del artículo 8, no aplica el régimen simplificado sino los estándares del Capítulo III (Art. 16).`,
+      verificationNotes: 'Remisión legal expresa: Artículo 8 remite a los estándares del Capítulo III (Art. 16).'
+    });
+  }
+
+  // Caso 3: Empresas de 11 a 50 trabajadores, riesgo I, II o III (Art. 9)
+  if (effectiveWorkers <= 50 && risk <= 3) {
+    return makeResult({
+      caseNumber: 3,
+      standardsCount: 21,
+      primaryArticle: 'Artículo 9',
+      normativeReference: 'Resolución 0312 de 2019, Artículo 9',
+      categoryTitle: 'Empresas de 11 a 50 trabajadores, riesgo I, II o III',
+      isUpa: false,
+      applicableSet: 'ART_9_STANDARDS',
+      justification: `Empresa con ${effectiveWorkers} trabajadores y clase de riesgo ${romanRisk}. Aplican los 21 estándares mínimos del artículo 9.`,
+      verificationNotes: '21 estándares mínimos del Artículo 9 de la Resolución 0312 de 2019.'
+    });
+  }
+
+  // Caso 5: Empresas de 11 a 50 trabajadores, riesgo IV o V (Art. 15)
+  return makeResult({
+    caseNumber: 5,
+    standardsCount: 60,
+    primaryArticle: 'Artículo 15',
+    normativeReference: 'Resolución 0312 de 2019, Artículo 15 (remisión a Capítulo III / Art. 16)',
+    categoryTitle: 'Empresas de 11 a 50 trabajadores, riesgo IV o V',
+    isUpa: false,
+    applicableSet: 'ART_16_STANDARDS',
+    justification: `Empresa con ${effectiveWorkers} trabajadores clasificada en riesgo ${romanRisk} (alto/máximo). Por remisión expresa del artículo 15, debe cumplir los estándares señalados en el Capítulo III (Art. 16).`,
+    verificationNotes: 'Remisión legal expresa: Artículo 15 remite a los estándares del Capítulo III (Art. 16).'
+  });
+}
+
+export function calculateSstStandardsCount(
+  workers: number,
+  risk: 1 | 2 | 3 | 4 | 5,
+  isUpa?: boolean,
+  permanentWorkersUpa?: number
+): SstStandardCount {
+  const category = determineSstCategory({
+    workers,
+    risk,
+    isUpa,
+    permanentWorkersUpa
+  });
+  return category.standardsCount;
+}
+
+/** Explicación legal detallada del grupo de estándares que aplica (Res. 0312 de 2019). */
+export function explainSstStandards(
+  workers: number,
+  risk: number,
+  isUpa?: boolean,
+  permanentWorkersUpa?: number
+): { count: SstStandardCount; article: string; reason: string; classification: SstNormativeClassification } {
+  const safeRisk = (Math.max(1, Math.min(5, risk || 1))) as 1 | 2 | 3 | 4 | 5;
+  const classification = determineSstCategory({
+    workers,
+    risk: safeRisk,
+    isUpa,
+    permanentWorkersUpa
+  });
+
   return {
-    count: 60,
-    article: 'Res. 0312 de 2019, Art. 16',
-    reason: `${workers} trabajadores: las empresas de más de 50 trabajadores deben cumplir los 60 estándares, cualquiera sea su clase de riesgo.`,
+    count: classification.standardsCount,
+    article: classification.normativeReference,
+    reason: classification.justification,
+    classification
   };
 }
 
 /** Recalcula los valores derivados (estándares SST, nivel PESV, variables) después de cualquier cambio. */
 export function withDerivedValues(c: CompanyCharacterization): CompanyCharacterization {
-  return {
+  const safePesv = c?.pesv || { utilizaVehiculosParaActividades: false };
+  const isMission1 = safePesv.esActividadPrincipalTransporte !== undefined
+    ? Boolean(safePesv.esActividadPrincipalTransporte)
+    : safePesv.detallesPesv?.misionOrganizacional === 'TRANSPORTE_BIENES_PERSONAS';
+  const vehicles = Number(safePesv.numeroVehiculosTotal ?? safePesv.detallesPesv?.numeroVehiculosTotal ?? 0) || 0;
+  const drivers = Number(safePesv.numeroConductoresTotal ?? safePesv.detallesPesv?.numeroConductoresTotal ?? 0) || 0;
+  const hasVehicles = Boolean(safePesv.utilizaVehiculosParaActividades || vehicles > 0 || drivers > 0);
+
+  const normalizedPesv: CompanyCharacterization['pesv'] = {
+    ...safePesv,
+    utilizaVehiculosParaActividades: hasVehicles,
+    esActividadPrincipalTransporte: safePesv.esActividadPrincipalTransporte ?? isMission1,
+    numeroVehiculosTotal: vehicles,
+    numeroConductoresTotal: drivers,
+    detallesPesv: {
+      misionOrganizacional: isMission1 ? 'TRANSPORTE_BIENES_PERSONAS' : 'APOYO_NO_TRANSPORTE',
+      numeroVehiculosTotal: vehicles,
+      vehiculosPropios: safePesv.detallesPesv?.vehiculosPropios ?? vehicles,
+      vehiculosArrendados: safePesv.detallesPesv?.vehiculosArrendados ?? 0,
+      vehiculosContratados: safePesv.detallesPesv?.vehiculosContratados ?? 0,
+      vehiculosTerceros: safePesv.detallesPesv?.vehiculosTerceros ?? 0,
+      numeroConductoresTotal: drivers,
+      conductoresDirectos: safePesv.detallesPesv?.conductoresDirectos ?? drivers,
+      conductoresContratistas: safePesv.detallesPesv?.conductoresContratistas ?? 0,
+      tiposFlota: {
+        motocicletas: safePesv.detallesPesv?.tiposFlota?.motocicletas ?? 0,
+        vehiculosLivianos: safePesv.detallesPesv?.tiposFlota?.vehiculosLivianos ?? vehicles,
+        vehiculosPesados: safePesv.detallesPesv?.tiposFlota?.vehiculosPesados ?? 0,
+        maquinariaAmarilla: safePesv.detallesPesv?.tiposFlota?.maquinariaAmarilla ?? 0
+      },
+      operaciones: {
+        transportePasajeros: Boolean(safePesv.detallesPesv?.operaciones?.transportePasajeros),
+        transporteMercancias: Boolean(safePesv.detallesPesv?.operaciones?.transporteMercancias),
+        distribucionUrbana: Boolean(safePesv.detallesPesv?.operaciones?.distribucionUrbana),
+        mensajeria: Boolean(safePesv.detallesPesv?.operaciones?.mensajeria),
+        transporteSustanciasPeligrosas: Boolean(safePesv.detallesPesv?.operaciones?.transporteSustanciasPeligrosas),
+        desplazamientosLaborales: Boolean(safePesv.detallesPesv?.operaciones?.desplazamientosLaborales)
+      },
+      frecuenciaUtilizacion: safePesv.detallesPesv?.frecuenciaUtilizacion || 'DIARIA',
+      areaGeograficaOperacion: safePesv.detallesPesv?.areaGeograficaOperacion || 'LOCAL'
+    }
+  };
+
+  const normalizedChar: CompanyCharacterization = {
     ...c,
-    structuredVariables: extractStructuredVariables(c),
-    calculatedSstStandards: calculateSstStandardsCount(c.size.totalTrabajadores, c.sst.claseRiesgoArl),
+    pesv: normalizedPesv
+  };
+
+  const classification = determineSstCategory(normalizedChar);
+
+  return {
+    ...normalizedChar,
+    structuredVariables: extractStructuredVariables(normalizedChar),
+    calculatedSstStandards: classification.standardsCount,
+    sstClassification: classification,
     calculatedPesvLevel: calculatePesvLevel(
-      c.pesv.utilizaVehiculosParaActividades,
-      c.pesv.detallesPesv?.misionOrganizacional === 'TRANSPORTE_BIENES_PERSONAS',
-      c.pesv.detallesPesv?.numeroVehiculosTotal || 0,
-      c.pesv.detallesPesv?.numeroConductoresTotal || 0
+      hasVehicles,
+      isMission1,
+      vehicles,
+      drivers
     ) as CompanyCharacterization['calculatedPesvLevel'],
   };
 }
@@ -207,10 +530,17 @@ export function calculatePesvLevel(
   isMissionTransport: boolean,
   vehiclesCount: number,
   driversCount: number
-): PesvLevel | 'NO_APLICA' {
+): PesvLevel | 'NO_APLICA' | 'REQUIERE_VALIDACION' {
   if (!hasVehicles) return 'NO_APLICA';
   const v = vehiclesCount || 0;
   const d = driversCount || 0;
+  
+  // Regla Anexo 63 Res. 40595/2022: Si registra 1 solo conductor y <= 10 vehículos,
+  // la tabla no permite clasificar claramente el nivel, requiere validación normativa y no concluir que no aplica.
+  if (d === 1 && v <= 10) {
+    return 'REQUIERE_VALIDACION';
+  }
+
   // The level is set by whichever criterion (vehicles or drivers) is higher.
   const [estandar, avanzado] = isMissionTransport ? [20, 51] : [50, 101];
   if (v >= avanzado || d >= avanzado) return 'AVANZADO';
@@ -222,20 +552,27 @@ export function calculatePesvLevel(
 /** Explicación legal del nivel PESV calculado. */
 export function explainPesvLevel(hasVehicles: boolean, isMissionTransport: boolean, vehicles: number, drivers: number) {
   const level = calculatePesvLevel(hasVehicles, isMissionTransport, vehicles, drivers);
-  const mision = isMissionTransport ? 'misionalidad 1 (transporte)' : 'misionalidad 2 (otra actividad que usa vehículos)';
+  const mision = isMissionTransport ? 'Misionalidad 1 (Transporte terrestre automotor)' : 'Misionalidad 2 (Organización con flota/conductores de apoyo)';
   const datos = `${vehicles || 0} vehículo(s) y ${drivers || 0} conductor(es)`;
   if (!hasVehicles) {
-    return { level, reason: 'La organización no utiliza vehículos ni conductores para sus actividades: no está obligada a implementar un PESV.' };
+    return { level: 'NO_APLICA' as const, reason: 'La organización no utiliza vehículos ni conductores para sus actividades: no está obligada a implementar un PESV.' };
+  }
+  if (level === 'REQUIERE_VALIDACION') {
+    return {
+      level: 'REQUIERE_VALIDACION' as const,
+      reason: `Registra ${datos} (${mision}): Conforme al Anexo 63 de la Resolución 40595 de 2022, al registrar un conductor con 10 vehículos o menos se marca para validación normativa técnica; no debe concluirse que el PESV no aplica sin análisis del tipo de vehículo y recorrido.`,
+    };
   }
   if (level === 'NO_APLICA') {
     return {
-      level,
-      reason: `Con ${datos} no se alcanza el mínimo de la Res. 40595 (más de 10 vehículos o 2 o más conductores): no está obligada a implementar un PESV. El riesgo vial se gestiona dentro del SG-SST (matriz de peligros).`,
+      level: 'NO_APLICA' as const,
+      reason: `Con ${datos} no se alcanza el umbral de la Res. 40595 de 2022 (más de 10 vehículos o 2 o más conductores): no está obligada legalmente a un PESV independiente. El riesgo vial se administra dentro de la matriz de peligros del SG-SST.`,
     };
   }
+  const steps = PESV_STEPS[level as PesvLevel] || 12;
   return {
-    level,
-    reason: `Con ${datos} y ${mision}, corresponde el nivel ${level === 'BASICO' ? 'básico' : level === 'ESTANDAR' ? 'estándar' : 'avanzado'} (${PESV_STEPS[level]} pasos). El nivel lo define el mayor entre vehículos y conductores.`,
+    level: level as PesvLevel,
+    reason: `Con ${datos} y ${mision}, corresponde el nivel ${level === 'BASICO' ? 'básico' : level === 'ESTANDAR' ? 'estándar' : 'avanzado'} (${steps} pasos metodológicos obligatorios).`,
   };
 }
 
@@ -254,7 +591,8 @@ export function evaluateApplicability(c: CompanyCharacterization): {
   // A. EVALUACIÓN SG-SST (Dec 1072/15 & Res 0312/19)
   // -------------------------------------------------------------
   const sstReqs: RequirementEvaluation[] = [];
-  const sstStandardsCount = calculateSstStandardsCount(vars.numero_trabajadores, vars.clase_riesgo_arl);
+  const sstClassification = determineSstCategory(c);
+  const sstStandardsCount = sstClassification.standardsCount;
 
   // Verificación de completitud de datos básicos
   const sstHasMissingData = !vars.codigo_ciiu || vars.numero_trabajadores <= 0;
@@ -264,18 +602,24 @@ export function evaluateApplicability(c: CompanyCharacterization): {
     id: 'req-sst-res0312',
     code: 'RES-0312-2019',
     standardOrNorm: 'Resolución 0312 de 2019',
-    name: `Estándares Mínimos del SG-SST (${sstStandardsCount} Estándares)`,
+    name: sstClassification.standardsCount === 3
+      ? 'Criterios Específicos para UPA (3 Criterios - Art. 7)'
+      : `Estándares Mínimos del SG-SST (${sstStandardsCount} Estándares - ${sstClassification.primaryArticle})`,
     category: 'SST',
     status: sstStatus,
-    reason: explainSstStandards(vars.numero_trabajadores, vars.clase_riesgo_arl).reason,
+    reason: sstClassification.justification,
     triggeringVariables: {
       numero_trabajadores: vars.numero_trabajadores,
       clase_riesgo_arl: vars.clase_riesgo_arl,
-      estandares_calculados: sstStandardsCount
+      es_upa: Boolean(vars.es_upa),
+      estandares_calculados: sstStandardsCount,
+      articulo_normativo: sstClassification.primaryArticle
     },
     missingInformation: sstHasMissingData ? ['Código CIIU', 'Número de trabajadores mayor a 0'] : undefined,
-    legalCitation: explainSstStandards(vars.numero_trabajadores, vars.clase_riesgo_arl).article,
-    actionRequired: `Parametrizar matriz de ${sstStandardsCount} estándares y asignar responsable idóneo.`
+    legalCitation: sstClassification.normativeReference,
+    actionRequired: sstClassification.standardsCount === 3
+      ? 'Parametrizar los 3 criterios específicos de protección agropecuaria (Art. 7).'
+      : `Parametrizar matriz de ${sstStandardsCount} estándares y asignar responsable idóneo según ${sstClassification.primaryArticle}.`
   });
 
   sstReqs.push({
@@ -571,9 +915,28 @@ export function evaluateApplicability(c: CompanyCharacterization): {
       legalCitation: 'Ley 2050 de 2020 Art. 2 · Resolución 40595 de 2022',
       actionRequired: 'Gestionar el peligro vial en la matriz de peligros del SG-SST (Dec. 1072 de 2015). La adopción voluntaria del nivel básico es opcional.'
     });
+  } else if (pesvCalculated === 'REQUIERE_VALIDACION') {
+    pesvReqs.push({
+      id: 'req-pesv-validacion',
+      code: 'PESV-RES40595-VALIDACION',
+      standardOrNorm: 'Resolución 40595 de 2022',
+      name: 'Plan Estratégico de Seguridad Vial - Validación Normativa Requerida',
+      category: 'PESV',
+      status: 'REQUIERE_VALIDACION',
+      reason: 'Registra un conductor con flota de 10 vehículos o menos. Conforme al Anexo 63 de la Res. 40595 de 2022, no debe descartarse el PESV; requiere validación técnica y jurídica para confirmar el nivel aplicable.',
+      triggeringVariables: {
+        total_vehiculos: vars.total_vehiculos,
+        total_conductores: vars.total_conductores,
+        mision_transporte: vars.mision_transporte,
+        nivel_calculado: 'REQUIERE_VALIDACION',
+        pasos_metodologicos: 18
+      },
+      legalCitation: 'Resolución 40595 de 2022 Anexo 63 Tabla 1',
+      actionRequired: 'Realizar verificación técnica con el asesor HSEQ para definir si aplica Nivel Básico (18 pasos) o gestión de riesgo vial en SG-SST.'
+    });
   } else {
     // PESV OBLIGATORIO: BÁSICO, ESTÁNDAR O AVANZADO
-    const stepsCount = PESV_STEPS[pesvCalculated];
+    const stepsCount = PESV_STEPS[pesvCalculated as PesvLevel] || 18;
     pesvReqs.push({
       id: 'req-pesv-obligatorio',
       code: `PESV-RES40595-${pesvCalculated}`,
@@ -667,12 +1030,12 @@ export function evaluateApplicability(c: CompanyCharacterization): {
     moduleName: 'Seguridad y Salud en el Trabajo (SG-SST)',
     tier: 'NECESARIO',
     status: 'APLICA',
-    justification: `Obligatorio por Decreto 1072 de 2015 y Resolución 0312 de 2019. Se identificó la necesidad de gestionar ${sstStandardsCount} Estándares Mínimos, con matriz de peligros GTC 45, plan de emergencias y asignación de presupuesto.`,
-    legalBasis: 'Decreto 1072/15 & Resolución 0312/19',
+    justification: `Obligatorio por Decreto 1072 de 2015 y ${sstClassification.normativeReference}. ${sstClassification.justification}`,
+    legalBasis: sstClassification.normativeReference,
     estimatedRequirementsCount: sstStandardsCount,
     applicableRequirements: sstReqs,
-    monthlyPriceCop: sstStandardsCount === 7 ? 220000 : sstStandardsCount === 21 ? 380000 : 590000,
-    implementationDifficulty: sstStandardsCount === 7 ? 'BAJA' : sstStandardsCount === 21 ? 'MEDIA' : 'ALTA'
+    monthlyPriceCop: sstStandardsCount === 3 ? 200000 : sstStandardsCount === 7 ? 250000 : sstStandardsCount === 21 ? 380000 : 550000,
+    implementationDifficulty: sstStandardsCount <= 7 ? 'BAJA' : sstStandardsCount === 21 ? 'MEDIA' : 'ALTA'
   });
 
   // 2. Módulo Ambiental
@@ -780,7 +1143,7 @@ export function evaluateApplicability(c: CompanyCharacterization): {
     .filter(e => defaultSelectedModules.includes(e.module))
     .reduce((sum, e) => sum + e.monthlyPriceCop, 0);
 
-  const discountPercentage = defaultSelectedModules.length >= 3 ? 20 : defaultSelectedModules.length === 2 ? 10 : 0;
+  const discountPercentage = defaultSelectedModules.length >= 4 ? 30 : defaultSelectedModules.length === 3 ? 20 : defaultSelectedModules.length === 2 ? 10 : 0;
   const discountCop = Math.round(subtotalMonthly * (discountPercentage / 100));
   const finalMonthly = subtotalMonthly - discountCop;
   const platformSetup = complexity <= 40 ? 450000 : complexity <= 70 ? 850000 : 1400000;
@@ -809,7 +1172,7 @@ export function evaluateApplicability(c: CompanyCharacterization): {
     implementationRoadmapWeeks: complexity <= 40 ? 4 : complexity <= 70 ? 6 : 8,
     keyDeliverables: [
       `Configuración de la plataforma AGAE adaptada a ${vars.numero_sedes} sede(s) y ${vars.numero_trabajadores} trabajadores`,
-      `Matriz legal y operativa con ${sstStandardsCount} estándares de SG-SST parametrizados`,
+      `Matriz legal y operativa con ${sstStandardsCount === 3 ? '3 criterios específicos de UPA (Art. 7)' : `${sstStandardsCount} estándares de SG-SST (${sstClassification.primaryArticle})`} parametrizados`,
       ...(vars.tiene_vehiculos && pesvCalculated !== 'NO_APLICA' ? [`Parametrización de los pasos metodológicos del PESV Nivel ${pesvCalculated}`] : []),
       ...(vars.genera_respel ? ['Módulo de pesajes PGIRS y trazabilidad de gestores RESPEL'] : []),
       'Capacitación inicial del equipo HSEQ y administrador del sistema',

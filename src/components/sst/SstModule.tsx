@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useApp } from '@/lib/store';
 import {
   HardHat,
@@ -22,6 +23,7 @@ import {
   Printer,
   Sparkles,
   ArrowRight,
+  ArrowLeft,
   TrendingUp,
   FileCheck2,
   FileCheck,
@@ -38,39 +40,53 @@ import {
   ShieldAlert,
   Activity,
   Flame,
-  Calendar
+  Calendar,
+  Clock,
+  Bell,
+  Layers,
+  Eye,
+  ExternalLink,
+  Building2,
+  Siren
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardCycle, SstStandardStatus } from '@/types/sst';
+import { AppErrorBoundary } from '@/components/common/AppErrorBoundary';
+import { SST_PROCESSES_CATALOG, SstProcessDefinition, calculateProcessMetrics } from '@/types/sst-processes';
+import { SstProcessWorkspaceModal } from './processes/SstProcessWorkspaceModal';
 import { SstHazardItem } from '@/types';
-import { isStandardApplicable, calculateScore } from '@/lib/sst-standards-data';
+import { isStandardApplicable, calculateScore, getStandardDisplayInfo } from '@/lib/sst-standards-data';
+import { determineSstCategory } from '@/lib/applicability-engine';
 import { SstResponsibleModal } from './SstResponsibleModal';
 import { SstBudgetModal } from './SstBudgetModal';
 import { SstStandardDetailModal } from './SstStandardDetailModal';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
-import { CopasstVigiaModule } from './copasst/CopasstVigiaModule';
-import { CclModule } from './ccl/CclModule';
-import { TrainingModule } from './training/TrainingModule';
-import { SstPolicyObjectivesModule } from './policy/SstPolicyObjectivesModule';
-import { SstInitialEvaluationModule } from './evaluation/SstInitialEvaluationModule';
-import { DocumentManagementModule } from './documents/DocumentManagementModule';
-import { AccountabilityModule } from './accountability/AccountabilityModule';
-import { LegalMatrixModule } from './legal/LegalMatrixModule';
-import { CommunicationModule } from './communication/CommunicationModule';
-import { ProcurementContractorsModule } from './procurement/ProcurementContractorsModule';
-import { ChangeManagementModule } from './change-management/ChangeManagementModule';
-import { OccupationalHealthModule } from './health/OccupationalHealthModule';
-import { AtelInvestigationModule } from './atel/AtelInvestigationModule';
-import { EpidemiologyIndicatorsModule } from './epidemiology/EpidemiologyIndicatorsModule';
-import { HazardsIdentificationModule } from './hazards/HazardsIdentificationModule';
-import { PreventionControlsModule } from './controls/PreventionControlsModule';
-import { EmergencyManagementModule } from './emergency/EmergencyManagementModule';
-import { VerificationAuditModule } from './verification/VerificationAuditModule';
-import { ContinuousImprovementModule } from './improvement/ContinuousImprovementModule';
-import { AnnualWorkPlanModule } from './annual-plan/AnnualWorkPlanModule';
+const CopasstVigiaModule = dynamic(() => import('./copasst/CopasstVigiaModule').then(m => m.CopasstVigiaModule));
+const CclModule = dynamic(() => import('./ccl/CclModule').then(m => m.CclModule));
+const TrainingModule = dynamic(() => import('./training/TrainingModule').then(m => m.TrainingModule));
+const SstPolicyObjectivesModule = dynamic(() => import('./policy/SstPolicyObjectivesModule').then(m => m.SstPolicyObjectivesModule));
+const SstInitialEvaluationModule = dynamic(() => import('./evaluation/SstInitialEvaluationModule').then(m => m.SstInitialEvaluationModule));
+const DocumentManagementModule = dynamic(() => import('./documents/DocumentManagementModule').then(m => m.DocumentManagementModule));
+const AccountabilityModule = dynamic(() => import('./accountability/AccountabilityModule').then(m => m.AccountabilityModule));
+const LegalMatrixModule = dynamic(() => import('./legal/LegalMatrixModule').then(m => m.LegalMatrixModule));
+const CommunicationModule = dynamic(() => import('./communication/CommunicationModule').then(m => m.CommunicationModule));
+const ProcurementContractorsModule = dynamic(() => import('./procurement/ProcurementContractorsModule').then(m => m.ProcurementContractorsModule));
+const ChangeManagementModule = dynamic(() => import('./change-management/ChangeManagementModule').then(m => m.ChangeManagementModule));
+const OccupationalHealthModule = dynamic(() => import('./health/OccupationalHealthModule').then(m => m.OccupationalHealthModule));
+const HygieneSanitation318Module = dynamic(() => import('./health/HygieneSanitation318Module').then(m => m.HygieneSanitation318Module));
+const AtelInvestigationModule = dynamic(() => import('./atel/AtelInvestigationModule').then(m => m.AtelInvestigationModule));
+const EpidemiologyIndicatorsModule = dynamic(() => import('./epidemiology/EpidemiologyIndicatorsModule').then(m => m.EpidemiologyIndicatorsModule));
+const HazardsIdentificationModule = dynamic(() => import('./hazards/HazardsIdentificationModule').then(m => m.HazardsIdentificationModule));
+const PreventionControlsModule = dynamic(() => import('./controls/PreventionControlsModule').then(m => m.PreventionControlsModule));
+const EmergencyManagementModule = dynamic(() => import('./emergency/EmergencyManagementModule').then(m => m.EmergencyManagementModule));
+const VerificationAuditModule = dynamic(() => import('./verification/VerificationAuditModule').then(m => m.VerificationAuditModule));
+const ContinuousImprovementModule = dynamic(() => import('./improvement/ContinuousImprovementModule').then(m => m.ContinuousImprovementModule));
+const AnnualWorkPlanModule = dynamic(() => import('./annual-plan/AnnualWorkPlanModule').then(m => m.AnnualWorkPlanModule));
+const AnnualPeriodsWorkspace = dynamic(() => import('./periods/AnnualPeriodsWorkspace').then(m => m.AnnualPeriodsWorkspace));
 
 export const SstModule: React.FC = () => {
   const {
     organization,
+    characterization,
     sstStandards,
     updateStandardStatus,
     sstResponsible,
@@ -82,6 +98,13 @@ export const SstModule: React.FC = () => {
     addSstHazard,
     addFinding,
     assets,
+    workers,
+    pilaRecords,
+    tasks,
+    acpmActions,
+    evidences,
+    annualWorkPlanDocument,
+    isCleanClientEnvironment,
     showNotification,
     setActiveTab,
     sstTargetSubTab,
@@ -90,25 +113,150 @@ export const SstModule: React.FC = () => {
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
-    'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY' | 'VERIFICATION' | 'IMPROVEMENT' | 'ANNUAL_PLAN'
-  >('STANDARDS');
+    'OVERVIEW' | 'PROCESSES' | 'STANDARDS' | 'RESPONSIBLE' | 'BUDGET' | 'PILA' | 'MATRIX' | 'INSPECTIONS' | 'COMMITTEES' | 'CCL' | 'TRAINING' | 'POLICY' | 'EVALUATION' | 'DOCUMENTATION' | 'ACCOUNTABILITY' | 'LEGAL_MATRIX' | 'COMMUNICATION' | 'PROCUREMENT' | 'CHANGE_MANAGEMENT' | 'HEALTH' | 'HYGIENE_SANITATION' | 'ATEL' | 'EPIDEMIOLOGY' | 'EMERGENCY' | 'VERIFICATION' | 'IMPROVEMENT' | 'ANNUAL_PLAN' | 'ANNUAL_PERIODS'
+  >('OVERVIEW');
+  const [hygieneInitialSection, setHygieneInitialSection] = useState<'WATER' | 'SANITARY' | 'WASTE'>('WATER');
+  const [overviewMode, setOverviewMode] = useState<'PROCESSES' | 'STANDARDS_CATALOG'>('PROCESSES');
 
-  // React to programmatic navigation to SST subtabs (e.g. from "¿Qué tengo pendiente?")
+  // React to programmatic navigation to SST subtabs (e.g. from "¿Qué tengo pendiente?" or campana de alertas)
   useEffect(() => {
     if (sstTargetSubTab) {
-      setActiveSubTab(sstTargetSubTab as any);
+      const normalized =
+        sstTargetSubTab === 'plan-trabajo'
+          ? 'ANNUAL_PLAN'
+          : sstTargetSubTab === 'politica'
+            ? 'POLICY'
+            : sstTargetSubTab;
+
+      if (normalized === 'STANDARDS') {
+        setActiveSubTab('OVERVIEW');
+        setOverviewMode('STANDARDS_CATALOG');
+      } else if (normalized === 'PILA') {
+        setActiveSubTab('PILA');
+        setIsPilaModalOpen(true);
+      } else if (normalized === 'DOCUMENTATION') {
+        setActiveTab('documentos');
+        setActiveSubTab('OVERVIEW');
+      } else if (normalized === 'INSPECTIONS') {
+        setActiveTab('inspecciones');
+        setActiveSubTab('OVERVIEW');
+      } else if (normalized === 'CONTROLS_MAINT_425') {
+        setControlsInitialTab('maintenance');
+        setActiveSubTab('INSPECTIONS');
+      } else if (normalized === 'CONTROLS_PTS_423') {
+        setControlsInitialTab('high_risk');
+        setActiveSubTab('INSPECTIONS');
+      } else if (normalized === 'CONTROLS_EPP_426') {
+        setControlsInitialTab('epp');
+        setActiveSubTab('INSPECTIONS');
+      } else {
+        setActiveSubTab(normalized as any);
+      }
       setSstTargetSubTab(null);
     }
-  }, [sstTargetSubTab, setSstTargetSubTab]);
+  }, [sstTargetSubTab, setSstTargetSubTab, setActiveTab]);
+
+  // Redirigir la subpestaña DOCUMENTATION directamente al módulo principal 'documentos' para evitar duplicidad de vistas
+  useEffect(() => {
+    if (activeSubTab === 'DOCUMENTATION') {
+      setActiveSubTab('OVERVIEW');
+      setActiveTab('documentos');
+    }
+  }, [activeSubTab, setActiveTab]);
+
+  // Process Workspace Modal State
+  const [selectedProcessForWorkspace, setSelectedProcessForWorkspace] = useState<SstProcessDefinition | null>(null);
+  const [processSearchQuery, setProcessSearchQuery] = useState('');
   const [copasstInitialTab, setCopasstInitialTab] = useState<
     'DASHBOARD' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS' | 'ELECTION' | 'VIGIA'
   >('DASHBOARD');
   const [cclInitialTab, setCclInitialTab] = useState<
     'DASHBOARD' | 'CASES' | 'ELECTIONS' | 'CONFORMATION' | 'MEETINGS' | 'REGULATION' | 'REPORTS'
   >('DASHBOARD');
-  const [policyInitialTab, setPolicyInitialTab] = useState<'POLICY' | 'OBJECTIVES' | 'TRACEABILITY'>('POLICY');
+  const [policyInitialTab, setPolicyInitialTab] = useState<'POLICY' | 'OBJECTIVES'>('POLICY');
   const [evaluationInitialTab, setEvaluationInitialTab] = useState<'CHECKLIST' | 'DASHBOARD' | 'ACTIONS' | 'VALIDATION' | 'REPORT'>('CHECKLIST');
   const [documentInitialTab, setDocumentInitialTab] = useState<'REPOSITORY' | 'PROCEDURE' | 'CODING' | 'RETENTION'>('REPOSITORY');
+  const [controlsInitialTab, setControlsInitialTab] = useState<
+    'hierarchy' | 'behavior' | 'high_risk' | 'inspections' | 'maintenance' | 'epp' | 'procedure'
+  >('high_risk');
+
+  useEffect(() => {
+    const applyDocDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+
+        if (data.sstSub) {
+          setActiveSubTab(data.sstSub as any);
+        }
+        if (data.code === 'FT-SGSST-GEN-001' || data.subView === 'LETTER') {
+          setActiveSubTab('RESPONSIBLE');
+          setIsResponsibleModalOpen(true);
+        } else if (data.code === 'PL-SGSST-PLA-002' || data.subView === 'BUDGET_MODAL') {
+          setActiveSubTab('BUDGET');
+          setIsBudgetModalOpen(true);
+        } else if (data.code === 'PL-SGSST-IND-003' || data.subView === 'OBJECTIVES') {
+          setPolicyInitialTab('OBJECTIVES');
+          setActiveSubTab('POLICY');
+        } else if ((data.code && data.code.startsWith('PO-')) || (data.subView && data.subView.startsWith('POLICY_'))) {
+          setPolicyInitialTab('POLICY');
+          setActiveSubTab('POLICY');
+        } else if (data.code === 'FT-SGSST-COP-004') {
+          setCopasstInitialTab('CONFORMATION');
+          setActiveSubTab('COMMITTEES');
+        } else if (data.code === 'FT-SGSST-CCL-005') {
+          setCclInitialTab('CONFORMATION');
+          setActiveSubTab('CCL');
+        } else if (data.code === 'FT-SGSST-GEN-002') {
+          setEvaluationInitialTab('CHECKLIST');
+          setActiveSubTab('EVALUATION');
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    const savedSubTab = sessionStorage.getItem('agae_sst_target_subtab');
+    const savedEvalTab = sessionStorage.getItem('agae_sst_eval_tab');
+    if (savedSubTab) {
+      setActiveSubTab(savedSubTab as any);
+      sessionStorage.removeItem('agae_sst_target_subtab');
+    }
+    if (savedEvalTab) {
+      setEvaluationInitialTab(savedEvalTab as any);
+      sessionStorage.removeItem('agae_sst_eval_tab');
+    }
+
+    applyDocDeepLink();
+
+    const handleTargetSubTab = (e: Event) => {
+      const custom = e as CustomEvent<{ subtab?: any; subSubTab?: any }>;
+      if (custom.detail?.subtab) {
+        setActiveSubTab(custom.detail.subtab);
+      }
+      if (custom.detail?.subSubTab) {
+        setEvaluationInitialTab(custom.detail.subSubTab);
+      }
+    };
+    const handleDocDeepLink = (e: Event) => {
+      const custom = e as CustomEvent<any>;
+      applyDocDeepLink(custom.detail);
+    };
+    window.addEventListener('agae-target-sst-subtab', handleTargetSubTab);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => {
+      window.removeEventListener('agae-target-sst-subtab', handleTargetSubTab);
+      window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+    };
+  }, [sstTargetSubTab]);
 
   // Filter state for the 60 Standards
   const [showOnlyApplicable, setShowOnlyApplicable] = useState(true);
@@ -148,6 +296,11 @@ export const SstModule: React.FC = () => {
     return calculateScore(sstStandards, organization.sstStandardCount);
   }, [sstStandards, organization.sstStandardCount]);
 
+  // Clasificación normativa Res. 0312 de 2019 leída de la caracterización
+  const sstNormative = useMemo(() => {
+    return characterization ? determineSstCategory(characterization) : null;
+  }, [characterization]);
+
   // Filtered standards list
   const filteredStandards = useMemo(() => {
     return sstStandards.filter(std => {
@@ -166,10 +319,10 @@ export const SstModule: React.FC = () => {
       // Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchesCode = std.code.toLowerCase().includes(q);
-        const matchesTitle = std.title.toLowerCase().includes(q);
-        const matchesArticle = std.decreto1072Article.toLowerCase().includes(q);
-        const matchesGroup = std.numeralGroup.toLowerCase().includes(q);
+        const matchesCode = (std.code || '').toLowerCase().includes(q);
+        const matchesTitle = (std.title || '').toLowerCase().includes(q);
+        const matchesArticle = (std.decreto1072Article || '').toLowerCase().includes(q);
+        const matchesGroup = (std.numeralGroup || '').toLowerCase().includes(q);
         if (!matchesCode && !matchesTitle && !matchesArticle && !matchesGroup) {
           return false;
         }
@@ -197,6 +350,13 @@ export const SstModule: React.FC = () => {
       };
     });
   }, [sstStandards, showOnlyApplicable, organization.sstStandardCount]);
+
+  // Cantidad de estándares conformes (dentro de los aplicables a la categoría de la empresa)
+  const compliantStandardsCount = useMemo(() => {
+    return sstStandards.filter(
+      s => isStandardApplicable(s, organization.sstStandardCount) && (s.status === 'CUMPLE' || s.status === 'NO_APLICA_JUSTIFICADO')
+    ).length;
+  }, [sstStandards, organization.sstStandardCount]);
 
   // Handlers
   const handleCreateInspectionFinding = (e: React.FormEvent) => {
@@ -282,448 +442,642 @@ export const SstModule: React.FC = () => {
   const totalPlannedBudget = activeBudgetItems.reduce((acc, curr) => acc + curr.plannedAmount, 0);
   const totalExecutedBudget = activeBudgetItems.reduce((acc, curr) => acc + curr.executedAmount, 0);
 
+  // Filtered processes based on search input
+  const filteredProcesses = useMemo(() => {
+    if (!processSearchQuery.trim()) return SST_PROCESSES_CATALOG;
+    const q = processSearchQuery.toLowerCase();
+    return SST_PROCESSES_CATALOG.filter(proc => {
+      const matchTitle = (proc.title || '').toLowerCase().includes(q);
+      const matchSub = (proc.subtitle || '').toLowerCase().includes(q);
+      const matchRange = (proc.standardsRangeDisplay || '').toLowerCase().includes(q);
+      const matchTools = proc.tools.some(t => (t.name || '').toLowerCase().includes(q) || (t.shortDesc || '').toLowerCase().includes(q));
+      const matchStds = proc.standardCodes.some(c => c.toLowerCase().includes(q));
+      return matchTitle || matchSub || matchRange || matchTools || matchStds;
+    });
+  }, [processSearchQuery]);
+
+  const pendingActivitiesCount = useMemo(() => {
+    if (isCleanClientEnvironment) {
+      const planPending = (annualWorkPlanDocument?.activities || []).filter(
+        a => a.isActive !== false
+      ).length;
+      const tasksPending = tasks.filter(t => t.status !== 'COMPLETADA').length;
+      return planPending + tasksPending;
+    }
+    return 12;
+  }, [isCleanClientEnvironment, annualWorkPlanDocument, tasks]);
+
+  const overdueActionsCount = useMemo(() => {
+    if (isCleanClientEnvironment) {
+      const openAcpm = acpmActions.filter(a => a.status !== 'CERRADA').length;
+      const overdueTasks = tasks.filter(t => t.status === 'VENCIDA').length;
+      return openAcpm + overdueTasks;
+    }
+    return 4;
+  }, [isCleanClientEnvironment, acpmActions, tasks]);
+
+  const pendingEvidencesCount = useMemo(() => {
+    if (isCleanClientEnvironment) {
+      return evidences.filter(e => e.status !== 'VALIDADO').length;
+    }
+    return 8;
+  }, [isCleanClientEnvironment, evidences]);
+
+  // Alertas prioritarias consolidadas ("Requiere atención")
+  const priorityAlerts = useMemo(() => {
+    if (isCleanClientEnvironment) {
+      const realAlerts: Array<{
+        id: string;
+        typeLabel: string;
+        typeBadgeStyle: string;
+        title: string;
+        details: string;
+        processLabel: string;
+        dueDate: string;
+        statusLabel: string;
+        statusBadgeStyle: string;
+        responsible: string;
+        onAction: () => void;
+      }> = [];
+
+      tasks
+        .filter(t => t.status !== 'COMPLETADA')
+        .slice(0, 5)
+        .forEach(t => {
+          realAlerts.push({
+            id: `task-${t.id}`,
+            typeLabel: t.module === 'SST' ? 'SG-SST' : t.module,
+            typeBadgeStyle: 'bg-blue-50 text-blue-700 border-blue-200',
+            title: t.title,
+            details: t.description || 'Actividad programada en el sistema de gestión.',
+            processLabel: `Módulo ${t.module}`,
+            dueDate: t.dueDate,
+            statusLabel: t.status === 'VENCIDA' ? 'Vencido' : 'Pendiente',
+            statusBadgeStyle: t.status === 'VENCIDA' ? 'bg-rose-100 text-rose-800 font-bold' : 'bg-amber-100 text-amber-800 font-bold',
+            responsible: t.responsible || 'Responsable SG-SST',
+            onAction: () => setActiveTab('tasks')
+          });
+        });
+
+      acpmActions
+        .filter(a => a.status !== 'CERRADA')
+        .slice(0, Math.max(0, 5 - realAlerts.length))
+        .forEach(a => {
+          realAlerts.push({
+            id: `acpm-${a.id}`,
+            typeLabel: 'ACPM',
+            typeBadgeStyle: 'bg-purple-50 text-purple-700 border-purple-200',
+            title: a.title || a.correctiveAction || 'Acción correctiva / preventiva',
+            details: a.rootCauses?.[0] || a.immediateAction || 'Plan de acción en seguimiento',
+            processLabel: 'Proceso 8: Evaluación y mejora',
+            dueDate: a.dueDate || 'Por definir',
+            statusLabel: 'En gestión',
+            statusBadgeStyle: 'bg-purple-100 text-purple-800 font-bold',
+            responsible: a.responsibleName || 'Líder SG-SST',
+            onAction: () => setActiveTab('acpm')
+          });
+        });
+
+      return realAlerts;
+    }
+
+    return [
+      {
+        id: 'alt-1',
+        typeLabel: 'Examen médico',
+        typeBadgeStyle: 'bg-rose-50 text-rose-700 border-rose-200',
+        title: 'Exámenes médicos ocupacionales periódicos',
+        details: '14 trabajadores de áreas operativas requieren renovación de examen médico periódico (Res. 2346/07).',
+        processLabel: 'Proceso 3: Medicina laboral',
+        dueDate: '15 Oct 2026',
+        statusLabel: 'Vencido',
+        statusBadgeStyle: 'bg-rose-100 text-rose-800 font-bold',
+        responsible: 'Dra. Laura Méndez (SST)',
+        onAction: () => setActiveSubTab('HEALTH')
+      },
+      {
+        id: 'alt-2',
+        typeLabel: 'Inspección',
+        typeBadgeStyle: 'bg-amber-50 text-amber-700 border-amber-200',
+        title: 'Inspección locativa y de extintores en Bodega Principal',
+        details: 'Verificación trimestral de orden, aseo, señalización y presión de extintores ABC (Estándar 4.2.4).',
+        processLabel: 'Proceso 5: Condiciones de trabajo',
+        dueDate: '20 Oct 2026',
+        statusLabel: 'Próximo',
+        statusBadgeStyle: 'bg-amber-100 text-amber-800 font-bold',
+        responsible: 'Inspector SST en Campo',
+        onAction: () => setActiveSubTab('INSPECTIONS')
+      },
+      {
+        id: 'alt-3',
+        typeLabel: 'Capacitación',
+        typeBadgeStyle: 'bg-blue-50 text-blue-700 border-blue-200',
+        title: 'Reunión ordinaria y seguimiento a compromisos COPASST',
+        details: 'Sesión mensual obligatoria del comité paritario para revisión de accidentalidad y tareas de alto riesgo.',
+        processLabel: 'Proceso 7: Formación y comités',
+        dueDate: '22 Oct 2026',
+        statusLabel: 'En curso',
+        statusBadgeStyle: 'bg-blue-100 text-blue-800 font-bold',
+        responsible: 'Secretario COPASST',
+        onAction: () => setActiveSubTab('COMMITTEES')
+      },
+      {
+        id: 'alt-4',
+        typeLabel: 'Peligros & GTC 45',
+        typeBadgeStyle: 'bg-orange-50 text-orange-700 border-orange-200',
+        title: 'Actualización de matriz de peligros por nueva maquinaria',
+        details: 'Valoración de riesgos mecánicos y ruido en la línea de empaque y sellado (Decreto 1072 Art. 2.2.4.6.15).',
+        processLabel: 'Proceso 4: Peligros y controles',
+        dueDate: '28 Oct 2026',
+        statusLabel: 'En curso',
+        statusBadgeStyle: 'bg-orange-100 text-orange-800 font-bold',
+        responsible: 'Especialista SST',
+        onAction: () => setActiveSubTab('MATRIX')
+      },
+      {
+        id: 'alt-5',
+        typeLabel: 'ACPM',
+        typeBadgeStyle: 'bg-purple-50 text-purple-700 border-purple-200',
+        title: 'Plan de acción para no conformidad de auditoría interna',
+        details: 'Implementación de causa raíz (Ishikawa) para desviación en registro de entrega de EPP (Estándar 7.1.1).',
+        processLabel: 'Proceso 8: Evaluación y mejora',
+        dueDate: '30 Oct 2026',
+        statusLabel: 'Prioritario',
+        statusBadgeStyle: 'bg-purple-100 text-purple-800 font-bold',
+        responsible: 'Líder SG-SST',
+        onAction: () => setActiveTab('acpm')
+      }
+    ];
+  }, [isCleanClientEnvironment, tasks, acpmActions, setActiveTab]);
+
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
-      
-      {/* Top Banner & Module Header */}
-      <div className="glass-card p-5 rounded-2xl flex flex-col gap-4 print:hidden">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="p-2 rounded-xl bg-orange-100 text-orange-700 border border-orange-200">
-              <HardHat className="w-6 h-6" />
-            </span>
-            <div>
+
+      {(activeSubTab === 'OVERVIEW' || activeSubTab === 'PROCESSES' || activeSubTab === 'STANDARDS') && (
+        <>
+          {/* 1. Header General del Módulo SG-SST */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-orange-50 border border-orange-200 text-orange-600 flex items-center justify-center shrink-0 shadow-2xs">
+                <HardHat className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl font-black text-slate-900 tracking-tight">
+                    SG-SST
+                  </h1>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 text-orange-700 border border-orange-200">
+                    {organization.sstStandardCount} estándares
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 uppercase">
+                    Colombia • Res. 0312 / Dec. 1072
+                  </span>
+                  {sstNormative && (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {sstNormative.isRemission ? `${sstNormative.primaryArticle} → Cap. III (Art. 16)` : sstNormative.primaryArticle}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                  Gestión integral del Sistema de Seguridad y Salud en el Trabajo basada en la Resolución 0312 de 2019 y Decreto 1072 de 2015.
+                </p>
+              </div>
+            </div>
+
+            {/* Tarjeta derecha: Caracterización y Regresar al panel principal */}
+            <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-3 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-2xs">
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Caracterización de la empresa
+                </span>
+                <div className="text-xs font-bold text-slate-800 mt-0.5">
+                  Estándares: <span className="text-orange-600 font-extrabold">{organization.sstStandardCount}</span> • Riesgo: <span className="text-slate-900 font-extrabold">{sstNormative?.riskClass || organization.riskLevelArl}</span> • {sstNormative?.workersCount ?? organization.employeeCount} trabajadores
+                </div>
+                {(sstNormative?.ciiuCode || sstNormative?.economicActivity || organization.economicActivity) && (
+                  <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[340px]" title={`${sstNormative?.ciiuCode ? `CIIU ${sstNormative.ciiuCode} • ` : ''}${sstNormative?.economicActivity || organization.economicActivity}`}>
+                    {sstNormative?.ciiuCode ? (
+                      <span className="font-mono font-bold text-slate-700">CIIU {sstNormative.ciiuCode}: </span>
+                    ) : null}
+                    <span>{sstNormative?.economicActivity || organization.economicActivity}</span>
+                  </div>
+                )}
+              </div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-black text-slate-900 tracking-tight">
-                  Sistema de Gestión de Seguridad y Salud en el Trabajo (SG-SST)
-                </h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200 uppercase">
-                  Colombia
+                <button
+                  onClick={() => setActiveTab('characterization')}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs border border-slate-200 shadow-2xs transition-all shrink-0 cursor-pointer"
+                >
+                  Ver perfil
+                </button>
+                <button
+                  onClick={() => setActiveTab('inicio')}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all shrink-0 cursor-pointer"
+                  title="Regresar al panel principal"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Panel Principal</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Top 4 Tarjetas de Indicadores Principales */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
+            {/* KPI 1: Cumplimiento */}
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between gap-3">
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Cumplimiento
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-black text-slate-900 font-mono">
+                    {scoreResult.percentage}%
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${scoreResult.level === 'ACEPTABLE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                    scoreResult.level === 'MODERADAMENTE_ACEPTABLE' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                      'bg-rose-50 text-rose-700 border-rose-200'
+                    }`}>
+                    {scoreResult.level === 'ACEPTABLE' ? 'Aceptable' : scoreResult.level === 'MODERADAMENTE_ACEPTABLE' ? 'Moderado' : 'Crítico'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {compliantStandardsCount} de {scoreResult.applicableCount} estándares calificados
+                </p>
+              </div>
+
+              {/* Circular Donut Gauge */}
+              <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+                <svg className="w-14 h-14 -rotate-90 transform" viewBox="0 0 36 36">
+                  <path
+                    className="text-slate-100"
+                    strokeWidth="3.5"
+                    stroke="currentColor"
+                    fill="none"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  />
+                  <path
+                    className={scoreResult.level === 'ACEPTABLE' ? 'text-emerald-500' : scoreResult.level === 'MODERADAMENTE_ACEPTABLE' ? 'text-amber-500' : 'text-rose-500'}
+                    strokeDasharray={`${Math.min(scoreResult.percentage, 100)}, 100`}
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    stroke="currentColor"
+                    fill="none"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  />
+                </svg>
+                <span className="absolute text-[11px] font-black text-slate-800 font-mono">
+                  {scoreResult.percentage}%
                 </span>
               </div>
-              <p className="text-xs text-slate-700 mt-0.5">
-                Implementación integral de los <strong>60 Estándares Mínimos (Resolución 0312 de 2019)</strong> cotejados con el articulado del <strong>Decreto 1072 de 2015</strong>.
-              </p>
+            </div>
+
+            {/* KPI 2: Pendientes */}
+            <div
+              onClick={() => setActiveSubTab('ANNUAL_PLAN')}
+              className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between gap-3 cursor-pointer hover:border-blue-300 hover:shadow-xs transition-all group"
+            >
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Pendientes
+                </span>
+                <div className="text-2xl font-black text-slate-900 group-hover:text-blue-600 transition-colors">
+                  {pendingActivitiesCount} {pendingActivitiesCount === 1 ? 'actividad' : 'actividades'}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  En curso del plan anual de trabajo
+                </p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+                <Clock className="w-6 h-6" />
+              </div>
+            </div>
+
+            {/* KPI 3: Acciones Vencidas */}
+            <div
+              onClick={() => setActiveTab('acpm')}
+              className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between gap-3 cursor-pointer hover:border-rose-300 hover:shadow-xs transition-all group"
+            >
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Acciones vencidas
+                </span>
+                <div className="text-2xl font-black text-slate-900 group-hover:text-rose-600 transition-colors">
+                  {overdueActionsCount} gestión inmediata
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Acciones ACPM y tareas prioritarias
+                </p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+            </div>
+
+            {/* KPI 4: Evidencias por Revisar */}
+            <div
+              onClick={() => setActiveTab('documentos')}
+              className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex items-center justify-between gap-3 cursor-pointer hover:border-amber-300 hover:shadow-xs transition-all group"
+            >
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Evidencias por revisar
+                </span>
+                <div className="text-2xl font-black text-slate-900 group-hover:text-amber-600 transition-colors">
+                  {pendingEvidencesCount} {pendingEvidencesCount === 1 ? 'pendiente' : 'pendientes'}
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Pendientes de validación y firma
+                </p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                <FileCheck2 className="w-6 h-6" />
+              </div>
             </div>
           </div>
-        </div>
+        </>
+      )}
 
-        {/* Banner de Conexión con la Base Maestra de Trabajadores */}
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800 shrink-0">
-              <Users className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="font-bold text-emerald-950 block">
-                Base Maestra de Trabajadores Conectada
-              </span>
-              <p className="text-emerald-800 text-[11px]">
-                Antes de ejecutar los estándares, la información de trabajadores (Responsable 1.1.1, COPASST 1.1.6, Plan Capacitación 1.1.4, EPP 2.1.1) se sincroniza directamente desde la Base Maestra central.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => setActiveTab('workers')}
-            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shrink-0 transition-colors flex items-center gap-1.5 shadow-sm"
-          >
-            <span>Ver Base Maestra</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Global Navigation Subtabs */}
-        <div className="flex flex-wrap gap-1 bg-white p-1 rounded-xl border border-slate-200 text-xs font-semibold shrink-0">
-          <button
-            onClick={() => setActiveSubTab('STANDARDS')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'STANDARDS' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+      {/* 3. Barra de Navegación Principal del Módulo SG-SST (Sin pestaña duplicada de 60 estándares) */}
+      <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center gap-1.5 overflow-x-auto text-xs font-bold print:hidden">
+        <button
+          onClick={() => setActiveSubTab('OVERVIEW')}
+          className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeSubTab === 'OVERVIEW' || activeSubTab === 'PROCESSES'
+            ? 'bg-slate-900 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>60 Estándares ({scoreResult.applicableCount})</span>
-          </button>
+        >
+          <Layers className="w-4 h-4" />
+          <span>Vista general</span>
+        </button>
 
-          <button
-            onClick={() => setActiveSubTab('RESPONSIBLE')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'RESPONSIBLE' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+        <button
+          onClick={() => setActiveSubTab('ANNUAL_PLAN')}
+          className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeSubTab === 'ANNUAL_PLAN'
+            ? 'bg-slate-900 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>1.1.1 Responsable & Carta</span>
-          </button>
+        >
+          <Calendar className="w-4 h-4" />
+          <span>Plan anual</span>
+        </button>
 
-          <button
-            onClick={() => setActiveSubTab('BUDGET')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'BUDGET' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+        <button
+          onClick={() => setActiveSubTab('EPIDEMIOLOGY')}
+          className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeSubTab === 'EPIDEMIOLOGY'
+            ? 'bg-slate-900 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
-          >
-            <DollarSign className="w-3.5 h-3.5" />
-            <span>1.1.3 Presupuesto {isPesvActive ? 'Integrado' : 'SST'}</span>
-          </button>
+        >
+          <Activity className="w-4 h-4" />
+          <span>Vigilancia Epidemiológica</span>
+        </button>
 
-          <button
-            onClick={() => setActiveSubTab('MATRIX')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'MATRIX' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+        <button
+          onClick={() => setActiveSubTab('VERIFICATION')}
+          className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeSubTab === 'VERIFICATION'
+            ? 'bg-slate-900 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>Matriz GTC 45 ({sstHazards.length})</span>
-          </button>
+        >
+          <ClipboardCheck className="w-4 h-4" />
+          <span>Auditoría</span>
+        </button>
 
-          <button
-            onClick={() => setActiveSubTab('INSPECTIONS')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'INSPECTIONS' ? 'bg-blue-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
+        <button
+          onClick={() => setActiveSubTab('ANNUAL_PERIODS')}
+          className={`px-4 py-2 rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${activeSubTab === 'ANNUAL_PERIODS'
+            ? 'bg-slate-900 text-white shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
             }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>4.2 Prevención, Inspecciones & EPP</span>
-          </button>
+        >
+          <Clock className="w-4 h-4" />
+          <span>Periodos Anuales</span>
+        </button>
 
-          <button
-            onClick={() => setActiveSubTab('COMMITTEES')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'COMMITTEES' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>COPASST</span>
-          </button>
+        <div className="h-6 w-px bg-slate-200 mx-1 hidden md:block" />
 
-          <button
-            onClick={() => setActiveSubTab('CCL')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'CCL' ? 'bg-teal-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <HeartHandshake className="w-3.5 h-3.5" />
-            <span>1.1.8 Convivencia (CCL)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('TRAINING')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'TRAINING' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <GraduationCap className="w-3.5 h-3.5" />
-            <span>1.2 Capacitación & Aula Virtual</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setPolicyInitialTab('POLICY');
-              setActiveSubTab('POLICY');
-            }}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'POLICY' ? 'bg-teal-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Target className="w-3.5 h-3.5" />
-            <span>2.1 Política & Objetivos</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setEvaluationInitialTab('CHECKLIST');
-              setActiveSubTab('EVALUATION');
-            }}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'EVALUATION' ? 'bg-teal-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            <span>2.1.3 Evaluación Inicial (Dec. 1072)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('ANNUAL_PLAN')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'ANNUAL_PLAN' ? 'bg-blue-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>2.1.4 Plan Anual</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setDocumentInitialTab('REPOSITORY');
-              setActiveSubTab('DOCUMENTATION');
-            }}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'DOCUMENTATION' ? 'bg-indigo-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <FolderArchive className="w-3.5 h-3.5" />
-            <span>2.2.1 Archivo & Retención</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('ACCOUNTABILITY')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'ACCOUNTABILITY' ? 'bg-orange-600 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <FileCheck className="w-3.5 h-3.5" />
-            <span>2.3.1 Rendición de Cuentas</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('LEGAL_MATRIX')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'LEGAL_MATRIX' ? 'bg-indigo-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Scale className="w-3.5 h-3.5" />
-            <span>2.4.1 Matriz Legal</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('COMMUNICATION')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'COMMUNICATION' ? 'bg-teal-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <MessageSquareShare className="w-3.5 h-3.5" />
-            <span>2.5.1 Comunicación & QR</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('PROCUREMENT')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'PROCUREMENT' ? 'bg-teal-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>2.6 & 2.7 Compras y Contratistas</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('CHANGE_MANAGEMENT')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'CHANGE_MANAGEMENT' ? 'bg-purple-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <GitCompare className="w-3.5 h-3.5" />
-            <span>2.8.1 Gestión del Cambio</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('HEALTH')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'HEALTH' ? 'bg-emerald-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <HeartPulse className="w-3.5 h-3.5" />
-            <span>3.1 Salud & Medicina Laboral</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('ATEL')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'ATEL' ? 'bg-rose-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>3.2 Investigación ATEL</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('EPIDEMIOLOGY')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'EPIDEMIOLOGY' ? 'bg-cyan-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>3.3 Indicadores SG-SST</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('EMERGENCY')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'EMERGENCY' ? 'bg-red-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Flame className="w-3.5 h-3.5" />
-            <span>5.1 Plan de Emergencias</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('VERIFICATION')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'VERIFICATION' ? 'bg-indigo-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            <span>6.1 Verificación & Auditoría</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('IMPROVEMENT')}
-            className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeSubTab === 'IMPROVEMENT' ? 'bg-emerald-700 text-white shadow' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>7.1 Mejoramiento Continuo</span>
-          </button>
-        </div>
+        {/* Botón rápido a Base Maestra */}
+        <button
+          onClick={() => setActiveTab('workers')}
+          className="ml-auto px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold transition-colors flex items-center gap-1.5 text-xs whitespace-nowrap cursor-pointer"
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Base Maestra</span>
+        </button>
       </div>
 
-      {/* TOP KPI CARDS: Legal Scoring, Applicability & Role Bar */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
-        {/* Card 1: Official Res. 0312 Compliance Score */}
-        <div className="glass-card p-4 rounded-xl border border-slate-300 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
-                Autoevaluación Res. 0312
-              </span>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                scoreResult.level === 'ACEPTABLE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                scoreResult.level === 'MODERADAMENTE_ACEPTABLE' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                'bg-rose-50 text-rose-700 border-rose-200'
-              }`}>
-                {scoreResult.level === 'ACEPTABLE' ? 'ACEPTABLE' : scoreResult.level === 'MODERADAMENTE_ACEPTABLE' ? 'MODERADO' : 'CRÍTICO'}
-              </span>
-            </div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-3xl font-black text-slate-900 font-mono">{scoreResult.percentage}%</span>
-              <span className="text-xs text-slate-600 font-mono">/ 100%</span>
+      {/* Migas de pan cuando se navega dentro de una herramienta operativa específica */}
+      {activeSubTab !== 'OVERVIEW' &&
+        activeSubTab !== 'PROCESSES' &&
+        activeSubTab !== 'STANDARDS' &&
+        activeSubTab !== 'ANNUAL_PLAN' &&
+        activeSubTab !== 'EPIDEMIOLOGY' &&
+        activeSubTab !== 'VERIFICATION' &&
+        activeSubTab !== 'ANNUAL_PERIODS' && (
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs print:hidden">
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setActiveSubTab('OVERVIEW')}
+                className="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors flex items-center gap-1.5 text-xs font-bold shadow-2xs cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Volver a Procesos SG-SST</span>
+              </button>
+              <div className="h-5 w-px bg-slate-300 hidden sm:block" />
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Herramienta Operativa</span>
+                <h3 className="text-xs font-extrabold text-slate-900 leading-tight">
+                  {activeSubTab === 'RESPONSIBLE' && '1.1.1 Responsable SG-SST & Carta Oficial'}
+                  {activeSubTab === 'BUDGET' && 'Presupuesto Integrado'}
+                  {activeSubTab === 'PILA' && '1.1.4 & 1.1.5 Afiliación a Seguridad Social & Planillas PILA'}
+                  {activeSubTab === 'MATRIX' && '4.1 Matriz de Peligros y Riesgos (GTC 45)'}
+                  {activeSubTab === 'INSPECTIONS' && '4.2 Prevención, Inspecciones de Seguridad & EPP'}
+                  {activeSubTab === 'COMMITTEES' && '1.1.6 COPASST / Vigía de Seguridad y Salud'}
+                  {activeSubTab === 'CCL' && '1.1.8 Comité de Convivencia Laboral (CCL)'}
+                  {activeSubTab === 'TRAINING' && '1.2 Programa de Capacitación & Aula Virtual'}
+                  {activeSubTab === 'POLICY' && '2.1 Política y Objetivos del SG-SST'}
+                  {activeSubTab === 'EVALUATION' && '2.1.3 Evaluación Inicial (Decreto 1072)'}
+                  {activeSubTab === 'DOCUMENTATION' && '2.2.1 Archivo y Retención Documental (20 Años)'}
+                  {activeSubTab === 'ACCOUNTABILITY' && '2.3.1 Rendición de Cuentas Anual'}
+                  {activeSubTab === 'LEGAL_MATRIX' && '2.4.1 Matriz de Requisitos Legales'}
+                  {activeSubTab === 'COMMUNICATION' && '2.5.1 Mecanismos de Comunicación & Reporte QR'}
+                  {activeSubTab === 'PROCUREMENT' && '2.6 & 2.7 Gestión de Compras y Contratistas'}
+                  {activeSubTab === 'CHANGE_MANAGEMENT' && '2.8.1 Gestión del Cambio'}
+                  {activeSubTab === 'HEALTH' && '3.1 Gestión de la Salud en el Trabajo'}
+                  {activeSubTab === 'HYGIENE_SANITATION' && '3.1.8 & 3.1.9 Higiene y Saneamiento Básico Laboral'}
+                  {activeSubTab === 'ATEL' && '3.2 Investigación de Accidentes e Incidentes (ATEL)'}
+                  {activeSubTab === 'EMERGENCY' && '5.1 Plan de Prevención, Preparación y Respuesta ante Emergencias'}
+                  {activeSubTab === 'IMPROVEMENT' && '7.1 Planes de Mejora y Acciones ACPM'}
+                </h3>
+              </div>
             </div>
           </div>
-          <div className="space-y-1.5 mt-2">
-            <div className="w-full bg-slate-100 rounded-full h-2">
-              <div
-                className={`h-2 rounded-full transition-all ${
-                  scoreResult.level === 'ACEPTABLE' ? 'bg-emerald-500' :
-                  scoreResult.level === 'MODERADAMENTE_ACEPTABLE' ? 'bg-amber-500' : 'bg-rose-500'
-                }`}
-                style={{ width: `${Math.min(scoreResult.percentage, 100)}%` }}
-              />
-            </div>
-            <p className="text-[10px] text-slate-600 leading-tight">
-              {scoreResult.legalConsequence}
-            </p>
-          </div>
-        </div>
-
-        {/* Card 2: Company Applicability Standard Count */}
-        <div className="glass-card p-4 rounded-xl border border-slate-300 flex flex-col justify-between">
-          <div>
-            <span className="text-[10px] font-bold text-teal-700 uppercase tracking-wider block">
-              Clasificación Empresarial
-            </span>
-            <div className="text-lg font-bold text-slate-900 mt-1">
-              {organization.sstStandardCount} Estándares Aplicables
-            </div>
-            <p className="text-xs text-slate-700 mt-0.5">
-              Definido por: <strong>{organization.employeeCount} trabajadores</strong> y <strong>Riesgo ARL {organization.riskLevelArl}</strong> (Art. 16 Res. 0312).
-            </p>
-          </div>
-          <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
-            <span>Catálogo Completo: 60</span>
-            <button
-              onClick={() => setShowOnlyApplicable(!showOnlyApplicable)}
-              className="text-teal-700 hover:underline font-semibold"
-            >
-              {showOnlyApplicable ? 'Ver todos los 60' : 'Ver solo mis estándares'}
-            </button>
-          </div>
-        </div>
-
-        {/* Card 3: Standard 1.1.1 Responsible Status */}
-        <div className="glass-card p-4 rounded-xl border border-slate-300 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-orange-700 uppercase tracking-wider">
-                Responsable SG-SST (1.1.1)
-              </span>
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Designado
-              </span>
-            </div>
-            <div className="text-sm font-bold text-slate-900 mt-1 truncate">
-              {sstResponsible.fullName}
-            </div>
-            <p className="text-[11px] text-slate-600 mt-0.5 truncate">
-              Licencia: {sstResponsible.licenseNumber}
-            </p>
-          </div>
-
-          <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-            <span className="text-emerald-700 font-medium">Carta Oficial Firmada</span>
-            <button
-              onClick={() => setIsResponsibleModalOpen(true)}
-              className="text-orange-700 hover:text-orange-700 font-semibold"
-            >
-              Ver Carta →
-            </button>
-          </div>
-        </div>
-
-        {/* Card 4: Standard 1.1.3 Integrated Budget Status */}
-        <div className="glass-card p-4 rounded-xl border border-slate-300 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
-                Presupuesto {isPesvActive ? 'Integrado' : 'SST'} (1.1.3)
-              </span>
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                {sstBudgetState.status}
-              </span>
-            </div>
-            <div className="text-sm font-bold text-slate-900 mt-1 font-mono">
-              ${(totalPlannedBudget / 1000000).toFixed(1)}M COP
-            </div>
-            <p className="text-[11px] text-slate-600 mt-0.5">
-              Ejecutado: ${(totalExecutedBudget / 1000000).toFixed(1)}M ({((totalExecutedBudget / (totalPlannedBudget || 1)) * 100).toFixed(0)}%)
-            </p>
-          </div>
-
-          <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-            <span className="text-slate-600 truncate">
-              {isPesvActive ? 'SST + PESV Vial' : 'Solo SG-SST'}
-            </span>
-            <button
-              onClick={() => setIsBudgetModalOpen(true)}
-              className="text-emerald-700 hover:text-emerald-700 font-semibold shrink-0"
-            >
-              Gestionar →
-            </button>
-          </div>
-        </div>
-      </div>
+        )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 1: 60 ESTÁNDARES MÍNIMOS (RES 0312 + DECRETO 1072) */}
+      {/* VISTA PRINCIPAL: 8 PROCESOS INTEGRADOS Y ALERTAS PRIORITARIAS */}
       {/* ============================================================== */}
-      {activeSubTab === 'STANDARDS' && (
+      {(activeSubTab === 'OVERVIEW' || activeSubTab === 'PROCESSES') && (
+        <div className="space-y-6">
+          {/* Sección: Gestiona por procesos y selector de vista */}
+          <div className="space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-1 h-10 rounded-full bg-[#167C80] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="text-lg font-black text-[#25234A] tracking-tight">
+                    {overviewMode === 'PROCESSES' ? 'Gestión del SG-SST' : 'Catálogo de los 60 Estándares Mínimos'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {overviewMode === 'PROCESSES'
+                      ? 'Accede a los procesos, herramientas y registros del ciclo de gestión.'
+                      : 'Exploración de los 60 estándares mínimos de la Resolución 0312 de 2019 y Decreto 1072.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Selector de Vista: 8 Procesos vs 60 Estándares */}
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setOverviewMode('PROCESSES')}
+                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${overviewMode === 'PROCESSES'
+                      ? 'bg-[#E6F7F7] text-[#167C80] border border-[#167C80]/20 shadow-xs'
+                      : 'text-slate-600 hover:text-[#25234A]'
+                      }`}
+                  >
+                    8 Procesos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOverviewMode('STANDARDS_CATALOG')}
+                    className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${overviewMode === 'STANDARDS_CATALOG'
+                      ? 'bg-white text-[#25234A] shadow-xs'
+                      : 'text-slate-600 hover:text-[#25234A]'
+                      }`}
+                  >
+                    Estándares ({scoreResult.applicableCount})
+                  </button>
+                </div>
+
+                {overviewMode === 'PROCESSES' && (
+                  <div className="relative w-full md:w-64">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Buscar proceso o herramienta..."
+                      value={processSearchQuery}
+                      onChange={(e) => setProcessSearchQuery(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#167C80] shadow-2xs"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Grilla de los 8 Procesos (visible en modo procesos) */}
+            {overviewMode === 'PROCESSES' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {filteredProcesses.map((proc) => {
+                  const metrics = calculateProcessMetrics(proc, sstStandards, organization.sstStandardCount);
+                  const hasEnabledInCategory = metrics.hasApplicableStandards;
+                  const qualifiedCount = hasEnabledInCategory ? metrics.compliantCount : 0;
+                  const totalStandardsCount = hasEnabledInCategory ? metrics.totalCount : metrics.totalCatalogCount;
+
+                  const iconConfig = (() => {
+                    switch (proc.orderNumber) {
+                      case 1:
+                        return { Icon: Building2, boxClass: 'bg-[#E6F7F7] text-[#167C80]' };
+                      case 2:
+                        return { Icon: ClipboardList, boxClass: 'bg-[#EEF0FF] text-[#25234A]' };
+                      case 3:
+                        return { Icon: HeartPulse, boxClass: 'bg-[#E8F8F0] text-[#15803D]' };
+                      case 4:
+                        return { Icon: ShieldCheck, boxClass: 'bg-[#FEF3C7] text-[#B45309]' };
+                      case 5:
+                        return { Icon: HardHat, boxClass: 'bg-[#DCFCE7] text-[#15803D]' };
+                      case 6:
+                        return { Icon: Siren, boxClass: 'bg-[#FFE4E6] text-[#BE123C]' };
+                      case 7:
+                        return { Icon: Users, boxClass: 'bg-[#EDE9FE] text-[#4338CA]' };
+                      case 8:
+                      default:
+                        return { Icon: TrendingUp, boxClass: 'bg-[#E2E8F0] text-[#25234A]' };
+                    }
+                  })();
+                  const ProcessIcon = iconConfig.Icon;
+
+                  return (
+                    <button
+                      key={proc.id}
+                      type="button"
+                      onClick={() => setSelectedProcessForWorkspace(proc)}
+                      className="bg-white rounded-2xl border border-slate-200/90 p-4 flex flex-col justify-between shadow-2xs hover:shadow-md hover:border-[#167C80]/40 transition-all group cursor-pointer text-left"
+                    >
+                      {/* Encabezado con icono lineal, nombre del proceso y flecha */}
+                      <div className="flex items-start justify-between gap-3 w-full">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${iconConfig.boxClass}`}>
+                            <ProcessIcon className="w-5 h-5" strokeWidth={1.9} />
+                          </div>
+                          <h3 className="text-sm font-bold text-[#25234A] group-hover:text-[#167C80] transition-colors leading-snug">
+                            {proc.orderNumber}. {proc.title.replace(/^\d+\.\s*/, '')}
+                          </h3>
+                        </div>
+                        <span className="w-7 h-7 rounded-full border border-slate-200 flex items-center justify-center text-[#25234A] group-hover:bg-[#25234A] group-hover:text-white group-hover:border-[#25234A] transition-colors shrink-0">
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+
+                      {/* Estándares calificados, porcentaje y barra de progreso */}
+                      <div className="mt-4 w-full">
+                        <div className="flex items-center justify-between text-xs mb-2">
+                          <span className="text-slate-500 font-medium">
+                            {qualifiedCount} de {totalStandardsCount} estándares
+                          </span>
+                          <span className="font-black text-[#25234A] text-sm">
+                            {metrics.percentage} %
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500 bg-[#167C80]"
+                            style={{ width: `${metrics.percentage}%` }}
+                          />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* CATÁLOGO DE LOS 60 ESTÁNDARES MÍNIMOS EN VISTA GENERAL */}
+      {/* ============================================================== */}
+      {(activeSubTab === 'STANDARDS' || (activeSubTab === 'OVERVIEW' && overviewMode === 'STANDARDS_CATALOG')) && (
         <div className="space-y-4">
-          
+
           {/* PHVA Cycle Progress Bar Badges */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {cycleStats.map(stat => (
               <button
                 key={stat.cycle}
                 onClick={() => setCycleFilter(cycleFilter === stat.cycle ? 'ALL' : stat.cycle)}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  cycleFilter === stat.cycle
-                    ? 'bg-slate-100 border-teal-500 shadow-md ring-1 ring-teal-200'
-                    : 'bg-slate-50 border-slate-200 hover:border-slate-300'
-                }`}
+                className={`p-3 rounded-xl border text-left transition-all ${cycleFilter === stat.cycle
+                  ? 'bg-slate-100 border-teal-500 shadow-md ring-1 ring-teal-200'
+                  : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                  }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className={`text-[10px] font-bold uppercase tracking-wider ${
-                    stat.cycle === 'PLANEAR' ? 'text-teal-700' :
+                  <span className={`text-[10px] font-bold uppercase tracking-wider ${stat.cycle === 'PLANEAR' ? 'text-teal-700' :
                     stat.cycle === 'HACER' ? 'text-orange-700' :
-                    stat.cycle === 'VERIFICAR' ? 'text-purple-700' : 'text-rose-700'
-                  }`}>
+                      stat.cycle === 'VERIFICAR' ? 'text-purple-700' : 'text-rose-700'
+                    }`}>
                     {stat.cycle}
                   </span>
                   <span className="font-mono text-xs font-bold text-slate-900">{stat.percentage}%</span>
@@ -733,11 +1087,10 @@ export const SstModule: React.FC = () => {
                 </div>
                 <div className="w-full bg-white rounded-full h-1 mt-1.5">
                   <div
-                    className={`h-1 rounded-full ${
-                      stat.cycle === 'PLANEAR' ? 'bg-teal-500' :
+                    className={`h-1 rounded-full ${stat.cycle === 'PLANEAR' ? 'bg-teal-500' :
                       stat.cycle === 'HACER' ? 'bg-orange-500' :
-                      stat.cycle === 'VERIFICAR' ? 'bg-purple-500' : 'bg-rose-500'
-                    }`}
+                        stat.cycle === 'VERIFICAR' ? 'bg-purple-500' : 'bg-rose-500'
+                      }`}
                     style={{ width: `${stat.percentage}%` }}
                   />
                 </div>
@@ -776,11 +1129,10 @@ export const SstModule: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowOnlyApplicable(!showOnlyApplicable)}
-                className={`px-3 py-2 rounded-lg font-semibold transition-all border ${
-                  showOnlyApplicable
-                    ? 'bg-orange-100 text-orange-700 border-orange-200'
-                    : 'bg-white text-slate-600 border-slate-300 hover:text-slate-900'
-                }`}
+                className={`px-3 py-2 rounded-lg font-semibold transition-all border ${showOnlyApplicable
+                  ? 'bg-orange-100 text-orange-700 border-orange-200'
+                  : 'bg-white text-slate-600 border-slate-300 hover:text-slate-900'
+                  }`}
               >
                 {showOnlyApplicable ? `Solo Aplicables (${scoreResult.applicableCount})` : 'Catálogo 60 Estándares'}
               </button>
@@ -791,11 +1143,12 @@ export const SstModule: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
             {filteredStandards.map(std => {
               const isApplicableForCompany = isStandardApplicable(std, organization.sstStandardCount);
+              const displayInfo = getStandardDisplayInfo(std);
               const cycleStyle =
                 std.cycle === 'PLANEAR' ? { bar: 'bg-teal-500', chip: 'bg-teal-50 text-teal-700 border-teal-200' } :
-                std.cycle === 'HACER' ? { bar: 'bg-orange-500', chip: 'bg-orange-50 text-orange-700 border-orange-200' } :
-                std.cycle === 'VERIFICAR' ? { bar: 'bg-purple-500', chip: 'bg-purple-50 text-purple-700 border-purple-200' } :
-                { bar: 'bg-rose-500', chip: 'bg-rose-50 text-rose-700 border-rose-200' };
+                  std.cycle === 'HACER' ? { bar: 'bg-orange-500', chip: 'bg-orange-50 text-orange-700 border-orange-200' } :
+                    std.cycle === 'VERIFICAR' ? { bar: 'bg-purple-500', chip: 'bg-purple-50 text-purple-700 border-purple-200' } :
+                      { bar: 'bg-rose-500', chip: 'bg-rose-50 text-rose-700 border-rose-200' };
 
               const actionBtn = 'w-full px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all flex items-center justify-center gap-1';
               const isPilaStandard = std.code === '1.1.4' || std.code === '1.1.5';
@@ -813,13 +1166,14 @@ export const SstModule: React.FC = () => {
               const isCommunicationStandard = std.code === '2.5.1' || std.actionType === 'COMMUNICATION';
               const isProcurementStandard = std.code === '2.6.1' || std.code === '2.7.1' || std.actionType === 'PROCUREMENT';
               const isChangeManagementStandard = std.code === '2.8.1' || std.actionType === 'CHANGE_MANAGEMENT';
-              const isHealthStandard = ['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7', '3.1.8', '3.1.9'].includes(std.code) || std.actionType === 'HEALTH';
+              const isHygieneSanitationStandard = std.code === '3.1.8' || std.code === '3.1.9';
+              const isHealthStandard = (['3.1.1', '3.1.2', '3.1.3', '3.1.4', '3.1.5', '3.1.6', '3.1.7'].includes(std.code) || std.actionType === 'HEALTH') && !isHygieneSanitationStandard;
               const isAtelStandard = ['3.2.1', '3.2.2', '3.2.3'].includes(std.code) || std.actionType === 'ATEL';
-              const isEpidemiologyStandard = ['3.3.1', '3.3.2'].includes(std.code) || std.actionType === 'EPIDEMIOLOGY';
+              const isEpidemiologyStandard = ['3.3.1', '3.3.2', '3.3.3', '3.3.4', '3.3.5', '3.3.6'].includes(std.code) || std.actionType === 'EPIDEMIOLOGY';
               const isHazardsStandard = ['4.1.1', '4.1.2', '4.1.3', '4.1.4'].includes(std.code) || std.actionType === 'HAZARDS';
               const isControlsStandard = ['4.2.1', '4.2.2', '4.2.3', '4.2.4', '4.2.5', '4.2.6'].includes(std.code) || std.actionType === 'INSPECTION';
-              const isEmergencyStandard = ['5.1.1', '5.1.2', '5.1.3'].includes(std.code) || std.actionType === 'EMERGENCY';
-              const isVerificationStandard = ['6.1.1', '6.1.2', '6.1.3', '6.1.4', '6.1.5'].includes(std.code) || std.actionType === 'VERIFICATION';
+              const isEmergencyStandard = ['5.1.1', '5.1.2'].includes(std.code) || std.actionType === 'EMERGENCY';
+              const isVerificationStandard = ['6.1.1', '6.1.2', '6.1.3', '6.1.4'].includes(std.code) || std.actionType === 'VERIFICATION';
               const isImprovementStandard = ['7.1.1', '7.1.2', '7.1.3', '7.1.4'].includes(std.code) || std.actionType === 'IMPROVEMENT';
 
               const action =
@@ -857,11 +1211,10 @@ export const SstModule: React.FC = () => {
                       }
                       setActiveSubTab('COMMITTEES');
                     }}
-                    className={`${actionBtn} ${
-                      std.code === '1.1.7'
-                        ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-sm'
-                        : 'bg-teal-600 hover:bg-teal-500 text-white shadow-sm'
-                    }`}
+                    className={`${actionBtn} ${std.code === '1.1.7'
+                      ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-sm'
+                      : 'bg-teal-600 hover:bg-teal-500 text-white shadow-sm'
+                      }`}
                   >
                     {std.code === '1.1.7' ? (
                       <>
@@ -1009,6 +1362,18 @@ export const SstModule: React.FC = () => {
                     <GitCompare className="w-3.5 h-3.5" />
                     <span>2.8.1 Gestión del Cambio</span>
                   </button>
+                ) : isHygieneSanitationStandard ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHygieneInitialSection(std.code === '3.1.9' ? 'WASTE' : 'WATER');
+                      setActiveSubTab('HYGIENE_SANITATION');
+                    }}
+                    className={`${actionBtn} bg-teal-700 hover:bg-teal-600 text-white shadow-sm`}
+                  >
+                    <HeartPulse className="w-3.5 h-3.5" />
+                    <span>{std.code === '3.1.9' ? '3.1.9 Manejo de Residuos' : '3.1.8 Agua y Saneamiento'}</span>
+                  </button>
                 ) : isHealthStandard ? (
                   <button
                     type="button"
@@ -1018,7 +1383,7 @@ export const SstModule: React.FC = () => {
                     className={`${actionBtn} bg-emerald-700 hover:bg-emerald-600 text-white shadow-sm`}
                   >
                     <HeartPulse className="w-3.5 h-3.5" />
-                    <span>3.1 Salud & Medicina Laboral</span>
+                    <span>Gestión de la Salud en el Trabajo</span>
                   </button>
                 ) : isAtelStandard ? (
                   <button
@@ -1040,7 +1405,7 @@ export const SstModule: React.FC = () => {
                     className={`${actionBtn} bg-cyan-700 hover:bg-cyan-600 text-white shadow-sm`}
                   >
                     <Activity className="w-3.5 h-3.5" />
-                    <span>3.3 Indicadores SG-SST</span>
+                    <span>Vigilancia Epidemiológica</span>
                   </button>
                 ) : std.actionType === 'RESPONSIBLE' ? (
                   <button type="button" onClick={() => setIsResponsibleModalOpen(true)} className={`${actionBtn} bg-orange-600 hover:bg-orange-500 text-white shadow-sm`}>
@@ -1092,9 +1457,8 @@ export const SstModule: React.FC = () => {
               return (
                 <div
                   key={std.id}
-                  className={`group relative flex flex-col overflow-hidden rounded-2xl bg-white border shadow-[0_8px_28px_-18px_rgba(15,90,60,0.35)] hover:shadow-[0_16px_36px_-18px_rgba(15,90,60,0.45)] hover:-translate-y-0.5 transition-all ${
-                    isApplicableForCompany ? 'border-emerald-100' : 'border-slate-200 opacity-60'
-                  }`}
+                  className={`group relative flex flex-col overflow-hidden rounded-2xl bg-white border shadow-[0_8px_28px_-18px_rgba(15,90,60,0.35)] hover:shadow-[0_16px_36px_-18px_rgba(15,90,60,0.45)] hover:-translate-y-0.5 transition-all ${isApplicableForCompany ? 'border-emerald-100' : 'border-slate-200 opacity-60'
+                    }`}
                 >
                   <span className={`h-1 w-full ${cycleStyle.bar}`} />
 
@@ -1106,30 +1470,42 @@ export const SstModule: React.FC = () => {
                         className={`px-2 py-1 rounded-lg border font-mono font-bold text-xs leading-tight text-left transition-transform hover:scale-105 ${cycleStyle.chip}`}
                         title="Ver detalle legal y Decreto 1072"
                       >
-                        {std.code}
+                        {displayInfo.codeBadge}
                         <span className="block text-[9px] font-sans font-normal opacity-80">Peso {std.weight}%</span>
                       </button>
                       <div className="flex items-center gap-1">
+                        {std.applicableIn3 && (
+                          <span className="px-1.5 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200" title="Aplica a Unidades de Producción Agropecuaria (Art. 7)">3 (UPA)</span>
+                        )}
                         {std.applicableIn7 && (
-                          <span className="px-1.5 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200" title="Aplica a empresas de hasta 10 trabajadores">7</span>
+                          <span className="px-1.5 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200" title="Aplica a empresas de hasta 10 trabajadores (Art. 3)">7</span>
                         )}
                         {std.applicableIn21 && (
-                          <span className="px-1.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200" title="Aplica a empresas de 11 a 50 trabajadores">21</span>
+                          <span className="px-1.5 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200" title="Aplica a empresas de 11 a 50 trabajadores (Art. 9)">21</span>
                         )}
-                        <span className="px-1.5 rounded text-[9px] font-bold bg-purple-50 text-purple-700 border border-purple-200" title="Aplica a empresas de más de 50 trabajadores o riesgo IV y V">60</span>
+                        {std.applicableIn60 && (
+                          <span className="px-1.5 rounded text-[9px] font-bold bg-purple-50 text-purple-700 border border-purple-200" title="Aplica a empresas de más de 50 trabajadores o riesgo IV y V (Art. 16)">60</span>
+                        )}
                       </div>
                     </div>
 
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 line-clamp-1" title={std.numeralGroup}>
-                      {std.cycle} • {std.numeralGroup}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500 line-clamp-1" title={std.numeralGroup}>
+                        {std.cycle} • {std.numeralGroup}
+                      </span>
+                      {std.normativeArticleLabel && (
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          {std.normativeArticleLabel}
+                        </span>
+                      )}
+                    </div>
 
                     <h3
                       onClick={() => setSelectedStandardForModal(std)}
                       className="text-xs font-bold text-slate-900 leading-snug hover:text-orange-700 transition-colors cursor-pointer line-clamp-3"
-                      title={std.title}
+                      title={displayInfo.officialName || std.title}
                     >
-                      {std.title}
+                      {displayInfo.officialName || std.title}
                     </h3>
 
                     <p className="text-[10px] text-teal-700 font-mono font-semibold flex items-start gap-1">
@@ -1150,12 +1526,11 @@ export const SstModule: React.FC = () => {
                     <select
                       value={std.status}
                       onChange={(e) => updateStandardStatus(std.id, e.target.value as SstStandardStatus)}
-                      className={`w-full text-[11px] font-bold rounded-lg px-2 py-1.5 border focus:outline-none cursor-pointer ${
-                        std.status === 'CUMPLE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                      className={`w-full text-[11px] font-bold rounded-lg px-2 py-1.5 border focus:outline-none cursor-pointer ${std.status === 'CUMPLE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
                         std.status === 'EN_PROCESO' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                        std.status === 'NO_APLICA_JUSTIFICADO' ? 'bg-slate-100 text-slate-700 border-slate-300' :
-                        'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}
+                          std.status === 'NO_APLICA_JUSTIFICADO' ? 'bg-slate-100 text-slate-700 border-slate-300' :
+                            'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
                     >
                       <option value="CUMPLE">✓ CUMPLE</option>
                       <option value="EN_PROCESO">⏳ EN PROCESO</option>
@@ -1324,7 +1699,7 @@ export const SstModule: React.FC = () => {
                   <DollarSign className="w-5 h-5" />
                 </span>
                 <h2 className="text-base font-bold text-slate-900">
-                  Estándar 1.1.3: Asignación de Recursos y Presupuesto Integrado
+                  Presupuesto Integrado
                 </h2>
               </div>
               <p className="text-xs text-slate-700 mt-1">
@@ -1351,7 +1726,7 @@ export const SstModule: React.FC = () => {
                 ${totalPlannedBudget.toLocaleString('es-CO')} COP
               </div>
               <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
-                {isPesvActive ? 'Presupuesto Integrado SST + Flota PESV' : 'Presupuesto SG-SST'}
+                Presupuesto Integrado
               </span>
             </div>
 
@@ -1399,9 +1774,8 @@ export const SstModule: React.FC = () => {
                 <div key={item.id} className="p-3 rounded-lg bg-white border border-slate-200 flex items-center justify-between">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
-                        item.system === 'SST' ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-teal-50 text-teal-700 border-teal-200'
-                      }`}>
+                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${item.system === 'SST' ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-teal-50 text-teal-700 border-teal-200'
+                        }`}>
                         {item.system}
                       </span>
                       <span className="font-semibold text-slate-900">{item.concept}</span>
@@ -1424,332 +1798,598 @@ export const SstModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
+      {/* SUBTAB PILA: ESTÁNDARES 1.1.4 Y 1.1.5 SEGURIDAD SOCIAL & PILA   */}
+      {/* ============================================================== */}
+      {activeSubTab === 'PILA' && (
+        <div className="space-y-4">
+          <div className="glass-card p-5 rounded-2xl border border-slate-300 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-lg bg-teal-100 text-teal-800 border border-teal-200">
+                  <ShieldCheck className="w-5 h-5" />
+                </span>
+                <h2 className="text-base font-bold text-slate-900">
+                  Estándares 1.1.4 y 1.1.5: Afiliación a Seguridad Social & Planillas PILA
+                </h2>
+              </div>
+              <p className="text-xs text-slate-600 mt-1">
+                Decreto 1072 de 2015 Art. 2.2.4.6.8 Parágrafo 2 • Ley 100 de 1993 • Decreto 2090 de 2003 (Pensión Especial en Alto Riesgo).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => {
+                  setPilaModalType('ALTO_RIESGO');
+                  setIsPilaModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 text-xs font-bold transition-all shadow-xs"
+              >
+                <Flame className="w-4 h-4 text-orange-600" />
+                <span>Pensión Especial Alto Riesgo (1.1.5)</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setPilaModalType('GENERAL');
+                  setIsPilaModalOpen(true);
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold transition-all shadow-md shadow-teal-700/20"
+              >
+                <FileCheck className="w-4 h-4" />
+                <span>Abrir Gestor Integral PILA & Pagos</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Tarjetas KPI de Seguridad Social y Planillas */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="glass-card p-4 rounded-xl border border-slate-300">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                Planillas Registradas
+              </span>
+              <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                {pilaRecords.length}
+              </div>
+              <span className="text-[11px] text-teal-700 font-semibold block mt-1">
+                Historial completo verificado
+              </span>
+            </div>
+
+            <div className="glass-card p-4 rounded-xl border border-slate-300">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                Trabajadores Afiliados
+              </span>
+              <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                {workers.length} / {organization.employeeCount}
+              </div>
+              <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
+                100% cobertura activa (EPS, ARL, AFP, CCF)
+              </span>
+            </div>
+
+            <div className="glass-card p-4 rounded-xl border border-slate-300">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                Alto Riesgo (1.1.5)
+              </span>
+              <div className="text-2xl font-black text-orange-700 font-mono mt-1">
+                {pilaRecords.filter(r => r.payrollType === 'ALTO_RIESGO').length}
+              </div>
+              <span className="text-[11px] text-orange-600 font-semibold block mt-1">
+                Planillas con cotización especial +10 pts
+              </span>
+            </div>
+
+            <div className="glass-card p-4 rounded-xl border border-slate-300">
+              <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
+                Total Aportes PILA
+              </span>
+              <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                ${pilaRecords.reduce((acc, r) => acc + (r.totalAmount || 0), 0).toLocaleString('es-CO')}
+              </div>
+              <span className="text-[11px] text-slate-500 font-semibold block mt-1">
+                Suma consolidada de aportes
+              </span>
+            </div>
+          </div>
+
+          {/* Tabla Resumen de Planillas Recientes */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-teal-700" />
+                  <span>Historial de Planillas PILA y Soportes de Pago</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Consulta de comprobantes oficiales, PIN de pago, operadores de información y verificación por trabajador.
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setPilaModalType('GENERAL');
+                  setIsPilaModalOpen(true);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-xs flex items-center gap-1.5 transition-colors self-start sm:self-auto"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Cargar Planilla PILA</span>
+              </button>
+            </div>
+
+            {pilaRecords.length === 0 ? (
+              <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                <p className="text-xs text-slate-500">No se han registrado planillas de seguridad social aún.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 font-bold bg-slate-50/70">
+                      <th className="py-2.5 px-3">Periodo</th>
+                      <th className="py-2.5 px-3">PIN / Planilla</th>
+                      <th className="py-2.5 px-3">Tipo</th>
+                      <th className="py-2.5 px-3">Operador</th>
+                      <th className="py-2.5 px-3">Fecha de Pago</th>
+                      <th className="py-2.5 px-3">Trabajadores</th>
+                      <th className="py-2.5 px-3">Valor Pagado</th>
+                      <th className="py-2.5 px-3">Estado</th>
+                      <th className="py-2.5 px-3 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {pilaRecords.slice(0, 8).map(record => (
+                      <tr key={record.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2.5 px-3 font-bold text-slate-900">{record.period}</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-teal-800">{record.pinNumber}</td>
+                        <td className="py-2.5 px-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${record.payrollType === 'ALTO_RIESGO'
+                            ? 'bg-orange-100 text-orange-800 border border-orange-200'
+                            : 'bg-teal-50 text-teal-800 border border-teal-200'
+                            }`}>
+                            {record.payrollType === 'ALTO_RIESGO' ? 'Alto Riesgo' : 'General'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-700">{record.operator}</td>
+                        <td className="py-2.5 px-3 text-slate-600">{record.paymentDate}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-800">{record.coveredWorkerIds?.length || 0} empleados</td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
+                          ${(record.totalAmount || 0).toLocaleString('es-CO')}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            PAGADA
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            onClick={() => {
+                              setPilaModalType(record.payrollType);
+                              setIsPilaModalOpen(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-teal-400 text-teal-700 font-bold text-[11px] transition-all shadow-2xs"
+                          >
+                            Ver Planilla
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
       {/* SUBTAB 4: MATRIZ GTC 45, RIESGO QUÍMICO SGA E HIGIENE (Estándares 4.1.1 al 4.1.4) */}
       {/* ============================================================== */}
       {activeSubTab === 'MATRIX' && (
-        <HazardsIdentificationModule />
+        <AppErrorBoundary moduleName="Matriz de Peligros y Riesgos (4.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <HazardsIdentificationModule />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 5: MEDIDAS DE PREVENCIÓN Y CONTROL (Estándares 4.2.1 al 4.2.6) */}
       {/* ============================================================== */}
       {activeSubTab === 'INSPECTIONS' && (
-        <PreventionControlsModule
-          onNavigateToDocumentManagement={() => {
-            setDocumentInitialTab('REPOSITORY');
-            setActiveSubTab('DOCUMENTATION');
-          }}
-          onNavigateToAcpm={() => setActiveTab('acpm')}
-        />
+        <AppErrorBoundary moduleName="Medidas de Prevención y Control (4.2.1 - 4.2.6)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <PreventionControlsModule
+            initialTab={controlsInitialTab}
+            onNavigateToDocumentManagement={() => {
+              setActiveTab('documentos');
+            }}
+            onNavigateToAcpm={() => setActiveTab('acpm')}
+            onNavigateToExternalModule={(mod) => {
+              if (mod === 'MATRIX') {
+                setActiveTab('riesgos');
+              } else if (mod === 'INSPECTIONS') {
+                setActiveTab('inspecciones');
+              } else if (mod === 'TRAINING') {
+                setActiveTab('capacitacion');
+              } else if (mod === 'DOCUMENTS') {
+                setActiveTab('documentos');
+              } else if (mod === 'ASSETS') {
+                setActiveTab('activos');
+              } else if (mod === 'ANNUAL_PLAN') {
+                setActiveSubTab('ANNUAL_PLAN');
+              } else if (mod === 'CALENDAR') {
+                setActiveTab('tareas');
+              } else if (mod === 'WORKERS') {
+                setActiveTab('workers');
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 6: GESTIÓN INTEGRAL DEL COPASST O VIGÍA DE SST */}
       {/* ============================================================== */}
       {activeSubTab === 'COMMITTEES' && (
-        <CopasstVigiaModule initialTab={copasstInitialTab} />
+        <AppErrorBoundary moduleName="COPASST / Vigía de SST (1.1.6)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <CopasstVigiaModule initialTab={copasstInitialTab} />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 7: GESTIÓN INTEGRAL DEL COMITÉ DE CONVIVENCIA LABORAL (CCL) */}
       {/* ============================================================== */}
       {activeSubTab === 'CCL' && (
-        <CclModule initialTab={cclInitialTab} />
+        <AppErrorBoundary moduleName="Comité de Convivencia Laboral (1.1.8)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <CclModule initialTab={cclInitialTab} />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 8: CAPACITACIÓN, FORMACIÓN, INDUCCIÓN & AULA VIRTUAL (1.2) */}
       {/* ============================================================== */}
       {activeSubTab === 'TRAINING' && (
-        <TrainingModule />
+        <AppErrorBoundary moduleName="Programa de Capacitación y Aula Virtual (1.2)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <TrainingModule />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 9: POLÍTICA Y OBJETIVOS DEL SG-SST (2.1.1 & 2.1.2) */}
       {/* ============================================================== */}
       {activeSubTab === 'POLICY' && (
-        <SstPolicyObjectivesModule
-          initialTab={policyInitialTab}
-          onNavigateToModule={(targetTab, sstSub) => {
-            if (sstSub) {
-              setActiveSubTab(sstSub as any);
-            } else if (targetTab) {
-              setActiveTab(targetTab);
-            }
-          }}
-        />
+        <AppErrorBoundary moduleName="Política y Objetivos SG-SST (2.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <SstPolicyObjectivesModule
+            initialTab={policyInitialTab}
+            onNavigateToModule={(targetTab, sstSub) => {
+              if (sstSub) {
+                setActiveSubTab(sstSub as any);
+              } else if (targetTab) {
+                setActiveTab(targetTab);
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 10: EVALUACIÓN INICIAL DEL SG-SST (Dec. 1072 Art. 2.2.4.6.16) */}
       {/* ============================================================== */}
       {activeSubTab === 'EVALUATION' && (
-        <SstInitialEvaluationModule
-          initialSubTab={evaluationInitialTab}
-          onNavigateToModule={(routeTab, moduleCode) => {
-            if (routeTab === 'acpm' || moduleCode === 'MATRIZ_ACPM' || moduleCode === 'ACPM_REPORTES') {
-              setActiveTab('acpm');
-              return;
-            }
-            if (routeTab === 'workers' || moduleCode === 'BASE_MAESTRA') {
-              setActiveTab('workers');
-              return;
-            }
+        <AppErrorBoundary moduleName="Evaluación Inicial SG-SST (2.1.3)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <SstInitialEvaluationModule
+            initialSubTab={evaluationInitialTab}
+            onNavigateToModule={(routeTab, moduleCode) => {
+              if (routeTab === 'acpm' || moduleCode === 'MATRIZ_ACPM' || moduleCode === 'ACPM_REPORTES') {
+                setActiveTab('acpm');
+                return;
+              }
+              if (routeTab === 'workers' || moduleCode === 'BASE_MAESTRA') {
+                setActiveTab('workers');
+                return;
+              }
 
-            // Map module codes to SST subtabs
-            switch (moduleCode) {
-              case 'MATRIZ_LEGAL':
-                setActiveSubTab('LEGAL_MATRIX');
-                break;
-              case 'AUTOEVALUACION_0312':
-                setActiveSubTab('STANDARDS');
-                break;
-              case 'MATRIZ_GTC45':
-                setActiveSubTab('MATRIX');
-                break;
-              case 'COPASST_ACTAS':
-              case 'COPASST_MODULO':
-                setActiveSubTab('COMMITTEES');
-                break;
-              case 'CCL_MODULO':
-                setActiveSubTab('CCL');
-                break;
-              case 'EMERGENCIAS':
-              case 'BRIGADA':
-              case 'SIMULACROS':
-                setActiveSubTab('EMERGENCY');
-                break;
-              case 'INSPECCIONES':
-                setActiveSubTab('INSPECTIONS');
-                break;
-              case 'CAPACITACION_ANUAL':
-              case 'INDUCCION_SST':
-                setActiveSubTab('TRAINING');
-                break;
-              case 'RESPONSABLE_50H':
-              case 'RESPONSABLE_SST':
-                setActiveSubTab('RESPONSIBLE');
-                break;
-              case 'PRESUPUESTO_SST':
-                setActiveSubTab('BUDGET');
-                break;
-              case 'PUESTOS_TRABAJO':
-              case 'EXAMENES_MEDICOS':
-              case 'DIAGNOSTICO_SALUD':
-                setActiveSubTab('HEALTH');
-                break;
-              case 'INVESTIGACION_AT':
-              case 'ESTADISTICAS_ATEL':
-                setActiveSubTab('ATEL');
-                break;
-              case 'INDICADORES_SST':
-                setActiveSubTab('VERIFICATION');
-                break;
-              case 'OBJETIVOS_SST':
-                setActiveSubTab('POLICY');
-                break;
-              case 'COMUNICACIONES_SST':
-                setActiveSubTab('COMMUNICATION');
-                break;
-              case 'PLAN_ANUAL':
-                setActiveSubTab('ANNUAL_PLAN');
-                break;
-              case 'ADQUISICIONES':
-              case 'CONTRATISTAS':
-                setActiveSubTab('PROCUREMENT');
-                break;
-              case 'DOCUMENTACION':
-              case 'ARCHIVO':
-                setActiveSubTab('DOCUMENTATION');
-                break;
-              case 'RENDICION_CUENTAS':
-                setActiveSubTab('ACCOUNTABILITY');
-                break;
-              case 'GESTION_CAMBIO':
-                setActiveSubTab('CHANGE_MANAGEMENT');
-                break;
-              case 'MEJORA_CONTINUA':
-                setActiveSubTab('IMPROVEMENT');
-                break;
-              default:
-                if (routeTab && routeTab !== 'sst') {
-                  setActiveTab(routeTab);
-                } else {
-                  setActiveSubTab('STANDARDS');
-                }
-                break;
-            }
-          }}
-        />
+              // Map module codes to SST subtabs
+              switch (moduleCode) {
+                case 'MATRIZ_LEGAL':
+                  setActiveSubTab('LEGAL_MATRIX');
+                  break;
+                case 'AUTOEVALUACION_0312':
+                  setActiveSubTab('OVERVIEW');
+                  setOverviewMode('STANDARDS_CATALOG');
+                  break;
+                case 'MATRIZ_GTC45':
+                  setActiveSubTab('MATRIX');
+                  break;
+                case 'COPASST_ACTAS':
+                case 'COPASST_MODULO':
+                  setActiveSubTab('COMMITTEES');
+                  break;
+                case 'CCL_MODULO':
+                  setActiveSubTab('CCL');
+                  break;
+                case 'EMERGENCIAS':
+                case 'BRIGADA':
+                case 'SIMULACROS':
+                  setActiveSubTab('EMERGENCY');
+                  break;
+                case 'INSPECCIONES':
+                  setActiveSubTab('INSPECTIONS');
+                  break;
+                case 'CAPACITACION_ANUAL':
+                case 'INDUCCION_SST':
+                  setActiveSubTab('TRAINING');
+                  break;
+                case 'RESPONSABLE_50H':
+                case 'RESPONSABLE_SST':
+                  setActiveSubTab('RESPONSIBLE');
+                  break;
+                case 'PRESUPUESTO_SST':
+                  setActiveSubTab('BUDGET');
+                  break;
+                case 'PUESTOS_TRABAJO':
+                case 'EXAMENES_MEDICOS':
+                case 'DIAGNOSTICO_SALUD':
+                  setActiveSubTab('HEALTH');
+                  break;
+                case 'INVESTIGACION_AT':
+                case 'ESTADISTICAS_ATEL':
+                  setActiveSubTab('ATEL');
+                  break;
+                case 'INDICADORES_SST':
+                  setActiveSubTab('VERIFICATION');
+                  break;
+                case 'OBJETIVOS_SST':
+                  setActiveSubTab('POLICY');
+                  break;
+                case 'COMUNICACIONES_SST':
+                  setActiveSubTab('COMMUNICATION');
+                  break;
+                case 'PLAN_ANUAL':
+                  setActiveSubTab('ANNUAL_PLAN');
+                  break;
+                case 'ADQUISICIONES':
+                case 'CONTRATISTAS':
+                  setActiveSubTab('PROCUREMENT');
+                  break;
+                case 'DOCUMENTACION':
+                case 'ARCHIVO':
+                  setActiveTab('documentos');
+                  break;
+                case 'RENDICION_CUENTAS':
+                  setActiveSubTab('ACCOUNTABILITY');
+                  break;
+                case 'GESTION_CAMBIO':
+                  setActiveSubTab('CHANGE_MANAGEMENT');
+                  break;
+                case 'MEJORA_CONTINUA':
+                  setActiveSubTab('IMPROVEMENT');
+                  break;
+                default:
+                  if (routeTab && routeTab !== 'sst') {
+                    setActiveTab(routeTab);
+                  } else {
+                    setActiveSubTab('OVERVIEW');
+                  }
+                  break;
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 11: ARCHIVO Y RETENCIÓN DOCUMENTAL (Dec. 1072 Art. 2.2.4.6.12 & 13) */}
       {/* ============================================================== */}
       {activeSubTab === 'DOCUMENTATION' && (
-        <DocumentManagementModule
-          initialTab={documentInitialTab}
-          onNavigateToModule={(targetTab, sstSub) => {
-            if (sstSub) {
-              setActiveSubTab(sstSub as any);
-            } else if (targetTab) {
-              setActiveTab(targetTab);
-            }
-          }}
-        />
+        <AppErrorBoundary moduleName="Archivo y Control Documental (2.2.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <DocumentManagementModule
+            initialTab={documentInitialTab}
+            onNavigateToModule={(targetTab, sstSub) => {
+              if (sstSub) {
+                setActiveSubTab(sstSub as any);
+              } else if (targetTab) {
+                setActiveTab(targetTab);
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 12: RENDICIÓN DE CUENTAS SOBRE EL DESEMPEÑO EN SST (Estándar 2.3.1) */}
       {/* ============================================================== */}
       {activeSubTab === 'ACCOUNTABILITY' && (
-        <AccountabilityModule
-          onNavigateToModule={(targetTab, sstSub) => {
-            if (sstSub) {
-              setActiveSubTab(sstSub as any);
-            } else if (targetTab) {
-              setActiveTab(targetTab);
-            }
-          }}
-        />
+        <AppErrorBoundary moduleName="Rendición de Cuentas (2.3.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <AccountabilityModule
+            onNavigateToModule={(targetTab, sstSub) => {
+              if (sstSub) {
+                setActiveSubTab(sstSub as any);
+              } else if (targetTab) {
+                setActiveTab(targetTab);
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 13: MATRIZ DE REQUISITOS LEGALES (Estándar 2.4.1) */}
       {/* ============================================================== */}
       {activeSubTab === 'LEGAL_MATRIX' && (
-        <LegalMatrixModule
-          onNavigateToTab={(tab) => {
-            if (tab === 'acpm') {
-              setActiveTab('acpm');
-            } else {
-              setActiveSubTab('STANDARDS');
-            }
-          }}
-        />
+        <AppErrorBoundary moduleName="Matriz Legal (2.4.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <LegalMatrixModule
+            onNavigateToTab={(tab) => {
+              if (tab === 'acpm') {
+                setActiveTab('acpm');
+              } else {
+                setActiveSubTab('OVERVIEW');
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 14: MECANISMOS DE COMUNICACIÓN EN SST (Estándar 2.5.1) */}
       {/* ============================================================== */}
       {activeSubTab === 'COMMUNICATION' && (
-        <CommunicationModule
-          onNavigateToTab={(tab) => {
-            if (tab === 'acpm') {
-              setActiveTab('acpm');
-            } else {
-              setActiveSubTab('STANDARDS');
-            }
-          }}
-        />
+        <AppErrorBoundary moduleName="Comunicación y Reporte QR (2.5.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <CommunicationModule
+            onNavigateToTab={(tab) => {
+              if (tab === 'acpm') {
+                setActiveTab('acpm');
+              } else {
+                setActiveSubTab('OVERVIEW');
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 15: ADQUISICIONES, COMPRAS Y CONTRATISTAS (Estándares 2.6.1 y 2.7.1) */}
       {/* ============================================================== */}
       {activeSubTab === 'PROCUREMENT' && (
-        <ProcurementContractorsModule
-          onNavigateToTab={(tab) => {
-            if (tab === 'acpm') {
-              setActiveTab('acpm');
-            } else {
-              setActiveSubTab('STANDARDS');
-            }
-          }}
-        />
+        <AppErrorBoundary moduleName="Adquisiciones y Contratistas (2.6 - 2.7)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <ProcurementContractorsModule
+            onNavigateToTab={(tab) => {
+              if (tab === 'acpm') {
+                setActiveTab('acpm');
+              } else {
+                setActiveSubTab('OVERVIEW');
+              }
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 16: GESTIÓN DEL CAMBIO (Estándar 2.8.1 - Dec. 1072 Art. 2.2.4.6.26) */}
       {/* ============================================================== */}
       {activeSubTab === 'CHANGE_MANAGEMENT' && (
-        <ChangeManagementModule />
+        <AppErrorBoundary moduleName="Gestión del Cambio (2.8.1)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <ChangeManagementModule />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 17: GESTIÓN DE LA SALUD Y MEDICINA LABORAL (Estándares 3.1.1 al 3.1.9) */}
+      {/* SUBTAB 17: GESTIÓN DE LA SALUD Y MEDICINA LABORAL (Estándares 3.1.1 al 3.1.7) */}
       {/* ============================================================== */}
       {activeSubTab === 'HEALTH' && (
-        <OccupationalHealthModule />
+        <AppErrorBoundary moduleName="Gestión de la Salud (3.1.1 - 3.1.7)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <OccupationalHealthModule />
+        </AppErrorBoundary>
+      )}
+
+      {/* ============================================================== */}
+      {/* SUBTAB 17B: HIGIENE Y SANEAMIENTO LABORAL (Estándares 3.1.8 y 3.1.9) */}
+      {/* ============================================================== */}
+      {activeSubTab === 'HYGIENE_SANITATION' && (
+        <AppErrorBoundary moduleName="Higiene y Saneamiento Básico (3.1.8 - 3.1.9)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <HygieneSanitation318Module
+            initialSection={hygieneInitialSection}
+            onBackToSst={() => setActiveSubTab('OVERVIEW')}
+            onNavigateToAnnualPlan={() => setActiveSubTab('ANNUAL_PLAN')}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 18: INVESTIGACIÓN DE ATEL (Estándares 3.2.1, 3.2.2 y 3.2.3 - Res. 1401/07) */}
       {/* ============================================================== */}
       {activeSubTab === 'ATEL' && (
-        <AtelInvestigationModule />
+        <AppErrorBoundary moduleName="Investigación de ATEL (3.2.1 - 3.2.3)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <AtelInvestigationModule />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 19: VIGILANCIA EPIDEMIOLÓGICA E INDICADORES (Estándares 3.3.1 y 3.3.2 - Res. 0312 Art. 30) */}
       {/* ============================================================== */}
       {activeSubTab === 'EPIDEMIOLOGY' && (
-        <EpidemiologyIndicatorsModule />
+        <AppErrorBoundary moduleName="Vigilancia Epidemiológica e Indicadores (3.3.1 - 3.3.2)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <EpidemiologyIndicatorsModule />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 20: GESTIÓN DE AMENAZAS Y EMERGENCIAS (Estándares 5.1.1 al 5.1.3 - 10.0%) */}
       {/* ============================================================== */}
       {activeSubTab === 'EMERGENCY' && (
-        <EmergencyManagementModule
-          onNavigateToDocumentManagement={() => {
-            setDocumentInitialTab('REPOSITORY');
-            setActiveSubTab('DOCUMENTATION');
-          }}
-          onNavigateToAcpm={() => setActiveTab('acpm')}
-        />
+        <AppErrorBoundary moduleName="Plan de Emergencias y Vulnerabilidad (5.1.1 - 5.1.3)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <EmergencyManagementModule
+            onNavigateToDocumentManagement={() => {
+              setActiveTab('documentos');
+            }}
+            onNavigateToAcpm={() => setActiveTab('acpm')}
+            onNavigateToAssets={() => setActiveTab('activos')}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 21: VERIFICACIÓN Y AUDITORÍA DEL SG-SST (Estándares 6.1.1 al 6.1.5 - 5.0%) */}
       {/* ============================================================== */}
       {activeSubTab === 'VERIFICATION' && (
-        <VerificationAuditModule
-          onNavigateToDocumentManagement={() => {
-            setDocumentInitialTab('REPOSITORY');
-            setActiveSubTab('DOCUMENTATION');
-          }}
-          onNavigateToAcpm={() => setActiveTab('acpm')}
-        />
+        <AppErrorBoundary moduleName="Verificación y Auditoría (6.1.1 - 6.1.5)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <VerificationAuditModule
+            onNavigateToDocumentManagement={() => {
+              setActiveTab('documentos');
+            }}
+            onNavigateToAcpm={() => setActiveTab('acpm')}
+          />
+        </AppErrorBoundary>
+      )}
+
+      {/* ============================================================== */}
+      {/* SUBTAB: GESTIÓN DE PERIODOS ANUALES E HISTORIAL SG-SST */}
+      {/* ============================================================== */}
+      {activeSubTab === 'ANNUAL_PERIODS' && (
+        <AppErrorBoundary moduleName="Gestión de Periodos Anuales e Historial SG-SST" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <AnnualPeriodsWorkspace />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 22: MEJORAMIENTO DEL SG-SST (Estándares 7.1.1 al 7.1.4 - 10.0%) */}
       {/* ============================================================== */}
       {activeSubTab === 'IMPROVEMENT' && (
-        <ContinuousImprovementModule
-          onNavigateToDocumentManagement={() => {
-            setDocumentInitialTab('REPOSITORY');
-            setActiveSubTab('DOCUMENTATION');
-          }}
-          onNavigateToAcpm={() => setActiveTab('acpm')}
-        />
+        <AppErrorBoundary moduleName="Mejoramiento Continuo (7.1.1 - 7.1.4)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <ContinuousImprovementModule
+            onNavigateToDocumentManagement={() => {
+              setActiveTab('documentos');
+            }}
+            onNavigateToAcpm={() => setActiveTab('acpm')}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
       {/* SUBTAB 23: PLAN ANUAL DE TRABAJO EN SST (Estándar 2.1.4 - 2.0%) */}
       {/* ============================================================== */}
       {activeSubTab === 'ANNUAL_PLAN' && (
-        <AnnualWorkPlanModule
-          onNavigateToDocumentManagement={() => {
-            setDocumentInitialTab('REPOSITORY');
-            setActiveSubTab('DOCUMENTATION');
-          }}
-          onNavigateToModule={(modKey) => {
-            if (modKey === 'TRAINING') setActiveSubTab('TRAINING');
-            else if (modKey === 'LEGAL_MATRIX') setActiveSubTab('LEGAL_MATRIX');
-            else if (modKey === 'MATRIX') setActiveSubTab('MATRIX');
-            else if (modKey === 'INSPECTIONS') setActiveSubTab('INSPECTIONS');
-            else if (modKey === 'COMMITTEES') setActiveSubTab('COMMITTEES');
-            else if (modKey === 'HEALTH') setActiveSubTab('HEALTH');
-            else if (modKey === 'ATEL') setActiveSubTab('ATEL');
-            else if (modKey === 'EPIDEMIOLOGY') setActiveSubTab('EPIDEMIOLOGY');
-            else if (modKey === 'EMERGENCY') setActiveSubTab('EMERGENCY');
-            else if (modKey === 'VERIFICATION') setActiveSubTab('VERIFICATION');
-            else if (modKey === 'IMPROVEMENT') setActiveSubTab('IMPROVEMENT');
-            else if (modKey === 'DOCUMENTATION') setActiveSubTab('DOCUMENTATION');
-          }}
-        />
+        <AppErrorBoundary moduleName="Plan Anual de Trabajo (2.1.4)" onReset={() => setActiveSubTab('OVERVIEW')}>
+          <AnnualWorkPlanModule
+            onNavigateToDocumentManagement={() => {
+              setActiveTab('documentos');
+            }}
+            onNavigateToModule={(modKey) => {
+              if (modKey === 'TRAINING') setActiveTab('capacitacion');
+              else if (modKey === 'LEGAL_MATRIX') setActiveSubTab('LEGAL_MATRIX');
+              else if (modKey === 'MATRIX') setActiveTab('riesgos');
+              else if (modKey === 'INSPECTIONS') setActiveTab('inspecciones');
+              else if (modKey === 'COMMITTEES') setActiveSubTab('COMMITTEES');
+              else if (modKey === 'HEALTH') setActiveSubTab('HEALTH');
+              else if (modKey === 'ATEL') setActiveSubTab('ATEL');
+              else if (modKey === 'EPIDEMIOLOGY') setActiveSubTab('EPIDEMIOLOGY');
+              else if (modKey === 'EMERGENCY') setActiveSubTab('EMERGENCY');
+              else if (modKey === 'VERIFICATION') setActiveTab('indicadores');
+              else if (modKey === 'IMPROVEMENT') setActiveTab('acpm');
+              else if (modKey === 'DOCUMENTATION') setActiveTab('documentos');
+              else if (modKey === 'EVALUATION') setActiveSubTab('EVALUATION');
+            }}
+          />
+        </AppErrorBoundary>
       )}
 
       {/* ============================================================== */}
@@ -1793,20 +2433,70 @@ export const SstModule: React.FC = () => {
           setEvaluationInitialTab(tab || 'CHECKLIST');
           setActiveSubTab('EVALUATION');
         }}
-        onOpenDocumentation={(tab) => {
-          setDocumentInitialTab(tab || 'REPOSITORY');
-          setActiveSubTab('DOCUMENTATION');
+        onOpenDocumentation={() => {
+          setSelectedStandardForModal(null);
+          setActiveTab('documentos');
         }}
         onOpenAccountability={() => setActiveSubTab('ACCOUNTABILITY')}
         onOpenLegalMatrix={() => setActiveSubTab('LEGAL_MATRIX')}
         onOpenCommunication={() => setActiveSubTab('COMMUNICATION')}
         onOpenProcurement={() => setActiveSubTab('PROCUREMENT')}
         onOpenChangeManagement={() => setActiveSubTab('CHANGE_MANAGEMENT')}
-        onOpenHealth={() => setActiveSubTab('HEALTH')}
+        onOpenHealth={() => {
+          const code = selectedStandardForModal?.code;
+          if (code === '3.1.8' || code === '3.1.9') {
+            setHygieneInitialSection(code === '3.1.9' ? 'WASTE' : 'WATER');
+            setActiveSubTab('HYGIENE_SANITATION');
+          } else {
+            setActiveSubTab('HEALTH');
+          }
+        }}
         onOpenAtel={() => setActiveSubTab('ATEL')}
         onOpenEpidemiology={() => setActiveSubTab('EPIDEMIOLOGY')}
-        onOpenHazards={() => setActiveSubTab('MATRIX')}
-        onOpenControls={() => setActiveSubTab('INSPECTIONS')}
+        onOpenHazards={() => {
+          const code = selectedStandardForModal?.code;
+          const targetIpevrTab =
+            code === '4.1.2'
+              ? 'UNSAFE_REPORTS'
+              : code === '4.1.3'
+                ? 'CHEMICALS_SGA'
+                : code === '4.1.4'
+                  ? 'HYGIENE'
+                  : 'MATRIX';
+          try {
+            sessionStorage.setItem('agae_ipevr_subtab', targetIpevrTab);
+            window.dispatchEvent(new CustomEvent('agae-ipevr-subtab', { detail: targetIpevrTab }));
+          } catch {
+            // ignore
+          }
+          setActiveTab('riesgos');
+        }}
+        onOpenControls={() => {
+          const code = selectedStandardForModal?.code;
+          if (code === '4.2.1' || code === '4.2.2') {
+            try {
+              sessionStorage.setItem('agae_ipevr_subtab', 'PREVENTION_CONTROLS');
+              window.dispatchEvent(new CustomEvent('agae-ipevr-subtab', { detail: 'PREVENTION_CONTROLS' }));
+            } catch {
+              // ignore
+            }
+            setActiveTab('riesgos');
+          } else if (code === '4.2.3') {
+            setControlsInitialTab('high_risk');
+            setActiveSubTab('INSPECTIONS');
+          } else if (code === '4.2.4') {
+            setActiveTab('inspecciones');
+          } else if (code === '4.2.5') {
+            setControlsInitialTab('maintenance');
+            setActiveSubTab('INSPECTIONS');
+          } else if (code === '4.2.6') {
+            setControlsInitialTab('epp');
+            setActiveSubTab('INSPECTIONS');
+          } else {
+            setControlsInitialTab('high_risk');
+            setActiveSubTab('INSPECTIONS');
+          }
+        }}
         onOpenEmergency={() => setActiveSubTab('EMERGENCY')}
         onOpenVerification={() => setActiveSubTab('VERIFICATION')}
         onOpenImprovement={() => setActiveSubTab('IMPROVEMENT')}
@@ -1946,6 +2636,81 @@ export const SstModule: React.FC = () => {
           </form>
         </div>
       )}
+      {/* Modal de Espacio de Trabajo por Proceso Integrado */}
+      <SstProcessWorkspaceModal
+        isOpen={Boolean(selectedProcessForWorkspace)}
+        onClose={() => setSelectedProcessForWorkspace(null)}
+        process={selectedProcessForWorkspace}
+        onOpenTool={(toolKey) => {
+          setSelectedProcessForWorkspace(null);
+          const openIpevrTab = (tabName: string) => {
+            try {
+              sessionStorage.setItem('agae_ipevr_subtab', tabName);
+              window.dispatchEvent(new CustomEvent('agae-ipevr-subtab', { detail: tabName }));
+            } catch {
+              // ignore
+            }
+            setActiveTab('riesgos');
+          };
+
+          if (toolKey === 'DOCUMENTATION') {
+            setActiveTab('documentos');
+          } else if (toolKey === 'IMPROVEMENT') {
+            setActiveTab('acpm');
+          } else if (toolKey === 'COMMUNICATION') {
+            setActiveSubTab('COMMUNICATION');
+          } else if (toolKey === 'MATRIX' || toolKey === 'MATRIX_GTC45') {
+            openIpevrTab('MATRIX');
+          } else if (toolKey === 'MATRIX_REPORTS') {
+            openIpevrTab('UNSAFE_REPORTS');
+          } else if (toolKey === 'MATRIX_SGA') {
+            openIpevrTab('CHEMICALS_SGA');
+          } else if (toolKey === 'MATRIX_HYGIENE') {
+            openIpevrTab('HYGIENE');
+          } else if (toolKey === 'MATRIX_CONTROLS') {
+            openIpevrTab('PREVENTION_CONTROLS');
+          } else if (toolKey === 'INSPECTIONS') {
+            setActiveTab('inspecciones');
+          } else if (toolKey === 'CONTROLS_PTS_423') {
+            setControlsInitialTab('high_risk');
+            setActiveSubTab('INSPECTIONS');
+          } else if (toolKey === 'CONTROLS_MAINT_425') {
+            setControlsInitialTab('maintenance');
+            setActiveSubTab('INSPECTIONS');
+          } else if (toolKey === 'CONTROLS_EPP_426') {
+            setControlsInitialTab('epp');
+            setActiveSubTab('INSPECTIONS');
+          } else if (toolKey === 'HYGIENE_SANITATION') {
+            setHygieneInitialSection('WATER');
+            setActiveSubTab('HYGIENE_SANITATION');
+          } else if (toolKey === 'TRAINING') {
+            setActiveTab('capacitacion');
+          } else if (toolKey === 'INTERNAL_AUDITS') {
+            const detail = { sstSub: 'VERIFICATION', subView: 'audit', ts: Date.now() };
+            try { sessionStorage.setItem('agae_doc_deeplink', JSON.stringify(detail)); } catch {}
+            setActiveSubTab('VERIFICATION');
+            setTimeout(() => window.dispatchEvent(new CustomEvent('agae-doc-deeplink', { detail })), 50);
+          } else if (toolKey === 'MANAGEMENT_REVIEW') {
+            const detail = { sstSub: 'VERIFICATION', subView: 'management_review', ts: Date.now() };
+            try { sessionStorage.setItem('agae_doc_deeplink', JSON.stringify(detail)); } catch {}
+            setActiveSubTab('VERIFICATION');
+            setTimeout(() => window.dispatchEvent(new CustomEvent('agae-doc-deeplink', { detail })), 50);
+          } else if (toolKey === 'VERIFICATION') {
+            setActiveTab('indicadores');
+          } else if (toolKey === 'PILA') {
+            setActiveSubTab('PILA');
+            setPilaModalType('GENERAL');
+            setIsPilaModalOpen(true);
+          } else {
+            setActiveSubTab(toolKey as any);
+          }
+        }}
+        onSelectStandardForDetail={(std) => {
+          setSelectedProcessForWorkspace(null);
+          setSelectedStandardForModal(std);
+        }}
+      />
+
       {/* Modal de Seguridad Social PILA (Estándares 1.1.4 y 1.1.5) */}
       <PilaSocialSecurityModal
         isOpen={isPilaModalOpen}

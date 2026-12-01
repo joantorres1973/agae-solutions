@@ -23,8 +23,8 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     targetAudienceDetail: 'Todo el personal activo, contratistas y nuevos ingresos',
     targetWorkerIds: ['wrk-001', 'wrk-002', 'wrk-003', 'wrk-004', 'wrk-005', 'wrk-006', 'wrk-007', 'wrk-008'],
     scheduledWorkerCount: 18,
-    responsible: 'Ing. Laura Moreno (Líder SG-SST)',
-    facilitator: 'Ing. Laura Moreno / ARL Seguros Bolívar',
+    responsible: 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
+    facilitator: 'Ing. Marcela Rincón Ortiz / ARL Sura',
     facilitatorEntity: 'INTERNO',
     modality: 'HIBRIDA',
     scheduledDate: '2026-01-20',
@@ -46,9 +46,9 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     attendees: [
       {
         workerId: 'wrk-001',
-        workerName: 'Juan Carlos Pérez Restrepo',
-        workerDocNumber: '1018452981',
-        workerPosition: 'Supervisor de Operaciones y Seguridad',
+        workerName: 'Marcela Rincón Ortiz',
+        workerDocNumber: '1020784952',
+        workerPosition: 'Líder HSEQ & Coordinadora SG-SST',
         attended: true,
         evaluationScore: 95,
         approved: true,
@@ -57,9 +57,9 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
       },
       {
         workerId: 'wrk-002',
-        workerName: 'Carlos Mario Mendoza Varela',
-        workerDocNumber: '79841235',
-        workerPosition: 'Conductor Vehículo Carga Pesada C2',
+        workerName: 'Carlos Mario Mendoza Beltrán',
+        workerDocNumber: '71284912',
+        workerPosition: 'Conductor de Carga Pesada - Tractocamión',
         attended: true,
         evaluationScore: 90,
         approved: true,
@@ -81,7 +81,7 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     targetAudienceDetail: 'Conductores, Auxiliares de Ruta y Personal de Patio y Bodega',
     targetWorkerIds: ['wrk-002', 'wrk-004', 'wrk-006', 'wrk-007'],
     scheduledWorkerCount: 14,
-    responsible: 'Ing. Laura Moreno (Líder SST)',
+    responsible: 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
     facilitator: 'Aula Virtual AGAE / Fisioterapeuta Especialista ARL',
     facilitatorEntity: 'AGAE_SOLUTIONS',
     modality: 'AULA_VIRTUAL_AGAE',
@@ -104,9 +104,9 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     attendees: [
       {
         workerId: 'wrk-002',
-        workerName: 'Carlos Mario Mendoza Varela',
-        workerDocNumber: '79841235',
-        workerPosition: 'Conductor Vehículo Carga Pesada C2',
+        workerName: 'Carlos Mario Mendoza Beltrán',
+        workerDocNumber: '71284912',
+        workerPosition: 'Conductor de Carga Pesada - Tractocamión',
         attended: true,
         evaluationScore: 100,
         approved: true,
@@ -114,10 +114,10 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
         registeredAt: '2026-02-19 15:30'
       },
       {
-        workerId: 'wrk-006',
-        workerName: 'Jorge Eliécer Castro Pinto',
-        workerDocNumber: '19482015',
-        workerPosition: 'Operario de Mantenimiento y Patio',
+        workerId: 'wrk-003',
+        workerName: 'Andrés Felipe Gómez Restrepo',
+        workerDocNumber: '1018993411',
+        workerPosition: 'Supervisor de Operaciones y Mantenimiento de Bodega',
         attended: true,
         evaluationScore: 85,
         approved: true,
@@ -141,7 +141,7 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     targetAudienceDetail: 'Conductores de camiones y camionetas de supervisión',
     targetWorkerIds: ['wrk-002', 'wrk-004'],
     scheduledWorkerCount: 8,
-    responsible: 'Ing. Laura Moreno / Comité de Seguridad Vial',
+    responsible: 'Ing. Marcela Rincón Ortiz / Líder HSEQ',
     facilitator: 'Aula Virtual AGAE / Formador Vial Certificado',
     facilitatorEntity: 'AGAE_SOLUTIONS',
     modality: 'AULA_VIRTUAL_AGAE',
@@ -164,9 +164,9 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     attendees: [
       {
         workerId: 'wrk-002',
-        workerName: 'Carlos Mario Mendoza Varela',
-        workerDocNumber: '79841235',
-        workerPosition: 'Conductor Vehículo Carga Pesada C2',
+        workerName: 'Carlos Mario Mendoza Beltrán',
+        workerDocNumber: '71284912',
+        workerPosition: 'Conductor de Carga Pesada - Tractocamión',
         attended: true,
         evaluationScore: 92,
         approved: true,
@@ -190,7 +190,7 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
     targetAudienceDetail: 'Áreas Operativas, Patio de Despacho y Mantenimiento',
     targetWorkerIds: ['wrk-002', 'wrk-004', 'wrk-006', 'wrk-007'],
     scheduledWorkerCount: 12,
-    responsible: 'Ing. Laura Moreno (Líder SST)',
+    responsible: 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
     facilitator: 'Proveedor Técnico 3M / Líder SST',
     facilitatorEntity: 'EXTERNO',
     modality: 'PRESENCIAL',
@@ -243,7 +243,7 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
         originalDate: '2026-05-15',
         newDate: '2026-06-10',
         reason: 'Lluvias torrenciales y reprogramación de la visita técnica del facilitador de bomberos.',
-        registeredBy: 'Laura Moreno (Líder SST)',
+        registeredBy: 'Marcela Rincón Ortiz (Líder HSEQ)',
         registeredAt: '2026-05-12 10:15',
         notes: 'Se acordó con gerencia y el facilitador realizar la práctica a inicios de junio.'
       }
@@ -351,6 +351,99 @@ export const INITIAL_TRAINING_ACTIVITIES: TrainingPlanActivity[] = [
 
 export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
   {
+    id: 'CUR-IND-001',
+    code: 'CUR-IND-001',
+    title: 'Inducción y Reinducción Integral en Seguridad y Salud en el Trabajo SG-SST',
+    description: 'Capacitación obligatoria conforme al Decreto 1072 de 2015 Art. 2.2.4.6.11 y Resolución 0312 de 2019. Cubre Política y Objetivos del SG-SST, funciones del COPASST / Vigía, Comité de Convivencia, matriz de peligros y riesgos, reporte de incidentes y accidentes (ATEL), preparación ante emergencias y uso de EPP.',
+    objective: 'Socializar de manera interactiva los fundamentos de seguridad, salud en el trabajo y prevención de riesgos para todo colaborador nuevo o en reinducción anual periódica, asegurando la verificación de competencias antes del inicio de labores.',
+    category: 'INDUCCION_GENERAL',
+    durationMinutes: 120,
+    targetAudience: 'Todos los trabajadores de la empresa, contratistas y personal de nuevo ingreso',
+    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    videoDurationSeconds: 420,
+    minWatchPercentageRequired: 80,
+    supplementaryMaterialUrls: [
+      { title: 'Cartilla de Inducción General SG-SST (PDF)', url: '#' },
+      { title: 'Procedimiento de Reporte de Accidentes e Incidentes (PDF)', url: '#' }
+    ],
+    questionsCount: 5,
+    minPassingPercentage: 80,
+    maxAttempts: 3,
+    validityMonths: 12,
+    isPublished: true,
+    version: '1.0',
+    facilitatorName: 'Líder Especialista SG-SST / Aula Virtual AGAE',
+    facilitatorTitle: 'Especialista en Seguridad y Salud en el Trabajo (Licencia Res. 0312)',
+    publicEnrollmentUrlToken: 'AGAE-TOKEN-CUR-IND-001',
+    questions: [
+      {
+        id: 'q-ind-01',
+        question: 'Conforme al Decreto 1072 de 2015 Art. 2.2.4.6.11, ¿cuándo debe recibir la inducción en SG-SST un nuevo colaborador?',
+        type: 'SINGLE_CHOICE',
+        options: [
+          'Al cumplir el primer año de trabajo en la empresa',
+          'Antes de iniciar sus labores operativas o administrativas',
+          'Únicamente si sufre un accidente de trabajo',
+          'Cuando la ARL realice una visita de inspección'
+        ],
+        correctAnswerIndex: 1,
+        explanation: 'La normatividad colombiana exige que todo trabajador debe recibir inducción completa en SG-SST antes de iniciar sus actividades laborales.'
+      },
+      {
+        id: 'q-ind-02',
+        question: '¿Cuál es el plazo legal máximo para reportar un accidente de trabajo a la empresa y a la ARL?',
+        type: 'SINGLE_CHOICE',
+        options: [
+          '15 días hábiles siguientes al evento',
+          '30 días calendario',
+          '2 días hábiles (48 horas) siguientes a la ocurrencia del accidente',
+          'No es obligatorio reportarlo si no hubo fracturas'
+        ],
+        correctAnswerIndex: 2,
+        explanation: 'El Decreto 1072 de 2015 y la Ley 1562 de 2012 exigen el reporte de accidentes dentro de los dos (2) días hábiles siguientes a la ocurrencia.'
+      },
+      {
+        id: 'q-ind-03',
+        question: 'Ante la activación de la alarma de evacuación por una emergencia real o simulacro, la conducta adecuada es:',
+        type: 'SINGLE_CHOICE',
+        options: [
+          'Ignorar la alarma y continuar trabajando hasta recibir orden personal',
+          'Evacuar de inmediato por la ruta señalizada, sin correr, siguiendo las instrucciones de los brigadistas hacia el punto de encuentro',
+          'Usar el ascensor para evacuar rápidamente el edificio',
+          'Regresar al puesto de trabajo por objetos personales'
+        ],
+        correctAnswerIndex: 1,
+        explanation: 'En evacuación se debe suspender la labor, mantener la calma, circular por las salidas de emergencia y concentrarse en el punto de encuentro seguro.'
+      },
+      {
+        id: 'q-ind-04',
+        question: 'Respecto a los Elementos de Protección Personal (EPP) suministrados por el empleador, el trabajador tiene el deber de:',
+        type: 'SINGLE_CHOICE',
+        options: [
+          'Utilizarlos únicamente cuando el supervisor esté presente',
+          'Usarlos obligatoriamente durante sus labores, cuidarlos, mantenerlos limpios y reportar oportunamente su deterioro',
+          'Venderlos o intercambiarlos con otros compañeros de trabajo',
+          'Modificarlos o recortarlos para mayor comodidad'
+        ],
+        correctAnswerIndex: 1,
+        explanation: 'El trabajador está obligado por ley a utilizar y mantener en buen estado los EPP suministrados para su protección.'
+      },
+      {
+        id: 'q-ind-05',
+        question: '¿Qué organismo bipartito representa a los trabajadores y al empleador en la promoción y vigilancia del SG-SST?',
+        type: 'SINGLE_CHOICE',
+        options: [
+          'El Comité de Convivencia Laboral únicamente',
+          'El COPASST (Comité Paritario de SST) o el Vigía de Seguridad y Salud en el Trabajo',
+          'El sindicato externo de la ciudad',
+          'La aseguradora de riesgos financieros'
+        ],
+        correctAnswerIndex: 1,
+        explanation: 'El COPASST (o Vigía de SST en empresas de menos de 10 trabajadores) es el organismo oficial de participación y vigilancia del SG-SST.'
+      }
+    ]
+  },
+  {
     id: 'CUR-BIO-001',
     code: 'CUR-BIO-001',
     title: 'Prevención del Riesgo Biomecánico y Ergonomía en Operaciones de Transporte y Logística',
@@ -371,7 +464,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     maxAttempts: 3,
     validityMonths: 12,
     isPublished: true,
-    version: '2.0',
+    version: 'V001',
     facilitatorName: 'Dra. Claudia Ortiz (Fisioterapeuta Especialista SST)',
     facilitatorTitle: 'Especialista en Ergonomía Ocupacional y Biomecánica',
     publicEnrollmentUrlToken: 'AGAE-TOKEN-CUR-BIO-001',
@@ -589,7 +682,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     validityMonths: 12,
     isPublished: true,
     version: '1.0',
-    facilitatorName: 'Dra. Sandra Milena Restrepo',
+    facilitatorName: 'Dra. Marcela Rincón Ortiz',
     facilitatorTitle: 'Psicóloga Especialista en Psicología de la Salud Ocupacional',
     publicEnrollmentUrlToken: 'AGAE-TOKEN-CUR-PSICO-001',
     questions: [
@@ -654,8 +747,8 @@ export const INITIAL_CERTIFICATES: VirtualCertificate[] = [
     courseId: 'CUR-BIO-001',
     courseTitle: 'Prevención del Riesgo Biomecánico y Ergonomía en Operaciones de Transporte y Logística',
     workerId: 'wrk-002',
-    workerName: 'Carlos Mario Mendoza Varela',
-    workerDocNumber: '79841235',
+    workerName: 'Carlos Mario Mendoza Beltrán',
+    workerDocNumber: '71284912',
     companyName: 'Andina de Seguridad & Logística S.A.S.',
     issueDate: '2026-02-19',
     hours: 2,
@@ -672,8 +765,8 @@ export const INITIAL_CERTIFICATES: VirtualCertificate[] = [
     courseId: 'CUR-BIO-001',
     courseTitle: 'Prevención del Riesgo Biomecánico y Ergonomía en Operaciones de Transporte y Logística',
     workerId: 'wrk-006',
-    workerName: 'Jorge Eliécer Castro Pinto',
-    workerDocNumber: '19482015',
+    workerName: 'Carlos Alberto Mendoza Gutiérrez',
+    workerDocNumber: '79654321',
     companyName: 'Andina de Seguridad & Logística S.A.S.',
     issueDate: '2026-02-19',
     hours: 2,
@@ -690,8 +783,8 @@ export const INITIAL_CERTIFICATES: VirtualCertificate[] = [
     courseId: 'CUR-PESV-001',
     courseTitle: 'Manejo Defensivo, Velocidad Segura y Normatividad Vial (PESV - Paso 10)',
     workerId: 'wrk-002',
-    workerName: 'Carlos Mario Mendoza Varela',
-    workerDocNumber: '79841235',
+    workerName: 'Carlos Mario Mendoza Beltrán',
+    workerDocNumber: '71284912',
     companyName: 'Andina de Seguridad & Logística S.A.S.',
     issueDate: '2026-03-14',
     hours: 3,
@@ -708,8 +801,8 @@ export const INITIAL_INDUCTIONS: InductionPackage[] = [
   {
     id: 'ind-001',
     workerId: 'wrk-006',
-    workerName: 'Jorge Eliécer Castro Pinto',
-    workerDocNumber: '19482015',
+    workerName: 'Carlos Alberto Mendoza Gutiérrez',
+    workerDocNumber: '79654321',
     workerPosition: 'Operario de Mantenimiento y Patio',
     workerArea: 'Operaciones y Mantenimiento',
     hireDate: '2026-01-15',
@@ -731,16 +824,16 @@ export const INITIAL_INDUCTIONS: InductionPackage[] = [
       'Regla de oro: No manipular cargas superiores a 25 kg sin ayuda'
     ],
     evaluationScore: 96,
-    evaluatorName: 'Ing. Laura Moreno (Líder SST)',
+    evaluatorName: 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
     evidenceFileName: 'acta_induccion_firmada_castro.pdf',
     certificateCode: 'AGA-IND-2026-00012',
     isRegisteredInProfile: true
   },
   {
     id: 'ind-002',
-    workerId: 'wrk-007',
-    workerName: 'Diego Armando Morales',
-    workerDocNumber: '1020478129',
+    workerId: 'wrk-005',
+    workerName: 'Mariana Restrepo Morales',
+    workerDocNumber: '1036920145',
     workerPosition: 'Auxiliar de Logística y Almacén',
     workerArea: 'Logística',
     hireDate: '2026-02-01',
@@ -759,7 +852,7 @@ export const INITIAL_INDUCTIONS: InductionPackage[] = [
       'Inspección preoperacional de transpaleta manual'
     ],
     evaluationScore: 90,
-    evaluatorName: 'Ing. Laura Moreno (Líder SST)',
+    evaluatorName: 'Ing. Marcela Rincón Ortiz (Líder HSEQ)',
     evidenceFileName: 'induccion_diego_morales.pdf',
     certificateCode: 'AGA-IND-2026-00015',
     isRegisteredInProfile: true

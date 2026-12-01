@@ -17,9 +17,11 @@ import {
   Building,
   User,
   ArrowLeft,
+  ShieldCheck,
   X
 } from 'lucide-react';
 import { VirtualCourse, VirtualCertificate, QuizQuestion } from '@/types/training';
+import { TrainingParticipationDocument } from './TrainingParticipationDocument';
 
 interface PublicCoursePlayerProps {
   courseCode?: string;
@@ -43,7 +45,7 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
     if (!courseCode) return trainingState.virtualCourses[0] || null;
     const clean = courseCode.trim().toLowerCase();
     const found = trainingState.virtualCourses.find(
-      c => c.code.toLowerCase() === clean || c.id.toLowerCase() === clean || c.publicEnrollmentUrlToken.toLowerCase() === clean
+      c => (c.code || '').toLowerCase() === clean || (c.id || '').toLowerCase() === clean || (c.publicEnrollmentUrlToken || '').toLowerCase() === clean
     );
     return found || trainingState.virtualCourses[0] || null;
   }, [courseCode, trainingState.virtualCourses]);
@@ -70,17 +72,44 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
     certificate?: VirtualCertificate;
   } | null>(null);
 
+  const [urlIndId, setUrlIndId] = useState<string>('');
+  const [urlNit, setUrlNit] = useState<string>('');
+
+  const normalizeDoc = (d?: string) => String(d || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+
   // Worker lookup by Cédula
   const handleDocChange = (val: string) => {
     setDocNumber(val);
-    const clean = val.trim();
+    const clean = normalizeDoc(val);
     if (!clean) return;
-    const matched = workers.find(w => w.docNumber.trim() === clean);
+    const matched = workers.find(w => normalizeDoc(w.docNumber) === clean);
     if (matched) {
       setWorkerName(`${matched.firstName} ${matched.lastName}`);
       setWorkerPosition(matched.position || 'Colaborador');
     }
   };
+
+  // Pre-fill worker data if provided in URL (e.g. ?aula=CUR-IND-001&doc=1023935665&ind=...&nit=...)
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlDoc = params.get('doc') || params.get('cedula');
+      const indParam = params.get('ind');
+      const nitParam = params.get('nit');
+      if (indParam) setUrlIndId(indParam);
+      if (nitParam) setUrlNit(nitParam);
+      if (urlDoc) {
+        setDocNumber(urlDoc);
+        const clean = normalizeDoc(urlDoc);
+        const matched = workers.find(w => normalizeDoc(w.docNumber) === clean);
+        if (matched) {
+          setWorkerName(`${matched.firstName} ${matched.lastName}`);
+          setWorkerPosition(matched.position || 'Colaborador');
+        }
+      }
+    } catch { }
+  }, [workers]);
 
   // Convert YouTube / Vimeo URL to Embed URL
   const getEmbedVideoUrl = (url: string) => {
@@ -120,7 +149,9 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
       workerDocNumber: docNumber,
       workerName: workerName || 'Participante Aula Virtual',
       scorePercentage: score,
-      answers: quizAnswers
+      answers: quizAnswers,
+      inductionId: urlIndId || undefined,
+      tenantNit: urlNit || organization.nit || undefined
     });
 
     setQuizResult({
@@ -132,9 +163,13 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
     setStep('RESULT');
   };
 
-  // Print Certificate safely
+  // Print Certificate safely: ensures ONLY the certificate is printed and downloaded
   const handlePrintCertificate = () => {
+    document.body.classList.add('printing-certificate-mode');
     window.print?.();
+    setTimeout(() => {
+      document.body.classList.remove('printing-certificate-mode');
+    }, 1500);
   };
 
   if (!activeCourse) {
@@ -161,9 +196,9 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
 
   return (
     <div className="min-h-screen bg-[linear-gradient(180deg,#f8fafc_0%,#eef2ff_100%)] text-slate-800 flex flex-col justify-between">
-      
+
       {/* Top Header - Branded for the Student / Worker */}
-      <header className="bg-white/90 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 px-4 py-3 shadow-xs print:hidden">
+      <header className="bg-white/90 backdrop-blur-md border-b border-slate-200 sticky top-0 z-40 px-4 py-3 shadow-xs print:hidden cert-hide-on-print">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className="p-2 rounded-xl bg-indigo-600 text-white shadow-sm">
@@ -200,9 +235,9 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
 
       {/* Main Container */}
       <main className="max-w-4xl w-full mx-auto p-4 sm:p-6 my-auto flex-1">
-        
+
         {/* Banner of the current course */}
-        <div className="mb-6 p-4 rounded-2xl bg-white border border-indigo-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+        <div className="course-banner mb-6 p-4 rounded-2xl bg-white border border-indigo-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden cert-hide-on-print">
           <div>
             <div className="flex items-center gap-2 text-[11px] font-mono text-indigo-700 font-bold mb-0.5">
               <span>{activeCourse.code}</span>
@@ -443,11 +478,10 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
                       return (
                         <label
                           key={optIndex}
-                          className={`flex items-center gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                            isSelected
+                          className={`flex items-center gap-3 p-3 rounded-xl border text-xs cursor-pointer transition-all ${isSelected
                               ? 'bg-indigo-50 border-indigo-500 font-bold text-indigo-950 shadow-xs'
                               : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100/80'
-                          }`}
+                            }`}
                         >
                           <input
                             type="radio"
@@ -499,9 +533,9 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
         {/* ============================================================== */}
         {step === 'RESULT' && quizResult && (
           <div className="space-y-6 animate-fadeIn">
-            
+
             {/* Header del resultado (oculto al imprimir) */}
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-lg text-center space-y-4 print:hidden">
+            <div className="result-congrats-card bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-lg text-center space-y-4 print:hidden cert-hide-on-print">
               {quizResult.passed ? (
                 <div className="space-y-3">
                   <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center shadow-md">
@@ -560,119 +594,83 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
             </div>
 
             {/* ============================================================== */}
-            {/* DOCUMENTO OFICIAL: CERTIFICADO DIGITAL AGAE (#printable-certificate) */}
-            {/* Este contenedor es el único que se imprime de forma limpia en PDF */}
+            {/* CONSTANCIA DE PARTICIPACIÓN Y FINALIZACIÓN (#printable-certificate) */}
             {/* ============================================================== */}
             {quizResult.passed && quizResult.certificate && (
-              <div
+              <TrainingParticipationDocument
                 id="printable-certificate"
-                className="bg-white rounded-3xl max-w-3xl w-full mx-auto p-8 sm:p-12 shadow-2xl border-8 border-emerald-700 space-y-6 text-center relative"
-              >
-                {/* Borde ornamental y cabecera institucional */}
-                <div className="flex items-center justify-between border-b-2 border-emerald-600/40 pb-4">
-                  <div className="flex items-center gap-3 text-left">
-                    <span className="p-2.5 rounded-2xl bg-emerald-700 text-white">
-                      <GraduationCap className="w-7 h-7" />
-                    </span>
-                    <div>
-                      <span className="font-black text-slate-900 text-base tracking-tight block">
-                        AGAE SOLUTIONS
-                      </span>
-                      <span className="text-[10px] text-slate-500 uppercase font-semibold">
-                        SISTEMA INTEGRADO DE GESTIÓN HSEQ • DECRETO 1072 DE 2015
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="text-right">
-                    <span className="text-[10px] font-bold text-slate-500 block uppercase">
-                      CÓDIGO DE VERIFICACIÓN
-                    </span>
-                    <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                      {quizResult.certificate.code}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Contenido Central del Certificado */}
-                <div className="space-y-3 py-6">
-                  <span className="text-xs font-black text-emerald-800 uppercase tracking-widest block font-sans">
-                    CERTIFICADO OFICIAL DE FORMACIÓN Y APROBACIÓN
-                  </span>
-                  <p className="text-xs text-slate-500 italic">
-                    Hace constar formalmente que el colaborador(a):
-                  </p>
-                  
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight uppercase border-b-2 border-slate-200 pb-2 inline-block max-w-2xl">
-                    {quizResult.certificate.workerName}
-                  </h2>
-
-                  <p className="text-xs font-mono font-bold text-slate-700">
-                    Cédula de Ciudadanía / Documento de Identidad: {quizResult.certificate.workerDocNumber}
-                  </p>
-
-                  <p className="text-xs text-slate-600 max-w-xl mx-auto pt-2">
-                    Ha completado satisfactoriamente la totalidad del contenido multimedia y aprobado la evaluación de conocimientos del curso virtual:
-                  </p>
-
-                  <h3 className="text-lg sm:text-xl font-bold text-emerald-950 px-4 py-2 bg-emerald-50/60 rounded-xl inline-block max-w-2xl border border-emerald-200">
-                    {quizResult.certificate.courseTitle}
-                  </h3>
-
-                  <p className="text-xs text-slate-600">
-                    Con una intensidad académica de <strong>{quizResult.certificate.hours} horas</strong> y un resultado evaluativo de <strong>{quizResult.certificate.scorePercentage}%</strong>.
-                  </p>
-                </div>
-
-                {/* Metadatos Legales, Fecha y Firmas */}
-                <div className="grid grid-cols-2 gap-6 pt-6 border-t-2 border-slate-200 text-left text-xs">
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 block uppercase">
-                      EMPRESA AFILIADA BENEFICIARIA
-                    </span>
-                    <span className="font-bold text-slate-900 block text-xs">
-                      {quizResult.certificate.companyName}
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-mono block">
-                      NIT: {organization.nit}
-                    </span>
-                    <span className="text-[10px] text-slate-500 block mt-2">
-                      FECHA DE EMISIÓN: <strong>{quizResult.certificate.issueDate}</strong>
-                    </span>
-                  </div>
-
-                  <div className="text-right flex flex-col justify-between items-end">
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-bold text-slate-500 block uppercase">
-                        FACILITADOR HSEQ
-                      </span>
-                      <span className="font-bold text-slate-900 block text-xs">
-                        {quizResult.certificate.facilitatorName}
-                      </span>
-                      <span className="text-[10px] text-slate-500 italic block">
-                        Especialista en Seguridad y Salud en el Trabajo
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-emerald-700 font-bold text-[10px] mt-3 bg-emerald-50 px-2 py-1 rounded border border-emerald-200">
-                      <QrCode className="w-4 h-4 shrink-0" />
-                      <span>Certificado Digital Oficial • Autenticidad Válida</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Disclaimer legal de pie de página */}
-                <div className="text-[9px] text-slate-400 border-t border-slate-100 pt-3">
-                  Documento emitido conforme al Artículo 2.2.4.6.11 del Decreto 1072 de 2015 y la Resolución 0312 de 2019 (Estándar 1.2). Su validez y trazabilidad pueden ser auditadas en la plataforma AGAE SOLUTIONS.
-                </div>
-              </div>
+                className="mx-auto"
+                code={quizResult.certificate.code}
+                workerName={quizResult.certificate.workerName}
+                workerDocNumber={quizResult.certificate.workerDocNumber}
+                courseTitle={quizResult.certificate.courseTitle}
+                hours={quizResult.certificate.hours}
+                scorePercentage={quizResult.certificate.scorePercentage}
+                companyName={quizResult.certificate.companyName || organization.name}
+                companyNit={organization.nit}
+                companyLogoUrl={organization.logoUrl}
+                completionDate={quizResult.certificate.issueDate}
+                issueDate={quizResult.certificate.issueDate}
+                facilitatorName={quizResult.certificate.facilitatorName}
+              />
             )}
+
+            {/* Estilos estrictos para garantizar que SOLO se descargue / imprima el certificado */}
+            <style dangerouslySetInnerHTML={{
+              __html: `
+              @media print {
+                @page {
+                  size: letter portrait;
+                  margin: 8mm;
+                }
+                body, html, main {
+                  background: #ffffff !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  width: 100% !important;
+                  min-height: auto !important;
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                }
+                header,
+                footer,
+                nav,
+                aside,
+                button,
+                .course-banner,
+                .result-congrats-card,
+                .cert-hide-on-print,
+                .print\\:hidden,
+                [data-print="hidden"] {
+                  display: none !important;
+                  visibility: hidden !important;
+                  height: 0 !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                }
+                #printable-certificate {
+                  display: block !important;
+                  position: relative !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  margin: 0 auto !important;
+                  padding: 28px !important;
+                  border: 5px solid #047857 !important;
+                  border-radius: 16px !important;
+                  box-shadow: none !important;
+                  page-break-inside: avoid !important;
+                  break-inside: avoid !important;
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                }
+              }
+            `}} />
           </div>
         )}
       </main>
 
       {/* Footer (oculto en impresión) */}
-      <footer className="bg-white border-t border-slate-200 py-3 px-4 text-center text-xs text-slate-500 print:hidden">
+      <footer className="bg-white border-t border-slate-200 py-3 px-4 text-center text-xs text-slate-500 print:hidden cert-hide-on-print">
         AGAE SOLUTIONS • Plataforma Tecnológica para la Gestión de Riesgos Laborales e HSEQ
       </footer>
     </div>

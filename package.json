@@ -8,14 +8,19 @@
     "start": "next start",
     "lint": "eslint",
     "usuario": "node scripts/usuario-360.mjs",
-    "donweb": "next build && tar -a -c -f agae-web-donweb.zip -C out ."
+    "donweb": "next build && tar -a -c -f agae-web-donweb.zip -C out .",
+    "deploy": "next build && node scripts/deploy-donweb.mjs"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "clsx": "^2.1.1",
+    "exceljs": "^4.4.0",
     "jspdf": "^3.0.4",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^1.49.0",
     "next": "16.3.8",
+    "pptxgenjs": "^4.0.1",
+    "qrcode": "^1.5.4",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "tailwind-merge": "^3.7.0"
@@ -25,6 +30,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "basic-ftp": "^6.2.3",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
     "tailwindcss": "^4",

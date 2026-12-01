@@ -1,26 +1,46 @@
 'use client';
 
-import React, { useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Loader2, Lock, LogIn, PlayCircle, ShieldCheck, User, KeyRound } from 'lucide-react';
-import { useAuth, DEMO_CREDENTIALS, DEMO_ACTION_LIMIT } from '@/lib/auth';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, Loader2, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
+import { WhatsAppIcon, whatsappLink } from '@/components/public/whatsapp-shared';
 import { ProfessionalDisclaimer } from '@/components/public/ProfessionalDisclaimer';
+import { ForgotPasswordModal } from './ForgotPasswordModal';
 
 export const LoginScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const { login } = useAuth();
+  const { login, blockedAccountInfo, clearBlockedAccountInfo } = useAuth();
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
   const [showClave, setShowClave] = useState(false);
-  const [loading, setLoading] = useState<'cliente' | 'demo' | null>(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [passwordJustSet, setPasswordJustSet] = useState(false);
+  const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
 
-  const submit = async (u: string, c: string, kind: 'cliente' | 'demo') => {
-    setLoading(kind);
+  useEffect(() => {
+    try {
+      const prefill = sessionStorage.getItem('agae_prefill_login_user');
+      if (prefill) {
+        setUsuario(prefill);
+        sessionStorage.removeItem('agae_prefill_login_user');
+      }
+      const justSet = sessionStorage.getItem('agae_password_just_set');
+      if (justSet === '1') {
+        setPasswordJustSet(true);
+        sessionStorage.removeItem('agae_password_just_set');
+      }
+    } catch {}
+  }, []);
+
+  const submit = async (u: string, c: string) => {
+    setLoading(true);
     setError('');
+    clearBlockedAccountInfo();
     try {
       await login(u, c);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No pudimos iniciar sesión.');
-      setLoading(null);
+      setLoading(false);
     }
   };
 
@@ -65,61 +85,29 @@ export const LoginScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
             <img src="/logo-agae-light.png" alt="AGAE SOLUTIONS" className="lg:hidden h-14 w-auto mb-6" />
             <span className="text-xs font-semibold tracking-[0.3em] text-[#0e7c8f]">PORTAL CLIENTES</span>
             <h1 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#16245c]">Bienvenido de nuevo</h1>
-            <p className="mt-2 text-[#33435c]">Ingresa con el usuario y la contraseña que te entregó AGAE SOLUTIONS.</p>
+            <p className="mt-2 text-[#33435c]">
+              Ingresa con tu usuario corporativo (o correo electrónico) y la contraseña que creaste desde el enlace enviado a tu correo.
+            </p>
 
-            {/* Credenciales de Acceso Rápidas */}
-            <div className="mt-5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-2 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-900 flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Credenciales del Portal Clientes:</span>
-                </span>
-                <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  Acceso Total
-                </span>
+            {passwordJustSet && (
+              <div className="mt-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs text-emerald-800 flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block font-bold text-emerald-900">¡Contraseña guardada exitosamente!</strong>
+                  <span>Ingresa ahora tu nueva contraseña para acceder a tu plataforma.</span>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsuario('cliente');
-                    setClave('cliente360');
-                  }}
-                  className="p-2 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-left transition-colors cursor-pointer group shadow-2xs"
-                >
-                  <div className="text-[10px] text-slate-500 font-medium group-hover:text-blue-600">👤 Perfil Cliente:</div>
-                  <div className="font-mono text-slate-800 text-[11px] mt-0.5">
-                    <span className="font-bold">cliente</span> / <span className="text-blue-600 font-semibold">cliente360</span>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsuario('agae');
-                    setClave('agae360');
-                  }}
-                  className="p-2 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-left transition-colors cursor-pointer group shadow-2xs"
-                >
-                  <div className="text-[10px] text-slate-500 font-medium group-hover:text-blue-600">🛡️ Perfil Admin:</div>
-                  <div className="font-mono text-slate-800 text-[11px] mt-0.5">
-                    <span className="font-bold">agae</span> / <span className="text-blue-600 font-semibold">agae360</span>
-                  </div>
-                </button>
-              </div>
-              <p className="text-[10px] text-slate-400 italic">
-                * Haz clic en cualquiera de las cajas para autorrellenar los datos de acceso.
-              </p>
-            </div>
+            )}
 
             <form
               className="mt-6 space-y-4"
               onSubmit={e => {
                 e.preventDefault();
-                submit(usuario, clave, 'cliente');
+                submit(usuario, clave);
               }}
             >
               <label className="block">
-                <span className="mb-1.5 block text-sm font-medium text-[#16245c]">Usuario</span>
+                <span className="mb-1.5 block text-sm font-medium text-[#16245c]">Usuario o Correo Electrónico</span>
                 <span className="relative block">
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   <input
@@ -129,7 +117,7 @@ export const LoginScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                     autoComplete="username"
                     autoCapitalize="none"
                     className={inputCls}
-                    placeholder="Tu usuario"
+                    placeholder="Ej. admin.901695240 o tu correo registrado"
                   />
                 </span>
               </label>
@@ -157,43 +145,101 @@ export const LoginScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
                 </span>
               </label>
 
-              {error && (
-                <p className="rounded-xl bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-700">{error}</p>
+              {/* Enlace de Olvido / Creación de Contraseña */}
+              <div className="flex items-center justify-between text-xs pt-0.5">
+                <span className="text-slate-400">¿Aún no tienes clave o la olvidaste?</span>
+                <button
+                  type="button"
+                  onClick={() => setIsForgotModalOpen(true)}
+                  className="font-bold text-[#0e7c8f] hover:text-[#0a5c6a] hover:underline transition-colors cursor-pointer"
+                >
+                  Crear o restablecer contraseña por correo
+                </button>
+              </div>
+
+              {blockedAccountInfo ? (
+                <div className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-4 space-y-2 text-left">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-rose-800">
+                    <Lock className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Cuenta Empresarial Bloqueada</span>
+                  </div>
+                  <p className="text-xs font-bold text-rose-950">
+                    Motivo del bloqueo: {blockedAccountInfo.motivo}
+                  </p>
+                  <p className="text-[11px] text-rose-700">
+                    Comunícate con Administración de AGAE SOLUTIONS para reactivar tu servicio.
+                  </p>
+                </div>
+              ) : (
+                error && (
+                  <p className="rounded-xl bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-700">{error}</p>
+                )
               )}
 
               <button
                 type="submit"
-                disabled={loading !== null}
-                className="w-full flex items-center justify-center gap-2.5 py-3.5 rounded-xl bg-[#0f3b5f] hover:bg-[#0c3150] text-white font-semibold shadow-lg shadow-[#0f3b5f]/25 transition-all disabled:opacity-70"
+                disabled={loading}
+                className="w-full flex items-center justify-center gap-2.5 py-3.5 rounded-xl bg-[#0f3b5f] hover:bg-[#0c3150] text-white font-semibold shadow-lg shadow-[#0f3b5f]/25 transition-all disabled:opacity-70 cursor-pointer"
               >
-                {loading === 'cliente' ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-                Ingresar
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+                Ingresar al Portal
               </button>
             </form>
 
             <div className="my-7 flex items-center gap-4 text-xs text-slate-400">
-              <span className="flex-1 h-px bg-slate-200" /> ¿Aún no eres cliente? <span className="flex-1 h-px bg-slate-200" />
+              <span className="flex-1 h-px bg-slate-200" /> ¿Necesitas Asesoría Comercial? <span className="flex-1 h-px bg-slate-200" />
             </div>
 
-            <button
-              onClick={() => submit(DEMO_CREDENTIALS.usuario, DEMO_CREDENTIALS.clave, 'demo')}
-              disabled={loading !== null}
-              className="w-full flex items-center justify-center gap-2.5 py-3.5 rounded-xl bg-gradient-to-r from-[#22d3ee] via-[#2dd4bf] to-[#a3e635] text-[#062033] font-bold shadow-[0_10px_30px_-10px_rgba(34,211,238,0.7)] transition-all hover:-translate-y-0.5 disabled:opacity-70"
-            >
-              {loading === 'demo' ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-5 h-5" />}
-              Explorar con el usuario demo
-            </button>
-            <p className="mt-3 text-center text-xs text-slate-500">
-              El demo incluye algunos módulos y {DEMO_ACTION_LIMIT} acciones de prueba.
-            </p>
+            {/* Solicitud de Demo vía WhatsApp -> CRM */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50/70 via-teal-50/40 to-white border border-emerald-200/80 shadow-xs text-center space-y-3">
+              <div className="mx-auto w-11 h-11 rounded-2xl bg-[#25d366] text-white flex items-center justify-center shadow-md shadow-emerald-500/20">
+                <WhatsAppIcon className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <h3 className="font-display text-base font-bold text-[#16245c]">
+                  Solicita tu Demostración
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-sm mx-auto">
+                  Escríbenos a nuestra línea oficial de atención. Nuestro equipo te atenderá de inmediato a través de nuestro CRM para coordinar tu acceso guiado.
+                </p>
+              </div>
+
+              <a
+                href={whatsappLink('Hola AGAE SOLUTIONS, me gustaría solicitar un acceso demo a la plataforma AGAE Integral 360+ para mi empresa.')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-[#25d366] hover:bg-[#20ba59] text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition-all hover:-translate-y-0.5"
+              >
+                <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
+                <span>Solicitar Demo por WhatsApp</span>
+              </a>
+              <p className="text-[11px] text-slate-400 font-medium">
+                ⚡ Respuesta en tiempo real en nuestro canal corporativo
+              </p>
+            </div>
 
             <p className="mt-10 flex items-center justify-center gap-2 text-xs text-slate-400">
               <ShieldCheck className="w-4 h-4 text-emerald-600" /> Acceso exclusivo para clientes activos de AGAE SOLUTIONS
             </p>
+            <div className="mt-2 flex justify-center">
+              <a
+                href="/admin"
+                className="text-[11px] font-bold text-slate-400 hover:text-emerald-700 underline underline-offset-2 transition-colors"
+              >
+                Consola Super-Administrador (Auditoría de Empresas)
+              </a>
+            </div>
             <ProfessionalDisclaimer variant="compact" className="mt-3 text-slate-400 justify-center text-center" />
           </div>
         </div>
       </div>
+
+      {/* Modal de Recuperación / Creación de Contraseña */}
+      <ForgotPasswordModal
+        isOpen={isForgotModalOpen}
+        initialIdentifier={usuario}
+        onClose={() => setIsForgotModalOpen(false)}
+      />
     </div>
   );
 };

@@ -13,7 +13,7 @@ import { ChangeManagementRecord, ChangeProcedure18Sections } from '@/types/chang
 export const initialChangeProcedure18Sections: ChangeProcedure18Sections = {
   code: 'PR-SGSST-CAM-001',
   title: 'PROCEDIMIENTO REGULATORIO PARA LA GESTIÓN DEL CAMBIO EN SEGURIDAD Y SALUD EN EL TRABAJO',
-  version: '03',
+  version: 'V001',
   effectiveDate: '2026-01-15',
   reviewDate: '2027-01-15',
   retentionPeriodYears: 20,
@@ -56,7 +56,7 @@ export const initialChangeProcedure18Sections: ChangeProcedure18Sections = {
       author: 'Ing. Marcela Rincón Ortiz'
     },
     {
-      version: '03',
+      version: 'V001',
       date: '2026-01-15',
       description: 'Digitalización del formato MOC en plataforma web, enlace directo con matriz IPEC (GTC-45), módulo central ACPM y archivo por 20 años.',
       author: 'Ing. Marcela Rincón Ortiz'
@@ -253,7 +253,7 @@ export const initialChangeManagementRecords: ChangeManagementRecord[] = [
         id: 'tra-01-4',
         description: 'Pruebas de carga dinámica al 100% y 125% con dinamómetro certificado y verificación de corte automático de emergencia.',
         category: 'CONTROL_INGENIERIA',
-        responsible: 'Ing. Gustavo Peña e Inspector Certificador ARL',
+        responsible: 'Carlos Alberto Mendoza Gutiérrez e Inspector Certificador ARL',
         deadline: '2026-02-27',
         status: 'COMPLETADA',
         completionDate: '2026-02-26',

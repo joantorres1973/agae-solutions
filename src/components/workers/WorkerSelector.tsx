@@ -10,6 +10,7 @@ interface WorkerSelectorProps {
   onChange: (worker: MasterWorker | null) => void;
   placeholder?: string;
   filterStatus?: 'ACTIVO' | 'ALL';
+  filterSstOnly?: boolean;
   disabled?: boolean;
   className?: string;
   showDetailsBadge?: boolean;
@@ -20,6 +21,7 @@ export const WorkerSelector: React.FC<WorkerSelectorProps> = ({
   onChange,
   placeholder = 'Buscar trabajador por nombre o cédula...',
   filterStatus = 'ACTIVO',
+  filterSstOnly = false,
   disabled = false,
   className = '',
   showDetailsBadge = true
@@ -37,15 +39,23 @@ export const WorkerSelector: React.FC<WorkerSelectorProps> = ({
   const filteredWorkers = useMemo(() => {
     return workers.filter(w => {
       if (filterStatus === 'ACTIVO' && w.status !== 'ACTIVO') return false;
+      if (filterSstOnly && !w.hasSstResponsibilities) return false;
       if (!query.trim()) return true;
       const q = query.toLowerCase();
       const fullName = `${w.firstName} ${w.lastName}`.toLowerCase();
-      const doc = w.docNumber.toLowerCase();
-      const pos = w.position.toLowerCase();
-      const area = w.area.toLowerCase();
-      return fullName.includes(q) || doc.includes(q) || pos.includes(q) || area.includes(q);
+      const doc = (w.docNumber || '').toLowerCase();
+      const pos = (w.position || '').toLowerCase();
+      const sstRole = (w.sstRoleTitle || '').toLowerCase();
+      const area = (w.area || '').toLowerCase();
+      return (
+        fullName.includes(q) ||
+        doc.includes(q) ||
+        pos.includes(q) ||
+        sstRole.includes(q) ||
+        area.includes(q)
+      );
     });
-  }, [workers, filterStatus, query]);
+  }, [workers, filterStatus, filterSstOnly, query]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -115,8 +125,12 @@ export const WorkerSelector: React.FC<WorkerSelectorProps> = ({
               <Search className="w-4 h-4 text-slate-600" />
               <span>{placeholder}</span>
             </div>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-emerald-700 border border-emerald-200 font-semibold">
-              Base Maestra ({workers.filter(w => w.status === 'ACTIVO').length})
+            <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+              filterSstOnly ? 'bg-orange-50 text-orange-700 border-orange-200' : 'bg-slate-100 text-emerald-700 border-emerald-200'
+            }`}>
+              {filterSstOnly
+                ? `Cargos SST (${workers.filter(w => w.status === 'ACTIVO' && w.hasSstResponsibilities).length})`
+                : `Base Maestra (${workers.filter(w => w.status === 'ACTIVO').length})`}
             </span>
           </div>
 
@@ -129,7 +143,7 @@ export const WorkerSelector: React.FC<WorkerSelectorProps> = ({
                     type="text"
                     value={query}
                     onChange={e => setQuery(e.target.value)}
-                    placeholder="Escribe nombre, cédula o cargo..."
+                    placeholder={filterSstOnly ? "Buscar cargo o responsable SST..." : "Escribe nombre, cédula o cargo..."}
                     autoFocus
                     className="w-full pl-8 pr-3 py-1.5 rounded bg-white border border-slate-200 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
@@ -139,7 +153,9 @@ export const WorkerSelector: React.FC<WorkerSelectorProps> = ({
               <div className="overflow-y-auto flex-1 divide-y divide-slate-200">
                 {filteredWorkers.length === 0 ? (
                   <div className="p-4 text-center text-xs text-slate-600">
-                    No se encontraron trabajadores con ese criterio en la Base Maestra.
+                    {filterSstOnly
+                      ? 'No hay trabajadores con responsabilidades SST asignadas que coincidan con la búsqueda.'
+                      : 'No se encontraron trabajadores con ese criterio en la Base Maestra.'}
                   </div>
                 ) : (
                   filteredWorkers.map(w => (
@@ -167,11 +183,16 @@ export const WorkerSelector: React.FC<WorkerSelectorProps> = ({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-xs font-medium text-slate-900 group-hover:text-emerald-700 truncate">
-                            {w.firstName} {w.lastName}
+                          <div className="text-xs font-medium text-slate-900 group-hover:text-emerald-700 truncate flex items-center gap-1.5">
+                            <span>{w.firstName} {w.lastName}</span>
+                            {w.hasSstResponsibilities && (
+                              <span className="text-[9px] px-1 py-0.2 rounded bg-orange-100 text-orange-800 font-bold border border-orange-200">
+                                SST
+                              </span>
+                            )}
                           </div>
                           <div className="text-[10px] text-slate-600 truncate">
-                            {w.docType} {w.docNumber} • {w.position}
+                            {w.docType} {w.docNumber} • {w.position} {w.sstRoleTitle ? `(${w.sstRoleTitle})` : ''}
                           </div>
                         </div>
                       </div>

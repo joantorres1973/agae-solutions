@@ -110,6 +110,340 @@ export const MONTH_SHORT_NAMES = [
   'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'
 ];
 
+export const PERIODICITY_OPTIONS: Array<{
+  value: ActivityPeriodicity;
+  label: string;
+  description: string;
+  defaultMonths?: number[];
+}> = [
+  { value: 'UNICA', label: 'Única', description: 'Ejecución puntual en una única fecha programada' },
+  { value: 'DIARIA', label: 'Diaria', description: 'Control u operación diaria recurrente' },
+  { value: 'SEMANAL', label: 'Semanal', description: 'Ejecución semanal recurrente' },
+  { value: 'MENSUAL', label: 'Mensual', description: '12 ejecuciones independientes en el año (Ene-Dic)', defaultMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] },
+  { value: 'BIMESTRAL', label: 'Bimestral', description: '6 ejecuciones independientes en el año (c/2 meses)', defaultMonths: [2, 4, 6, 8, 10, 12] },
+  { value: 'TRIMESTRAL', label: 'Trimestral', description: '4 ejecuciones independientes en el año (c/3 meses)', defaultMonths: [3, 6, 9, 12] },
+  { value: 'SEMESTRAL', label: 'Semestral', description: '2 ejecuciones independientes en el año (c/6 meses)', defaultMonths: [6, 12] },
+  { value: 'ANUAL', label: 'Anual', description: 'Mínimo 1 ejecución anual en la vigencia' },
+  { value: 'PERSONALIZADA', label: 'Personalizada', description: 'Fechas específicas seleccionadas por el profesional' }
+];
+
+export function formatPeriodicityLabel(periodicity: ActivityPeriodicity): string {
+  if (periodicity === 'PUNTUAL' || periodicity === 'UNICA') return 'Única';
+  const found = PERIODICITY_OPTIONS.find(o => o.value === periodicity);
+  return found ? found.label : periodicity;
+}
+
+// Rango numérico de frecuencia (mayor valor = mayor frecuencia en el año)
+export const PERIODICITY_FREQUENCY_RANK: Record<ActivityPeriodicity, number> = {
+  DIARIA: 365,
+  SEMANAL: 52,
+  MENSUAL: 12,
+  BIMESTRAL: 6,
+  TRIMESTRAL: 4,
+  SEMESTRAL: 2,
+  ANUAL: 1,
+  UNICA: 1,
+  PUNTUAL: 1,
+  PERSONALIZADA: 2
+};
+
+export interface LegalPeriodicityRule {
+  minPeriodicity: ActivityPeriodicity;
+  minOccurrencesPerYear: number;
+  legalBasis: string;
+  referenceText: string;
+  strictEnforcement: boolean; // Si true, impide que el usuario configure una periodicidad inferior a la legal
+}
+
+export const LEGAL_PERIODICITY_RULES: Record<AnnualPlanCategory, LegalPeriodicityRule> = {
+  ORGANIZACION_ADMINISTRACION: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.5 y Res. 0312 de 2019 Est. 2.1.1',
+    referenceText: 'La Política y Objetivos del SG-SST deben revisarse como mínimo una (1) vez al año.',
+    strictEnforcement: true
+  },
+  RESPONSABILIDADES_RECURSOS: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.8 num. 3 y Res. 0312 de 2019 Est. 2.6.1',
+    referenceText: 'La rendición de cuentas del SG-SST y asignación de recursos debe realizarse como mínimo una (1) vez al año.',
+    strictEnforcement: true
+  },
+  PELIGROS_RIESGOS_GTC45: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.15 y Res. 0312 de 2019 Est. 4.1.1',
+    referenceText: 'La identificación de peligros y valoración de riesgos (IPERV) debe actualizarse como mínimo una (1) vez al año o ante accidentes mortales/cambios en procesos.',
+    strictEnforcement: true
+  },
+  REQUISITOS_LEGALES: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.12 num. 15 y Res. 0312 de 2019 Est. 2.7.1',
+    referenceText: 'La Matriz Legal debe actualizarse como mínimo anualmente y cuando se expidan nuevas disposiciones aplicables.',
+    strictEnforcement: true
+  },
+  CAPACITACION_ENTRENAMIENTO: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.11 y Res. 0312 de 2019 Est. 1.2.1 - 1.2.2',
+    referenceText: 'El programa de capacitación y la reinducción deben revisarse y ejecutarse mínimo una (1) vez al año con participación del COPASST.',
+    strictEnforcement: false
+  },
+  MEDICINA_SALUD_PREVENCION: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.24, Res. 0312 de 2019 Est. 3.1.1-3.1.7 y Res. 1843 de 2025',
+    referenceText: 'El diagnóstico de condiciones de salud y el seguimiento a programas de medicina preventiva y PVE deben evaluarse como mínimo anualmente.',
+    strictEnforcement: false
+  },
+  INSPECCIONES_SEGURIDAD: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.24 y Res. 0312 de 2019 Est. 4.2.3',
+    referenceText: 'Las inspecciones sistemáticas a instalaciones, maquinaria o equipos deben ejecutarse según el cronograma definido con participación del COPASST.',
+    strictEnforcement: false
+  },
+  EMERGENCIAS_PREPARACION: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Art. 2.2.4.6.25 num. 11 y Res. 0312 de 2019 Est. 5.1.1',
+    referenceText: 'Se deben realizar simulacros de prevención y respuesta ante emergencias como mínimo una (1) vez al año.',
+    strictEnforcement: true
+  },
+  COMITES_PARTICIPACION: {
+    minPeriodicity: 'TRIMESTRAL',
+    minOccurrencesPerYear: 4,
+    legalBasis: 'Res. 2013 de 1986 Art. 7 (COPASST: Mensual) y Res. 652/1356 de 2012 (CCL: Trimestral)',
+    referenceText: 'Norma exigida: Reuniones ordinarias de COPASST mínimo MENSUAL (12/año) y Comité de Convivencia Laboral mínimo TRIMESTRAL (4/año).',
+    strictEnforcement: true
+  },
+  INVESTIGACION_ATEL: {
+    minPeriodicity: 'UNICA',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Resolución 1401 de 2007 Art. 4 y Decreto 1072 de 2015 Art. 2.2.4.6.32',
+    referenceText: 'Plazo legal improrrogable: Investigar todos los incidentes y accidentes de trabajo dentro de los quince (15) días siguientes a su ocurrencia.',
+    strictEnforcement: false
+  },
+  INDICADORES_OBJETIVOS: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Resolución 0312 de 2019 Art. 30 y Decreto 1072 de 2015 Arts. 2.2.4.6.19 al 2.2.4.6.22',
+    referenceText: 'Los 6 indicadores mínimos de SST deben evaluarse periódicamente y consolidarse como mínimo al cierre anual.',
+    strictEnforcement: true
+  },
+  AUDITORIA_REVISION_DIRECCION: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Arts. 2.2.4.6.29 y 2.2.4.6.31 (Est. 6.1.2 y 6.1.3)',
+    referenceText: 'La Auditoría Interna y la Revisión por la Alta Dirección deben realizarse como mínimo una (1) vez al año.',
+    strictEnforcement: true
+  },
+  MEJORA_CONTINUA_ACPM: {
+    minPeriodicity: 'UNICA',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Decreto 1072 de 2015 Arts. 2.2.4.6.33 y 2.2.4.6.34 (Est. 7.1.1)',
+    referenceText: 'Las acciones preventivas, correctivas y de mejora deben ejecutarse y verificarse dentro de los plazos establecidos en el plan de acción.',
+    strictEnforcement: false
+  },
+  ACTIVIDADES_ADICIONALES_EVAL_INICIAL: {
+    minPeriodicity: 'ANUAL',
+    minOccurrencesPerYear: 1,
+    legalBasis: 'Resolución 0312 de 2019 Arts. 27 y 28',
+    referenceText: 'La autoevaluación de Estándares Mínimos y su plan de mejoramiento deben elaborarse y registrarse anualmente.',
+    strictEnforcement: true
+  }
+};
+
+export function validateLegalPeriodicity(
+  category: AnnualPlanCategory,
+  periodicity: ActivityPeriodicity,
+  scheduledMonthsCount: number = 1,
+  customDatesCount: number = 0,
+  titleHint: string = ''
+): {
+  isValid: boolean;
+  rule: LegalPeriodicityRule;
+  errorMessage?: string;
+} {
+  const rule = LEGAL_PERIODICITY_RULES[category] || LEGAL_PERIODICITY_RULES.ORGANIZACION_ADMINISTRACION;
+  const upperTitle = titleHint.toUpperCase();
+
+  // Caso especial: Reunión ordinaria de COPASST exige mínimo mensual (12 sesiones al año)
+  if (category === 'COMITES_PARTICIPACION' && upperTitle.includes('COPASST')) {
+    const isMonthlyOrHigher = ['MENSUAL', 'SEMANAL', 'DIARIA'].includes(periodicity) || (periodicity === 'PERSONALIZADA' && customDatesCount >= 12) || scheduledMonthsCount >= 12;
+    if (!isMonthlyOrHigher) {
+      return {
+        isValid: false,
+        rule,
+        errorMessage: 'La Resolución 2013 de 1986 Art. 7 exige que el COPASST se reúna ordinariamente por lo menos una (1) vez al mes (frecuencia mínima: Mensual / 12 sesiones).'
+      };
+    }
+  }
+
+  // Caso especial: Comité de Convivencia Laboral exige mínimo trimestral (4 sesiones al año)
+  if (category === 'COMITES_PARTICIPACION' && (upperTitle.includes('CONVIVENCIA') || upperTitle.includes('CCL'))) {
+    const rank = PERIODICITY_FREQUENCY_RANK[periodicity] || 1;
+    const effectiveCount = periodicity === 'PERSONALIZADA' ? customDatesCount : scheduledMonthsCount;
+    if (rank < PERIODICITY_FREQUENCY_RANK.TRIMESTRAL && effectiveCount < 4) {
+      return {
+        isValid: false,
+        rule,
+        errorMessage: 'La Resolución 1356 de 2012 Art. 3 exige que el Comité de Convivencia Laboral (CCL) se reúna ordinariamente cada tres (3) meses (frecuencia mínima: Trimestral / 4 sesiones).'
+      };
+    }
+  }
+
+  if (rule.strictEnforcement) {
+    const minRank = PERIODICITY_FREQUENCY_RANK[rule.minPeriodicity] || 1;
+    const selectedRank = PERIODICITY_FREQUENCY_RANK[periodicity] || 1;
+    const effectiveCount = periodicity === 'PERSONALIZADA' ? customDatesCount : scheduledMonthsCount;
+    if (selectedRank < minRank && effectiveCount < rule.minOccurrencesPerYear) {
+      return {
+        isValid: false,
+        rule,
+        errorMessage: `Disposición legal (${rule.legalBasis}): La frecuencia seleccionada contradice el mínimo legal exigido (${formatPeriodicityLabel(rule.minPeriodicity)} - mínimo ${rule.minOccurrencesPerYear} ejecución(es) en el año).`
+      };
+    }
+  }
+
+  return { isValid: true, rule };
+}
+
+export function getSuggestedMonthsForPeriodicity(
+  periodicity: ActivityPeriodicity,
+  startDate?: string
+): number[] {
+  const startMonth = startDate
+    ? Math.max(1, Math.min(12, parseInt(startDate.split('-')[1] || '1', 10) || 1))
+    : new Date().getMonth() + 1;
+
+  switch (periodicity) {
+    case 'DIARIA':
+    case 'SEMANAL':
+    case 'MENSUAL':
+      return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter(m => m >= startMonth || startMonth === 1);
+    case 'BIMESTRAL': {
+      const parity = startMonth % 2;
+      return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter(m => m >= startMonth && m % 2 === parity);
+    }
+    case 'TRIMESTRAL': {
+      const months: number[] = [];
+      for (let m = startMonth; m <= 12; m += 3) months.push(m);
+      return months.length > 0 ? months : [3, 6, 9, 12];
+    }
+    case 'SEMESTRAL': {
+      const months: number[] = [];
+      for (let m = startMonth; m <= 12; m += 6) months.push(m);
+      return months.length > 0 ? months : [6, 12];
+    }
+    case 'ANUAL':
+    case 'UNICA':
+    case 'PUNTUAL':
+      return [startMonth];
+    case 'PERSONALIZADA':
+      return [startMonth];
+    default:
+      return [startMonth];
+  }
+}
+
+// Generador inteligente de ejecuciones independientes según la periodicidad configurada
+export function generateOccurrencesForPeriodicity(params: {
+  activityCode: string;
+  periodicity: ActivityPeriodicity;
+  startDate: string;
+  endDate?: string;
+  scheduledMonths?: number[];
+  customScheduledDates?: string[];
+  year?: number;
+  originRecordId?: string;
+}): MonthScheduleItem[] {
+  const {
+    activityCode,
+    periodicity,
+    startDate,
+    scheduledMonths = [],
+    customScheduledDates = [],
+    year = 2026,
+    originRecordId
+  } = params;
+
+  const baseDay = startDate && startDate.split('-')[2] ? startDate.split('-')[2] : '15';
+  const startMonth = startDate && startDate.split('-')[1] ? parseInt(startDate.split('-')[1], 10) : 1;
+  const codeSlug = activityCode.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  // 1. Si es PERSONALIZADA y tiene fechas específicas definidas
+  if (periodicity === 'PERSONALIZADA' && customScheduledDates.length > 0) {
+    const sortedDates = Array.from(new Set(customScheduledDates.filter(Boolean))).sort();
+    return sortedDates.map((dateStr, idx) => {
+      const m = Math.max(1, Math.min(12, parseInt(dateStr.split('-')[1] || '1', 10) || 1));
+      return {
+        id: `occ-${codeSlug}-custom-${idx + 1}-${dateStr}`,
+        month: m,
+        monthName: MONTH_NAMES[m - 1],
+        scheduledDate: dateStr,
+        occurrenceIndex: idx + 1,
+        periodLabel: `Fecha ${idx + 1} (${dateStr})`,
+        status: 'PROGRAMADA',
+        linkedModuleId: idx === 0 ? originRecordId : undefined,
+        observations: `Ejecución independiente #${idx + 1} programada para ${dateStr}.`
+      };
+    });
+  }
+
+  // 2. Si es UNICA o PUNTUAL o ANUAL con una fecha única
+  if (periodicity === 'UNICA' || periodicity === 'PUNTUAL') {
+    const dateStr = startDate || `${year}-${String(startMonth).padStart(2, '0')}-${baseDay}`;
+    const m = Math.max(1, Math.min(12, parseInt(dateStr.split('-')[1] || '1', 10) || 1));
+    return [
+      {
+        id: `occ-${codeSlug}-unica-${dateStr}`,
+        month: m,
+        monthName: MONTH_NAMES[m - 1],
+        scheduledDate: dateStr,
+        occurrenceIndex: 1,
+        periodLabel: `Ejecución Única (${dateStr})`,
+        status: 'PROGRAMADA',
+        linkedModuleId: originRecordId,
+        observations: `Ejecución única programada para el ${dateStr}.`
+      }
+    ];
+  }
+
+  // 3. Para MENSUAL, BIMESTRAL, TRIMESTRAL, SEMESTRAL, ANUAL, SEMANAL, DIARIA:
+  // Generamos una ocurrencia independiente por cada mes programado en el Plan Anual
+  // (y conservamos la etiqueta de periodicidad para seguimiento en calendario)
+  const targetMonths =
+    scheduledMonths.length > 0
+      ? Array.from(new Set(scheduledMonths)).sort((a, b) => a - b)
+      : getSuggestedMonthsForPeriodicity(periodicity, startDate);
+
+  return targetMonths.map((month, idx) => {
+    const monthPadded = String(month).padStart(2, '0');
+    const maxDay = month === 2 ? 28 : [4, 6, 9, 11].includes(month) ? 30 : 31;
+    const dayNum = Math.min(maxDay, parseInt(baseDay, 10) || 15);
+    const dayPadded = String(dayNum).padStart(2, '0');
+    const scheduledDate =
+      idx === 0 && startDate && parseInt(startDate.split('-')[1], 10) === month
+        ? startDate
+        : `${year}-${monthPadded}-${dayPadded}`;
+
+    return {
+      id: `occ-${codeSlug}-m${month}-${idx + 1}`,
+      month,
+      monthName: MONTH_NAMES[month - 1],
+      scheduledDate,
+      occurrenceIndex: idx + 1,
+      periodLabel: `${formatPeriodicityLabel(periodicity)} - ${MONTH_NAMES[month - 1]}`,
+      status: 'PROGRAMADA',
+      linkedModuleId: idx === 0 ? originRecordId : undefined,
+      observations: `Ejecución independiente (${formatPeriodicityLabel(periodicity)}) correspondiente a ${MONTH_NAMES[month - 1]} ${year}.`
+    };
+  });
+}
+
 // Helper para instanciar ocurrencias mensuales
 export function generateMonthlyOccurrences(
   activityCode: string,
@@ -648,7 +982,7 @@ export function createDefaultAnnualWorkPlanDocument(year: number = 2026): Annual
     economicActivity: 'Consultoría en Seguridad y Salud en el Trabajo, Ingeniería y Gestión Ambiental',
     riskClass: 'Clase I y III (Riesgo Administrativo y Operativo de Campo)',
     employeeCount: 48,
-    version: 'v2.1',
+    version: 'V001',
     status: 'APROBADO_VIGENTE',
     generalObjectives: [
       'Identificar, evaluar y controlar los peligros y riesgos prioritarios en todas las operaciones de AGAE SOLUTIONS.',
@@ -690,7 +1024,7 @@ export function createDefaultAnnualWorkPlanDocument(year: number = 2026): Annual
 // Algoritmo transparente de cálculo conforme al numeral 8 del requerimiento
 export function calculateAnnualPlanMetrics(
   plan: AnnualWorkPlanDocument,
-  currentMonth: number = 10 // Mes de corte actual (Octubre)
+  currentMonth: number = new Date().getMonth() + 1
 ): AnnualPlanCalculatedMetrics {
   const activeActivities = plan.activities.filter(a => a.isActive);
 
@@ -747,32 +1081,45 @@ export function calculateAnnualPlanMetrics(
 
       totalOccurrences += 1;
       const mIdx = occ.month - 1;
-      monthlyStats[mIdx].scheduledCount += 1;
-      categoryStats[activity.category].total += 1;
+      if (monthlyStats[mIdx]) {
+        monthlyStats[mIdx].scheduledCount += 1;
+      }
+      if (categoryStats[activity.category]) {
+        categoryStats[activity.category].total += 1;
+      }
 
-      const isDue = occ.month <= currentMonth;
+      const isExecutedOrVerified =
+        occ.status === 'CUMPLIDA_VERIFICADA' ||
+        occ.status === 'EJECUTADA_PENDIENTE_VERIFICACION';
+      const isDue = occ.month <= currentMonth || isExecutedOrVerified;
       if (isDue) {
         dueToDateOccurrences += 1;
-        categoryStats[activity.category].due += 1;
+        if (categoryStats[activity.category]) {
+          categoryStats[activity.category].due += 1;
+        }
       }
 
       if (occ.status === 'CUMPLIDA_VERIFICADA') {
-        monthlyStats[mIdx].verifiedCount += 1;
-        if (isDue) {
-          verifiedToDateOccurrences += 1;
+        if (monthlyStats[mIdx]) monthlyStats[mIdx].verifiedCount += 1;
+        verifiedToDateOccurrences += 1;
+        if (categoryStats[activity.category]) {
+          categoryStats[activity.category].verified += 1;
+        }
+      } else if (occ.status === 'EJECUTADA_PENDIENTE_VERIFICACION') {
+        pendingVerificationOccurrences += 1;
+        if (monthlyStats[mIdx]) monthlyStats[mIdx].verifiedCount += 1;
+        verifiedToDateOccurrences += 1;
+        if (categoryStats[activity.category]) {
           categoryStats[activity.category].verified += 1;
         }
       } else if (occ.status === 'EN_EJECUCION') {
         inProgressOccurrences += 1;
-        monthlyStats[mIdx].pendingCount += 1;
-      } else if (occ.status === 'EJECUTADA_PENDIENTE_VERIFICACION') {
-        pendingVerificationOccurrences += 1;
-        monthlyStats[mIdx].pendingCount += 1;
-      } else if (occ.status === 'VENCIDA' || (isDue && occ.status === 'PROGRAMADA')) {
+        if (monthlyStats[mIdx]) monthlyStats[mIdx].pendingCount += 1;
+      } else if (occ.status === 'VENCIDA' || (occ.month < currentMonth && occ.status === 'PROGRAMADA')) {
         overdueOccurrences += 1;
-        monthlyStats[mIdx].overdueCount += 1;
+        if (monthlyStats[mIdx]) monthlyStats[mIdx].overdueCount += 1;
       } else {
-        monthlyStats[mIdx].pendingCount += 1;
+        if (monthlyStats[mIdx]) monthlyStats[mIdx].pendingCount += 1;
       }
     });
   });

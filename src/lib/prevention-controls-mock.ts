@@ -124,7 +124,7 @@ export const initialBehaviorObservations: BehaviorObservation[] = [
     observationDate: '2026-02-10',
     observerName: 'Ing. Carlos Mendoza (Líder SST)',
     observerRole: 'Líder SG-SST',
-    observedWorkerName: 'Carlos Eduardo Ramírez',
+    observedWorkerName: 'Carlos Mario Mendoza Beltrán',
     observedWorkerDocId: 'CC 79.912.445',
     observedWorkerRole: 'Mecánico de Mantenimiento Pesado',
     areaLocation: 'Taller Central - Fosa 2',
@@ -170,8 +170,8 @@ export const initialBehaviorObservations: BehaviorObservation[] = [
     observationDate: '2026-02-18',
     observerName: 'Javier Ramírez (Presidente COPASST)',
     observerRole: 'Presidente COPASST',
-    observedWorkerName: 'Diana Marcela Torres',
-    observedWorkerDocId: 'CC 52.890.114',
+    observedWorkerName: 'Mariana Restrepo Morales',
+    observedWorkerDocId: 'CC 1.036.920.145',
     observedWorkerRole: 'Operadora de Montacargas',
     areaLocation: 'Bodega Principal - Pasillos Centrales',
     activityObserved: 'Transporte de pallets de repuestos y estiba en rack nivel 3',
@@ -216,8 +216,8 @@ export const initialBehaviorObservations: BehaviorObservation[] = [
     observationDate: '2026-03-02',
     observerName: 'Supervisor de Patio Germán Mora',
     observerRole: 'Supervisor de Operaciones',
-    observedWorkerName: 'Víctor Hugo Salamanca',
-    observedWorkerDocId: 'CC 80.334.890',
+    observedWorkerName: 'Carlos Mario Mendoza Beltrán',
+    observedWorkerDocId: 'CC 71.284.912',
     observedWorkerRole: 'Conductor de Tractocamión',
     areaLocation: 'Bahía de Carga 4 - Desenganche de Semirremolque',
     activityObserved: 'Aseguramiento de patines mecánicos y desconexión de mangueras de aire',
@@ -261,7 +261,7 @@ export const initialSafeWorkProcedures: SafeWorkProcedure[] = [
     code: 'PTS-ALT-001',
     title: 'Procedimiento de Trabajo Seguro en Alturas (Cubiertas, Racks y Plataformas)',
     taskType: 'ALTURAS',
-    version: '3.0',
+    version: 'V001',
     approvedDate: '2026-01-18',
     criticalSteps: [
       { stepNumber: 1, action: 'Inspección preoperacional de arnés, eslingas, conectores y líneas de vida con registro.', safetyControl: 'Descartar equipos con costuras rotas, corrosión o impactos previos.' },
@@ -286,7 +286,7 @@ export const initialSafeWorkProcedures: SafeWorkProcedure[] = [
     code: 'PTS-ESP-002',
     title: 'Procedimiento para Ingreso Seguro a Espacios Confinados (Tanques y Cisternas)',
     taskType: 'ESPACIOS_CONFINADOS',
-    version: '2.0',
+    version: 'V001',
     approvedDate: '2026-01-20',
     criticalSteps: [
       { stepNumber: 1, action: 'Aislamiento de tuberías y bloqueo de energías LOTO de válvulas de entrada/salida.', safetyControl: 'Colocación de bridas ciegas (comales) y candados de seguridad.' },
@@ -311,7 +311,7 @@ export const initialSafeWorkProcedures: SafeWorkProcedure[] = [
     code: 'PTS-CAL-003',
     title: 'Procedimiento para Trabajos en Caliente, Soldadura y Oxicorte (NFPA 51B)',
     taskType: 'CALIENTE_SOLDADURA',
-    version: '2.0',
+    version: 'V001',
     approvedDate: '2026-01-25',
     criticalSteps: [
       { stepNumber: 1, action: 'Inspección de 11 metros a la redonda para retiro o protección de materiales combustibles.', safetyControl: 'Mantas ignífugas de fibra de vidrio certificadas cubriendo drenajes y estibas.' },
@@ -335,7 +335,7 @@ export const initialSafeWorkProcedures: SafeWorkProcedure[] = [
     code: 'PTS-LOT-004',
     title: 'Procedimiento de Bloqueo, Etiquetado y Desenergización Segura LOTO (OSHA 1910.147)',
     taskType: 'ENERGIA_PELIGROSA_LOTO',
-    version: '2.0',
+    version: 'V001',
     approvedDate: '2026-02-01',
     criticalSteps: [
       { stepNumber: 1, action: 'Notificación formal a operadores de la máquina antes de iniciar el bloqueo.', safetyControl: 'Aviso verbal y registro en bitácora de turno.' },
@@ -372,10 +372,10 @@ export const initialWorkPermits: SstHighRiskWorkPermit[] = [
     issuerName: 'Ing. Carlos Mendoza (Coordinador de Alturas Lic. 4512)',
     issuerLicenseOrCert: 'Certificado Coordinador de Alturas No. SENA-ALT-2025-9981',
     workersAuthorized: [
-      { workerName: 'Héctor Fabio Valencia', docId: 'CC 16.780.445', medicalFitStatus: true, trainingCertNumber: 'TRAB-AUT-ALT-2025-412', signed: true },
-      { workerName: 'Julián Andrés Perea', docId: 'CC 14.890.112', medicalFitStatus: true, trainingCertNumber: 'TRAB-AUT-ALT-2025-413', signed: true }
+      { workerName: 'Andrés Felipe Gómez Restrepo', docId: 'CC 1.018.993.411', medicalFitStatus: true, trainingCertNumber: 'TRAB-AUT-ALT-2025-412', signed: true },
+      { workerName: 'Carlos Mario Mendoza Beltrán', docId: 'CC 71.284.912', medicalFitStatus: true, trainingCertNumber: 'TRAB-AUT-ALT-2025-413', signed: true }
     ],
-    rescuerName: 'Rescatista Certificado Andrés Gómez (SENA-RESC-2025)',
+    rescuerName: 'Rescatista Andrés Felipe Gómez Restrepo (SENA-RESC-2025)',
     preJobChecklist: [
       { checkItem: 'Inspección de arnés de cuerpo entero y eslingas en Y sin daños ni deformaciones', verified: true },
       { checkItem: 'Línea de vida horizontal de cumbrera inspeccionada y tensionada a 5000 lbf', verified: true },
@@ -403,7 +403,7 @@ export const initialWorkPermits: SstHighRiskWorkPermit[] = [
     workersAuthorized: [
       { workerName: 'Germán Darío Benítez', docId: 'CC 94.512.670', medicalFitStatus: true, trainingCertNumber: 'CERT-SOLD-SENA-2024-88', signed: true }
     ],
-    rescuerName: 'Brigadista Pedro Nel Jaramillo',
+    rescuerName: 'Brigadista Andrés Felipe Gómez Restrepo',
     preJobChecklist: [
       { checkItem: 'Retiro o cobertura con mantas ignífugas de combustibles en radio de 11 metros', verified: true },
       { checkItem: 'Extintor ABC de 20 lbs verificado y listo para uso inmediato', verified: true },
@@ -439,7 +439,7 @@ export const initialWorkPermits: SstHighRiskWorkPermit[] = [
     workersAuthorized: [
       { workerName: 'Hernán Darío Quintero (Electricista)', docId: 'CC 71.884.210', medicalFitStatus: true, trainingCertNumber: 'CONALREC-TE-8841-BOG', signed: true }
     ],
-    rescuerName: 'Brigadista Eléctrico Luis Carlos Roldán',
+    rescuerName: 'Brigadista Andrés Felipe Gómez Restrepo',
     preJobChecklist: [
       { checkItem: 'Notificación previa a usuarios de la planta y corte de interruptor principal', verified: true },
       { checkItem: 'Instalación de candado de bloqueo rojo y tarjeta personal de identificación', verified: true },
@@ -780,7 +780,7 @@ export const initialEppDeliveries: EppDeliveryRecord[] = [
     id: 'dot-001',
     consecutive: 'DOT-2026-0041',
     deliveryDate: '2026-01-20',
-    workerName: 'Carlos Eduardo Ramírez',
+    workerName: 'Carlos Mario Mendoza Beltrán',
     workerDocId: 'CC 79.912.445',
     workerJobRole: 'Mecánico de Taller Pesado',
     deliveryReason: 'DOTACION_INICIAL',
@@ -798,8 +798,8 @@ export const initialEppDeliveries: EppDeliveryRecord[] = [
     id: 'dot-002',
     consecutive: 'DOT-2026-0042',
     deliveryDate: '2026-01-20',
-    workerName: 'Diana Marcela Torres',
-    workerDocId: 'CC 52.890.114',
+    workerName: 'Mariana Restrepo Morales',
+    workerDocId: 'CC 1.036.920.145',
     workerJobRole: 'Operadora de Montacargas',
     deliveryReason: 'DOTACION_INICIAL',
     itemsDelivered: [
@@ -816,8 +816,8 @@ export const initialEppDeliveries: EppDeliveryRecord[] = [
     id: 'dot-003',
     consecutive: 'DOT-2026-0078',
     deliveryDate: '2026-02-25',
-    workerName: 'Víctor Hugo Salamanca',
-    workerDocId: 'CC 80.334.890',
+    workerName: 'Carlos Mario Mendoza Beltrán',
+    workerDocId: 'CC 71.284.912',
     workerJobRole: 'Conductor de Tractocamión',
     deliveryReason: 'REPOSICION_DESGASTE',
     itemsDelivered: [
@@ -836,7 +836,7 @@ export const initialEppDeliveries: EppDeliveryRecord[] = [
 export const initialPreventionControlsProcedure: PreventionControlsProcedure = {
   code: 'PR-SGSST-CTL-001',
   title: 'Procedimiento Oficial para la Aplicación de Medidas de Prevención y Control Jerarquizadas, Permisos de Alto Riesgo, Inspecciones Periódicas, Mantenimiento y Gestión Integral de EPP',
-  version: '2.0',
+  version: 'V001',
   approvalDate: '2026-01-22',
   sections: [
     {
@@ -983,7 +983,7 @@ export const initialPreventionControlsProcedure: PreventionControlsProcedure = {
       signatureHash: 'SHA256-SST-MENDOZA-4512-CTL-2026'
     },
     copasstPresident: {
-      name: 'Javier Ramírez Ochoa',
+      name: 'Andrés Felipe Gómez Restrepo',
       role: 'Presidente del COPASST',
       signed: true,
       date: '2026-01-22',

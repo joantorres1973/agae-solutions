@@ -84,6 +84,7 @@ export type QrReportType =
   | 'PELIGRO_IDENTIFICADO'
   | 'INCIDENTE_TRABAJO'
   | 'ACCIDENTE_TRABAJO'
+  | 'ENFERMEDAD_LABORAL'
   | 'PROPUESTA_MEJORA'
   | 'OTRO_SST';
 
@@ -138,6 +139,8 @@ export interface SstQrReport {
   dueDate?: string;
   closedAt?: string;
   closureJustification?: string;
+  closureEvidenceUrl?: string;
+  closureVerifiedBy?: string;
   isGraveOrImminentRisk: boolean;
   requiresImmediateCorrection: boolean;
   requiresInspection: boolean;
@@ -146,6 +149,14 @@ export interface SstQrReport {
   requiresAcpm: boolean;
   linkedAcpmId?: string;
   linkedAcpmCode?: string;
+  linkedIpevr?: boolean;
+  linkedIpevrDate?: string;
+  linkedIpevrStatus?: 'PENDIENTE_GESTION' | 'VINCULADO_EXISTENTE' | 'NUEVO_PELIGRO_SOLICITADO';
+  linkedHazardId?: string;
+  linkedHazardCode?: string;
+  linkedHazardDescription?: string;
+  linkedAtelId?: string;
+  linkedAtelCode?: string;
   internalNotes: QrReportInternalNote[];
   updatedAt: string;
 }

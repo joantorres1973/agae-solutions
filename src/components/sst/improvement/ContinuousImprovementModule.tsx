@@ -3,6 +3,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
+import { DocumentEndSignatures } from '@/components/common/DocumentEndSignatures';
+import { MasterWorkerDropdown, useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdown';
 import {
   SstImprovementAction,
   ImprovementActionType,
@@ -84,12 +86,40 @@ export function ContinuousImprovementModule({
     resetImprovementProcedureSectionToDefault,
     approveImprovementProcedure,
     registerImprovementInRepository,
+    organization,
     currentSimulatedRole
   } = useApp();
+  const { defaultSstLeader } = useMasterWorkerDefaults();
 
   const [activeTab, setActiveTab] = useState<
     'ACPM_MATRIX' | 'ARL_RECOMMENDATIONS' | 'INSTITUTIONAL_PLAN' | 'EFFICACY_EVALUATION' | 'PROCEDURE_18_SEC' | 'TOTAL_60_STANDARDS'
   >('ACPM_MATRIX');
+
+  React.useEffect(() => {
+    const applyDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+        if (data.code === 'PR-SGSST-MEJ-010' || (data.sstSub === 'IMPROVEMENT' && data.subView === 'PROCEDURE_18_SEC')) {
+          setActiveTab('PROCEDURE_18_SEC');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyDeepLink();
+    const handleDocDeepLink = (e: Event) => applyDeepLink((e as CustomEvent).detail);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+  }, []);
 
   // Filters for ACPM
   const [searchQuery, setSearchQuery] = useState('');
@@ -106,7 +136,7 @@ export function ContinuousImprovementModule({
   const [newActionDescription, setNewActionDescription] = useState('');
   const [newActionImmediate, setNewActionImmediate] = useState('');
   const [newActionMethodology, setNewActionMethodology] = useState<CauseAnalysisMethodology>('ISHIKAWA_6M');
-  const [newActionLeader, setNewActionLeader] = useState('Ing. Marcela Rincón Ortiz (Líder SST)');
+  const [newActionLeader, setNewActionLeader] = useState(defaultSstLeader);
   const [newActionCommitDate, setNewActionCommitDate] = useState('2025-06-30');
   const [newActionBudget, setNewActionBudget] = useState(2500000);
 
@@ -114,7 +144,7 @@ export function ContinuousImprovementModule({
   const [isEfficacyModalOpen, setIsEfficacyModalOpen] = useState(false);
   const [evaluatingActionId, setEvaluatingActionId] = useState<string>('');
   const [efficacyVerdict, setEfficacyVerdict] = useState<'EFICAZ' | 'NO_EFICAZ'>('EFICAZ');
-  const [efficacyEvaluator, setEfficacyEvaluator] = useState('Ing. Marcela Rincón (Líder SST) y COPASST');
+  const [efficacyEvaluator, setEfficacyEvaluator] = useState(defaultSstLeader);
   const [efficacyNotes, setEfficacyNotes] = useState('');
 
   // Procedure editing state
@@ -129,9 +159,9 @@ export function ContinuousImprovementModule({
   // Filtered Actions
   const filteredActions = useMemo(() => {
     return improvementGlobalState.actions.filter(action => {
-      const matchSearch = action.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        action.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        action.originReference.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchSearch = (action.title || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (action.code || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (action.originReference || '').toLowerCase().includes(searchQuery.toLowerCase());
       const matchType = filterType === 'ALL' || action.type === filterType;
       const matchStatus = filterStatus === 'ALL' || action.status === filterStatus;
       return matchSearch && matchType && matchStatus;
@@ -226,77 +256,82 @@ export function ContinuousImprovementModule({
 
   return (
     <div className="space-y-6 animate-fadeIn pb-12">
-      {/* HEADER BANNER */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-emerald-950 to-teal-900 p-6 md:p-8 text-white shadow-xl border border-emerald-500/30">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold border border-emerald-500/30">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Capítulo 7: Mejoramiento Continuo (Estándares 7.1.1 al 7.1.4 - 10.0%)</span>
-              <span className="bg-emerald-400 text-emerald-950 px-1.5 py-0.5 rounded text-[10px] font-black">CICLO ACTUAR</span>
-            </div>
-            <h1 className="text-2xl md:text-3xl font-black tracking-tight text-white flex items-center gap-3">
-              <span>Gestión de Mejora Continua & Matriz ACPM</span>
-              <span className="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-bold uppercase tracking-wider">
-                100% Calificación Aceptable
+      {/* 1. Header Oficial de Estándares 7.1.1 al 7.1.4 */}
+      <div className="glass-card p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white/90 backdrop-blur-md shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <span className="p-3 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-xs shrink-0">
+            <Sparkles className="w-7 h-7" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-black text-slate-900 tracking-tight">
+                Mejora Continua y Matriz de ACPM
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wide">
+                Estándares 7.1.1 al 7.1.4 • Res. 0312 de 2019
               </span>
-            </h1>
-            <p className="text-xs md:text-sm text-emerald-100/90 max-w-3xl leading-relaxed">
-              Cumplimiento riguroso de los Artículos 2.2.4.6.33 y 2.2.4.6.34 del Decreto 1072 de 2015 y Resolución 0312 de 2019:
-              Análisis de Causa Raíz (Ishikawa 6M & 5 Porqués), Cumplimiento de Recomendaciones ARL, Plan de Mejoramiento Institucional radicado y Evaluación Sistemática de la Eficacia.
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                Dec. 1072 de 2015 Arts. 2.2.4.6.33 y 2.2.4.6.34
+              </span>
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" />
+                Ciclo Actuar
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 mt-1 max-w-4xl leading-relaxed">
+              Formulación sistemática de acciones preventivas, correctivas y de mejora (ACPM), análisis de causa raíz, acatamiento de recomendaciones de la ARL y evaluación periódica de la eficacia.
             </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              onClick={() => setIsNewActionModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-all shadow-lg shadow-emerald-500/30 flex items-center gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nueva ACPM</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('PROCEDURE_18_SEC')}
-              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-all flex items-center gap-2 backdrop-blur-sm"
-            >
-              <FileText className="w-4 h-4 text-emerald-300" />
-              <span>Procedimiento (18 Sec)</span>
-            </button>
-            {onNavigateToDocumentManagement && (
-              <button
-                onClick={onNavigateToDocumentManagement}
-                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-all flex items-center gap-2 backdrop-blur-sm"
-              >
-                <FolderArchive className="w-4 h-4 text-emerald-300" />
-                <span>Archivo 20 Años</span>
-              </button>
-            )}
           </div>
         </div>
 
-        {/* TOP KPI CARDS */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-emerald-500/20">
-          <div className="bg-black/30 backdrop-blur-md rounded-xl p-3 border border-emerald-500/20">
-            <div className="text-[11px] text-emerald-200/80 font-medium">Acciones ACPM Totales</div>
-            <div className="text-xl font-black text-white mt-0.5">{metrics.total} Acciones</div>
-            <div className="text-[10px] text-emerald-300 mt-0.5">{metrics.closed} cerradas / ejecutadas</div>
-          </div>
-          <div className="bg-black/30 backdrop-blur-md rounded-xl p-3 border border-emerald-500/20">
-            <div className="text-[11px] text-emerald-200/80 font-medium">Índice de Eficacia (7.1.4)</div>
-            <div className="text-xl font-black text-emerald-300 mt-0.5">{metrics.efficacyRate}%</div>
-            <div className="text-[10px] text-emerald-200/80 mt-0.5">Meta legal: &ge; 85% (Conforme)</div>
-          </div>
-          <div className="bg-black/30 backdrop-blur-md rounded-xl p-3 border border-emerald-500/20">
-            <div className="text-[11px] text-emerald-200/80 font-medium">Recomendaciones ARL (7.1.2)</div>
-            <div className="text-xl font-black text-white mt-0.5">{metrics.arlClosed} / {metrics.arlTotal}</div>
-            <div className="text-[10px] text-emerald-300 mt-0.5">100% de cumplimiento cerrado</div>
-          </div>
-          <div className="bg-black/30 backdrop-blur-md rounded-xl p-3 border border-emerald-500/20">
-            <div className="text-[11px] text-emerald-200/80 font-medium">Plan Institucional (7.1.3)</div>
-            <div className="text-xl font-black text-white mt-0.5">{improvementGlobalState.institutionalPlan.selfEvaluationScore}%</div>
-            <div className="text-[10px] text-emerald-300 mt-0.5">Radicado en MinTrabajo & ARL</div>
-          </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={() => setIsNewActionModalOpen(true)}
+            className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold transition-colors shadow-xs flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nueva ACPM</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('PROCEDURE_18_SEC')}
+            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-300 transition-colors shadow-xs flex items-center gap-1.5"
+          >
+            <FileText className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Procedimiento</span>
+          </button>
+          {onNavigateToDocumentManagement && (
+            <button
+              onClick={onNavigateToDocumentManagement}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-300 transition-colors shadow-xs flex items-center gap-1.5"
+            >
+              <FolderArchive className="w-3.5 h-3.5 text-slate-500" />
+              <span>Archivo (2.2.1)</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* TOP KPI CARDS */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="glass-card p-3.5 rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Acciones ACPM Totales</div>
+          <div className="text-xl font-black text-slate-900 mt-0.5">{metrics.total} Acciones</div>
+          <div className="text-[10px] text-emerald-700 font-medium mt-0.5">{metrics.closed} cerradas / ejecutadas</div>
+        </div>
+        <div className="glass-card p-3.5 rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Índice de Eficacia (7.1.4)</div>
+          <div className="text-xl font-black text-emerald-700 mt-0.5">{metrics.efficacyRate}%</div>
+          <div className="text-[10px] text-slate-500 mt-0.5">Meta legal: &ge; 85% (Conforme)</div>
+        </div>
+        <div className="glass-card p-3.5 rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Recomendaciones ARL (7.1.2)</div>
+          <div className="text-xl font-black text-slate-900 mt-0.5">{metrics.arlClosed} / {metrics.arlTotal}</div>
+          <div className="text-[10px] text-emerald-700 font-medium mt-0.5">100% cumplimiento</div>
+        </div>
+        <div className="glass-card p-3.5 rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Plan Institucional (7.1.3)</div>
+          <div className="text-xl font-black text-slate-900 mt-0.5">{improvementGlobalState.institutionalPlan.selfEvaluationScore}%</div>
+          <div className="text-[10px] text-slate-500 mt-0.5">Radicado MinTrabajo & ARL</div>
         </div>
       </div>
 
@@ -1023,36 +1058,6 @@ export function ContinuousImprovementModule({
               </div>
             </div>
 
-            {/* Tripartite digital signatures */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">1. Representante Legal (Empleador)</span>
-                <p className="text-xs font-semibold text-slate-900">{improvementGlobalState.procedure.employerSignature.signerName}</p>
-                <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Firmado Digitalmente</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">2. Líder SG-SST (Licencia Vigente)</span>
-                <p className="text-xs font-semibold text-slate-900">{improvementGlobalState.procedure.sstLeaderSignature.signerName}</p>
-                <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Licencia: {improvementGlobalState.procedure.sstLeaderSignature.licenseNumber}</span>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">3. Presidente del COPASST</span>
-                <p className="text-xs font-semibold text-slate-900">{improvementGlobalState.procedure.copasstSignature.signerName}</p>
-                <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-bold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Aval Paritario Aprobado</span>
-                </div>
-              </div>
-            </div>
-
             {/* 18 Sections Accordion */}
             <div className="space-y-3">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
@@ -1123,6 +1128,34 @@ export function ContinuousImprovementModule({
                 })}
               </div>
             </div>
+
+            <DocumentEndSignatures
+              documentTitle="Procedimiento Mejoramiento Continuo"
+              signers={[
+                {
+                  key: 'emp',
+                  roleTitle: '1. Representante Legal',
+                  name: improvementGlobalState.procedure.employerSignature.signerName,
+                  docKey: `imp_proc_emp_${organization?.nit || 'default'}`,
+                  onSigned: () => approveImprovementProcedure('employer')
+                },
+                {
+                  key: 'sst',
+                  roleTitle: '2. Líder del SG-SST',
+                  name: improvementGlobalState.procedure.sstLeaderSignature.signerName,
+                  subtitle: `Licencia: ${improvementGlobalState.procedure.sstLeaderSignature.licenseNumber}`,
+                  docKey: `imp_proc_sst_${organization?.nit || 'default'}`,
+                  onSigned: () => approveImprovementProcedure('sstLeader')
+                },
+                {
+                  key: 'cop',
+                  roleTitle: '3. Presidente del COPASST',
+                  name: improvementGlobalState.procedure.copasstSignature.signerName,
+                  docKey: `imp_proc_cop_${organization?.nit || 'default'}`,
+                  onSigned: () => approveImprovementProcedure('copasst')
+                }
+              ]}
+            />
           </div>
         </div>
       )}
@@ -1293,6 +1326,16 @@ export function ContinuousImprovementModule({
               </div>
 
               <div>
+                <label className="font-bold text-slate-700 block mb-1">Responsable de la Acción</label>
+                <MasterWorkerDropdown
+                  value={newActionLeader}
+                  onChange={val => setNewActionLeader(val)}
+                  placeholder="Seleccione responsable de la base de trabajadores..."
+                  className="w-full p-2 border border-slate-300 rounded-lg text-xs"
+                />
+              </div>
+
+              <div>
                 <label className="font-bold text-slate-700 block mb-1">Presupuesto Asignado (COP)</label>
                 <input
                   type="number"
@@ -1348,11 +1391,11 @@ export function ContinuousImprovementModule({
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Evaluador Autorizado</label>
-                <input
-                  type="text"
+                <MasterWorkerDropdown
                   value={efficacyEvaluator}
-                  onChange={e => setEfficacyEvaluator(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-lg"
+                  onChange={val => setEfficacyEvaluator(val)}
+                  placeholder="Seleccione evaluador autorizado de la base de trabajadores..."
+                  className="w-full p-2 border border-slate-300 rounded-lg text-xs"
                 />
               </div>
 

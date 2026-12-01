@@ -6,6 +6,8 @@ export type ProcurementCategory =
   | 'INFRAESTRUCTURA' 
   | 'SERVICIOS_MANTENIMIENTO' 
   | 'SERVICIOS_ESPECIALIZADOS' 
+  | 'SERVICIOS_CRITICOS'
+  | 'DOTACION'
   | 'OTRO';
 
 export type SstConceptStatus = 
@@ -13,6 +15,101 @@ export type SstConceptStatus =
   | 'APROBADO_CONDICIONADO' 
   | 'RECHAZADO' 
   | 'PENDIENTE_REVISION';
+
+export type RequisitionLifecycleStatus =
+  | 'SOLICITADO'
+  | 'EN_GESTION'
+  | 'ENTREGADO'
+  | 'CANCELADO';
+
+export type RequisitionPriority = 'BAJA' | 'MEDIA' | 'ALTA' | 'URGENTE';
+
+export type ThirdPartyType =
+  | 'PROVEEDOR_BIENES'
+  | 'PROVEEDOR_SERVICIOS'
+  | 'CONTRATISTA';
+
+export type ThirdPartyEvaluationResult =
+  | 'APROBADO'
+  | 'APROBADO_CON_RESTRICCIONES'
+  | 'NO_APROBADO'
+  | 'PENDIENTE';
+
+export type CriterionComplianceValue = 'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA';
+
+export interface ThirdPartyDynamicCriterion {
+  id: string;
+  code?: string;
+  category:
+    | 'DOCUMENTAL_SST'
+    | 'SEGURIDAD_SOCIAL'
+    | 'COMPETENCIAS'
+    | 'PELIGROS_CONTROLES'
+    | 'PRODUCTO_CALIDAD'
+    | 'ALTO_RIESGO'
+    | 'SST_BIENES'
+    | 'CONDICIONES_SEGURIDAD'
+    | 'SST_GENERAL';
+  requirement: string;
+  legalBasis: string;
+  compliance: CriterionComplianceValue;
+  evidenceText?: string;
+  evidenceName?: string;
+  evidenceUrl?: string;
+  expirationDate?: string;
+  observations?: string;
+}
+
+export interface ThirdPartyAttachedDocument {
+  id: string;
+  name: string;
+  type?: string;
+  category?: string;
+  fileName?: string;
+  fileReference?: string;
+  fileUrl?: string;
+  issueDate?: string;
+  uploadedAt?: string;
+  expirationDate?: string;
+  verified?: boolean;
+  status?: 'VIGENTE' | 'POR_VENCER' | 'VENCIDO';
+}
+
+export interface ThirdPartyCommitment {
+  id: string;
+  description: string;
+  responsible: string;
+  dueDate: string;
+  status: 'PENDIENTE' | 'EN_GESTION' | 'EN_PROCESO' | 'CUMPLIDO' | 'VENCIDO';
+  linkedAcpmId?: string;
+  associatedAcpmId?: string;
+  createdAt?: string;
+  closedAt?: string;
+  notes?: string;
+}
+
+export interface ThirdPartyHistoryEntry {
+  id: string;
+  date: string;
+  type?: 'EVALUACION_INICIAL' | 'REEVALUACION' | 'INCUMPLIMIENTO' | 'CAMBIO_ESTADO' | 'COMPROMISO' | 'APROBACION' | 'RESTRICCION';
+  eventType?: 'EVALUACION_INICIAL' | 'REEVALUACION' | 'INCUMPLIMIENTO' | 'CAMBIO_ESTADO' | 'COMPROMISO' | 'APROBACION' | 'RESTRICCION';
+  result: ThirdPartyEvaluationResult;
+  score?: number;
+  evaluator: string;
+  summary: string;
+}
+
+export interface ProcurementRequisitionEmailTrace {
+  id: string;
+  sentAt: string;
+  toEmail: string;
+  toName?: string;
+  systemTraceEmail: string;
+  systemTraceName?: string;
+  requesterCopyEmail?: string;
+  subject: string;
+  deliveryChannel?: 'SERVIDOR_SMTP' | 'CLIENTE_CORREO';
+}
 
 export interface ProcurementRequisition {
   id: string;
@@ -23,7 +120,7 @@ export interface ProcurementRequisition {
   department: string;
   requestedBy: string;
   supplierProposed?: string;
-  estimatedBudget: number;
+  estimatedBudget?: number;
   description: string;
   sstTechnicalRequirements: string[];
   requiresSafetyDataSheet: boolean;
@@ -40,6 +137,22 @@ export interface ProcurementRequisition {
   physicalVerificationDate?: string;
   physicalVerificationNotes?: string;
   associatedAcpmId?: string;
+  // Campos del flujo simplificado de Requisiciones SST (Art. 2.2.4.6.27)
+  quantity?: string;
+  priority?: RequisitionPriority;
+  responsibleSst?: string;
+  observations?: string;
+  generalObservations?: string;
+  requestStatus?: RequisitionLifecycleStatus;
+  deliveryDate?: string;
+  deliveryNotes?: string;
+  receivedBy?: string;
+  sentToPurchasesAt?: string;
+  purchasesEmail?: string;
+  purchasesRecipientName?: string;
+  systemTraceEmail?: string;
+  systemTraceName?: string;
+  emailTraceLog?: ProcurementRequisitionEmailTrace[];
 }
 
 export interface EppHomologationItem {
@@ -80,7 +193,8 @@ export type ContractorStatus =
   | 'ACTIVO' 
   | 'SUSPENDIDO' 
   | 'EN_EVALUACION' 
-  | 'BLOQUEADO';
+  | 'BLOQUEADO'
+  | 'BLOQUEADO_POR_INCUMPLIMIENTO';
 
 export interface ContractorWorker {
   id: string;
@@ -121,6 +235,21 @@ export interface ContractorCompany {
   lastSstAuditScore: number; // 0 - 100
   lastAuditDate?: string;
   observations?: string;
+  // Clasificación de Tercero y Evaluación Dinámica SST (Arts. 2.2.4.6.27 y 2.2.4.6.28)
+  thirdPartyType?: ThirdPartyType;
+  entersFacilities?: boolean;
+  hasWorkersOnSite?: boolean;
+  performsHighRiskTasks?: boolean;
+  highRiskTypes?: string[];
+  evaluationResult?: ThirdPartyEvaluationResult;
+  evaluationJustification?: string;
+  evaluatedBy?: string;
+  evaluatedAt?: string;
+  nextReevaluationDate?: string;
+  dynamicCriteria?: ThirdPartyDynamicCriterion[];
+  documents?: ThirdPartyAttachedDocument[];
+  commitments?: ThirdPartyCommitment[];
+  approvalHistory?: ThirdPartyHistoryEntry[];
 }
 
 export interface HighRiskWorkPermit {
@@ -197,8 +326,15 @@ export interface ProcurementContractorsState {
     version: string;
     title: string;
     status: 'BORRADOR' | 'EN_REVISION' | 'APROBADO';
+    responsibleName?: string;
     approvedBy?: string;
     approvalDate?: string;
+    versionHistory?: {
+      version: string;
+      date: string;
+      author: string;
+      changeReason: string;
+    }[];
     sections: ProcurementProcedureSection[];
   };
   metrics: {

@@ -90,6 +90,7 @@ export interface ControlledDocument {
   retentionBasis?: string; // alias
   retentionStartEvent: 'FECHA_EMISION' | 'CESE_LABORAL' | 'CIERRE_ANUAL';
   confidentiality: DocumentConfidentiality;
+  finalDispositionMethod?: string; // e.g. "CONSERVACION_TOTAL", "DIGITALIZACION_Y_ELIMINACION", "RECICLAJE"
   isControlledDocument: boolean; // true = Procedimiento/Manual/Formato; false = Registro de ejecución
   isMandatory20Years?: boolean;
   isExternalDocument?: boolean;

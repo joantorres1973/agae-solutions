@@ -13,6 +13,8 @@
  * - Decreto 1072 de 2015 Art. 2.2.4.6.13 (Archivo y custodia obligatoria a 20 años)
  */
 
+import type { PonFlowchartGraph } from './pon-flowchart';
+
 export type ThreatOrigin = 'NATURAL' | 'TECNOLOGICA' | 'SOCIAL';
 export type ThreatFrequencyRating = 'POSIBLE' | 'PROBABLE' | 'INMINENTE';
 export type VulnerabilityLevelColor = 'VERDE_BUENO' | 'AMARILLO_REGULAR' | 'ROJO_MALO';
@@ -70,16 +72,59 @@ export interface EmergencyPonStep {
   responsibleRole: string;
 }
 
+export type EmergencyDirectoryCategory =
+  | 'BOMBEROS'
+  | 'AMBULANCIA'
+  | 'POLICIA'
+  | 'CENTRO_MEDICO'
+  | 'ARL'
+  | 'IPS'
+  | 'BRIGADA_INTERNA'
+  | 'RESPONSABLE_SST'
+  | 'OTRO';
+
+export interface EmergencyDirectoryContact {
+  id: string;
+  siteName: string;
+  category: EmergencyDirectoryCategory;
+  entityName: string;
+  phone: string;
+  alternativePhone?: string;
+  address?: string;
+  verifiedByProfessional: boolean;
+  notes?: string;
+  updatedAt?: string;
+}
+
 export interface EmergencyOperationProcedure {
   id: string;
   code: string; // ej: PON-SIS-001
   title: string;
   threatRef: string;
+  threatId?: string;
+  threatCode?: string;
+  siteName?: string;
+  objective?: string;
+  scope?: string;
+  activationCriteria?: string;
+  scenarioDetails?: Record<string, string>;
+  resourcesAvailable?: string[];
+  responsibleRoles?: string[];
+  flowchart?: PonFlowchartGraph;
   version: string;
   approvedDate: string;
+  approvedBy?: string;
+  updatedAt?: string;
+  versionHistory?: Array<{
+    version: string;
+    updatedAt: string;
+    status: string;
+    summary: string;
+    updatedBy?: string;
+  }>;
   steps: EmergencyPonStep[];
   emergencyContacts: { entity: string; phone: string; address?: string }[];
-  status: 'VIGENTE' | 'EN_REVISION';
+  status: 'BORRADOR' | 'VIGENTE' | 'EN_REVISION' | 'APROBADO';
 }
 
 export interface EvacuationRoutePlan {
@@ -160,6 +205,17 @@ export interface EmergencyDrillParticipantGroup {
   evacuatedCount: number;
 }
 
+export interface EmergencyDrillScriptStep {
+  timeMark: string; // ej: T+00:00
+  phase: string; // DETECCION | ALARMA | EVACUACION | BRIGADA | CENSO | CIERRE
+  eventDescription: string;
+  expectedAction: string;
+  responsible: string;
+  evaluationStatus?: 'PENDIENTE' | 'CUMPLIDO' | 'PARCIAL' | 'NO_CUMPLIDO';
+  actualTimeMark?: string;
+  observation?: string;
+}
+
 export interface EmergencyDrillRecord {
   id: string;
   consecutive: string; // ej: SIM-2026-001
@@ -175,6 +231,8 @@ export interface EmergencyDrillRecord {
   totalPeopleEvacuated: number;
   missingPeopleCount: number;
   participantGroups: EmergencyDrillParticipantGroup[];
+  scriptSteps?: EmergencyDrillScriptStep[];
+  objectives?: string[];
   
   // Evaluación del Desempeño
   brigadeResponseScore: number; // 0 - 100
@@ -190,7 +248,7 @@ export interface EmergencyDrillRecord {
   sstLeaderName: string;
   externalObserverAgency?: string; // ej: Bomberos / Cruz Roja / ARL
   evaluationReportUrl?: string;
-  status: 'EVALUADO_CONFORME' | 'CON_ACCIONES_DE_MEJORA_ACPM';
+  status: 'PROGRAMADO' | 'EVALUADO_CONFORME' | 'CON_ACCIONES_DE_MEJORA_ACPM';
 }
 
 /**
@@ -238,6 +296,53 @@ export interface EmergencyManagementProcedure {
   repositoryRecordId?: string;
 }
 
+export interface EmergencyPlanSection {
+  id: string;
+  number: number;
+  title: string;
+  subtitle?: string;
+  content: string;
+  legalBasis: string;
+  isCustomized: boolean;
+  dataSource: string;
+  missingFields: string[];
+}
+
+export interface EmergencyPlanVersionSnapshot {
+  version: string;
+  versionNumber: number;
+  savedAt: string;
+  savedBy: string;
+  reason: string;
+  status: 'BORRADOR' | 'APROBADO';
+  sectionsSnapshot: EmergencyPlanSection[];
+}
+
+export interface EmergencyPlanDocument {
+  code: string; // PL-SGSST-EME-001
+  title: string;
+  version: string;
+  versionNumber: number;
+  status: 'BORRADOR' | 'APROBADO';
+  approvalDate?: string;
+  preparedBy: string;
+  reviewedBy: string;
+  approvedBy: string;
+  diamondColors: {
+    bueno: string;
+    regular: string;
+    malo: string;
+    bajo: string;
+    medio: string;
+    alto: string;
+  };
+  vulnerabilityMethodologyNote: string;
+  sections: EmergencyPlanSection[];
+  versionHistory: EmergencyPlanVersionSnapshot[];
+  lastSyncedAt: string;
+  archivedTo20YearsRepository?: boolean;
+}
+
 /**
  * Estado Global del Módulo de Gestión de Amenazas y Emergencias (5.1)
  */
@@ -251,4 +356,6 @@ export interface EmergencyManagementGlobalState {
   resources: EmergencyResourceItem[];
   drills: EmergencyDrillRecord[];
   procedure: EmergencyManagementProcedure;
+  emergencyDirectory?: EmergencyDirectoryContact[];
+  emergencyPlanDoc?: EmergencyPlanDocument;
 }

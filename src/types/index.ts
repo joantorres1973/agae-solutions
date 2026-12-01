@@ -16,6 +16,7 @@ export * from './change-management';
 export * from './occupational-health';
 export * from './atel-investigation';
 export * from './epidemiology-indicators';
+export * from './user-agenda';
 
 export type ModuleType = 
   | 'SST'
@@ -28,7 +29,7 @@ export type ModuleType =
   | 'TRANSVERSAL';
 
 export type PesvLevel = 'BASICO' | 'ESTANDAR' | 'AVANZADO';
-export type SstStandardCount = 7 | 21 | 60;
+export type SstStandardCount = 3 | 7 | 21 | 60;
 
 export interface Site {
   id: string;
@@ -44,6 +45,7 @@ export interface Process {
   name: string;
   type: 'ESTRATEGICO' | 'MISIONAL' | 'APOYO' | 'EVALUACION';
   leader: string;
+  description?: string;
 }
 
 export interface Organization {
@@ -57,9 +59,12 @@ export interface Organization {
   contractorCount: number;
   sites: Site[];
   processes: Process[];
+  areas?: string[];
   pesvLevel: PesvLevel;
   sstStandardCount: SstStandardCount;
   activeModules: ModuleType[];
+  /** Módulos del menú lateral habilitados (undefined = todos habilitados). */
+  allowedSidebarModules?: string[] | null;
   /** Calculadora de huella de carbono habilitada en el plan (undefined = plan anterior, se asume habilitada). */
   huellaCarbonoHabilitada?: boolean;
   logoUrl?: string;
@@ -84,7 +89,28 @@ export interface SharedAsset {
 }
 
 export type FindingSeverity = 'CRITICA' | 'MAYOR' | 'MENOR' | 'OBSERVACION';
-export type FindingOrigin = 'AUDIT' | 'INSPECTION' | 'ACCIDENT' | 'LEGAL_REQUIREMENT' | 'ROUTINE';
+export type FindingOrigin = 
+  | 'AUDIT' 
+  | 'INSPECTION' 
+  | 'ACCIDENT' 
+  | 'LEGAL_REQUIREMENT' 
+  | 'ROUTINE'
+  | 'REPORTE_QR'
+  | 'EVALUACION_ESTANDARES'
+  | 'SIMULACRO'
+  | 'PROVEEDORES'
+  | 'GESTION_CAMBIO'
+  | 'OTRO';
+
+export type FindingTreatmentType = 'CORRECCION_INMEDIATA' | 'CREAR_ACPM' | 'DESCARTAR' | 'PENDIENTE_TRIAJE';
+
+export interface FindingImmediateCorrection {
+  actionDescription: string;
+  responsibleName: string;
+  completionDate: string;
+  evidenceNotes?: string;
+  evidenceUrl?: string;
+}
 
 export interface Finding {
   id: string;
@@ -100,10 +126,16 @@ export interface Finding {
   description: string;
   legalCriterion?: string;
   severity: FindingSeverity;
-  status: 'ABIERTO' | 'EN_ACPM' | 'RESUELTO';
+  status: 'ABIERTO' | 'EN_ACPM' | 'RESUELTO' | 'CORREGIDO_INMEDIATO' | 'DESCARTADO';
+  treatmentType?: FindingTreatmentType;
+  immediateCorrection?: FindingImmediateCorrection;
   reportedBy: string;
   createdAt: string;
   linkedAcpmId?: string;
+  treatmentNotes?: string;
+  treatmentDate?: string;
+  treatedBy?: string;
+  photos?: string[];
 }
 
 export type AcpmStatus = 
@@ -116,6 +148,15 @@ export type AcpmStatus =
   | 'VENCIDA' 
   | 'REABIERTA';
 
+export type EvidenceCategory = 'HALLAZGO' | 'EJECUCION' | 'EFICACIA';
+
+export interface EvidenceEntityLink {
+  entityType: 'STANDARD' | 'ACPM' | 'FINDING' | 'INSPECTION' | 'ASSET' | 'TASK' | 'AUDIT';
+  entityId: string;
+  entityLabel: string;
+  linkedAt: string;
+}
+
 export interface Evidence {
   id: string;
   title: string;
@@ -126,7 +167,12 @@ export interface Evidence {
   uploadedBy: string;
   url: string;
   tags: string[];
+  evidenceCategory?: EvidenceCategory;
   linkedEntityCount: number;
+  linkedEntities?: EvidenceEntityLink[];
+  status?: 'RECIBIDO' | 'VALIDADO';
+  validatedAt?: string;
+  validatedBy?: string;
 }
 
 export interface AcpmHistoryEntry {
@@ -139,6 +185,37 @@ export interface AcpmHistoryEntry {
   comment?: string;
 }
 
+export interface AcpmWhysAnalysis {
+  why1: string;
+  why2: string;
+  why3: string;
+  why4: string;
+  why5: string;
+  rootCauseConclusion: string;
+  isAiAssisted?: boolean;
+  analyzedBy?: string;
+  analyzedAt?: string;
+}
+
+export interface AcpmIshikawaAnalysis {
+  manoDeObra?: string[];
+  maquinaria?: string[];
+  metodos?: string[];
+  materiales?: string[];
+  medioAmbiente?: string[];
+  medicion?: string[];
+  manpower?: string[];
+  machinery?: string[];
+  methods?: string[];
+  materials?: string[];
+  environment?: string[];
+  measurement?: string[];
+  rootCauseConclusion: string;
+  isAiAssisted?: boolean;
+  analyzedBy?: string;
+  analyzedAt?: string;
+}
+
 export interface AcpmAction {
   id: string;
   code: string;
@@ -146,21 +223,41 @@ export interface AcpmAction {
   findingCode: string;
   title: string;
   originModule: ModuleType;
+  originType?: 'REPORTE_TRABAJADOR' | 'INSPECCION' | 'AUDITORIA' | 'ACCIDENTE_INCIDENTE' | 'IPEVR' | 'OTRO';
+  originEntityId?: string;
+  originEntityCode?: string;
+  originEntityTitle?: string;
+  actionType?: 'CORRECTIVA' | 'PREVENTIVA' | 'MEJORA';
   associatedRequirement: string;
   causeAnalysisMethod: '5_WHY' | 'ISHIKAWA' | 'ARBOL_CAUSAS' | 'OTRO';
   rootCauses: string[];
+  whysAnalysis?: AcpmWhysAnalysis;
+  ishikawaAnalysis?: AcpmIshikawaAnalysis;
+  causeValidated?: boolean;
+  causeValidatedBy?: string;
+  causeValidatedAt?: string;
   immediateAction: string;
   correctiveAction: string;
   responsibleName: string;
   responsibleEmail: string;
+  openDate?: string;
+  executionDate?: string;
   dueDate: string;
   priority: 'ALTA' | 'MEDIA' | 'BAJA';
   status: AcpmStatus;
+  stage?: 'ANALISIS' | 'PLAN_ACCION' | 'EJECUCION' | 'VERIFICACION' | 'CIERRE';
   evidences: Evidence[];
+  allocatedBudget?: number;
+  efficacyCriterion?: string;
   verificationResult?: 'EFICAZ' | 'NO_EFICAZ';
   verificationNotes?: string;
+  verificationMethod?: string;
   verifiedAt?: string;
   verifiedBy?: string;
+  reopenCount?: number;
+  reopenReason?: string;
+  reopenedAt?: string;
+  reopenedBy?: string;
   history: AcpmHistoryEntry[];
 }
 
@@ -177,6 +274,11 @@ export interface Task {
   linkedSubTab?: string;
   linkedModuleCode?: string;
   siteName: string;
+  description?: string;
+  linkedPatActivityId?: string;
+  linkedPatActivityCode?: string;
+  targetTab?: string;
+  linkToPat?: boolean;
 }
 
 export type AuditChecklistStatus = 
@@ -296,3 +398,4 @@ export * from './emergency-management';
 export * from './verification-audit';
 export * from './continuous-improvement';
 export * from './annual-work-plan';
+export * from './inspections';

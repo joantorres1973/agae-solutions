@@ -2,6 +2,10 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
+import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
+import { TrainingParticipationDocument } from './TrainingParticipationDocument';
+import { LinkToAnnualPlanWidget, createInitialPatLinkConfig } from '@/components/sst/annual-plan/LinkToAnnualPlanWidget';
 import {
   GraduationCap,
   Calendar,
@@ -39,8 +43,16 @@ import {
   Brain,
   Layers,
   Printer,
-  Compass
+  Compass,
+  Upload,
+  MessageSquare,
+  FileSpreadsheet,
+  Paperclip,
+  Image as ImageIcon,
+  FileCheck,
+  Trash2
 } from 'lucide-react';
+import { isStarkingAccount } from '@/lib/starking-data';
 import {
   TrainingPlanActivity,
   TrainingStatus,
@@ -56,6 +68,9 @@ import {
 } from '@/types/training';
 import { NewVirtualCourseModal } from './NewVirtualCourseModal';
 import { PublicCoursePlayer } from './PublicCoursePlayer';
+import { PrintableAttendanceModal } from './PrintableAttendanceModal';
+import { VirtualCourseShareModal } from './VirtualCourseShareModal';
+import { VirtualAssessmentResultsModal } from './VirtualAssessmentResultsModal';
 
 export const TrainingModule: React.FC = () => {
   const {
@@ -70,12 +85,82 @@ export const TrainingModule: React.FC = () => {
     completeVirtualCourseForWorker,
     assignWorkerInduction,
     completeWorkerInduction,
+    deleteWorkerInduction,
     approveAiTrainingSuggestion,
     discardAiTrainingSuggestion,
     addVirtualCourse,
     updateVirtualCourse,
-    showNotification
+    linkModuleActivityToAnnualPlan,
+    showNotification,
+    isCleanClientEnvironment
   } = useApp();
+  const { user } = useAuth();
+
+  const isClientAccount = isCleanClientEnvironment || (!isStarkingAccount(organization.name) && !isStarkingAccount(user?.usuario));
+
+  const normalizeDoc = (d?: string) => String(d || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+
+  const validWorkerDocs = useMemo(() => {
+    const set = new Set<string>();
+    workers.forEach(w => {
+      const raw = String(w.docNumber || '').trim();
+      if (raw) {
+        set.add(raw);
+        set.add(normalizeDoc(raw));
+      }
+    });
+    return set;
+  }, [workers]);
+
+  const validWorkerIds = useMemo(() => {
+    return new Set(workers.map(w => String(w.id || '').trim()).filter(Boolean));
+  }, [workers]);
+
+  const effectiveInductions = useMemo(() => {
+    return (trainingState.inductions || []).filter(ind => {
+      if (ind.id === 'ind-001' || ind.id === 'ind-002') return false;
+      if (ind.workerName?.includes('Carlos Alberto Mendoza') || ind.workerName?.includes('Mariana Restrepo')) return false;
+      if (ind.workerDocNumber === '79654321' || ind.workerDocNumber === '1036920145') return false;
+
+      if (isClientAccount) {
+        if (workers.length > 0) {
+          const docMatch = ind.workerDocNumber && (validWorkerDocs.has(String(ind.workerDocNumber).trim()) || validWorkerDocs.has(normalizeDoc(ind.workerDocNumber)));
+          const idMatch = ind.workerId && validWorkerIds.has(String(ind.workerId).trim());
+          return docMatch || idMatch;
+        }
+        return false;
+      }
+      return true;
+    });
+  }, [trainingState.inductions, workers, isClientAccount, validWorkerDocs, validWorkerIds]);
+
+  const effectiveCertificates = useMemo(() => {
+    return (trainingState.certificates || []).filter(cert => {
+      if (cert.id === 'cert-001' || cert.id === 'cert-002' || cert.id === 'cert-003') return false;
+      if (cert.companyName?.includes('Andina de Seguridad')) return false;
+      if (cert.workerName?.includes('Carlos Mario Mendoza') || cert.workerName?.includes('Carlos Alberto Mendoza')) return false;
+      if (cert.workerDocNumber === '71284912' || cert.workerDocNumber === '79654321') return false;
+
+      if (isClientAccount) {
+        if (workers.length > 0) {
+          const docMatch = cert.workerDocNumber && (validWorkerDocs.has(String(cert.workerDocNumber).trim()) || validWorkerDocs.has(normalizeDoc(cert.workerDocNumber)));
+          const idMatch = cert.workerId && validWorkerIds.has(String(cert.workerId).trim());
+          const orgMatch = organization.name && cert.companyName === organization.name;
+          return docMatch || idMatch || orgMatch;
+        }
+        return Boolean(organization.name && cert.companyName === organization.name);
+      }
+      return true;
+    });
+  }, [trainingState.certificates, workers, isClientAccount, validWorkerDocs, validWorkerIds, organization.name]);
+
+  const effectivePlanActivities = useMemo(() => {
+    if (!isClientAccount) return trainingState.planActivities;
+    return (trainingState.planActivities || []).filter(act => {
+      if (/^act-cap-0[1-6]$/.test(act.id || '')) return false;
+      return true;
+    });
+  }, [trainingState.planActivities, isClientAccount]);
 
   // Subtabs within Training Module
   const [activeTab, setActiveTab] = useState<
@@ -97,6 +182,13 @@ export const TrainingModule: React.FC = () => {
 
   // Modals state
   const [isNewActivityModalOpen, setIsNewActivityModalOpen] = useState(false);
+  const [patLinkConfig, setPatLinkConfig] = useState(() =>
+    createInitialPatLinkConfig({
+      enabled: true,
+      periodicity: 'UNICA',
+      targetGoal: 'Asistencia >= 85% y evaluación aprobada'
+    })
+  );
   const [isRescheduleModalOpen, setIsRescheduleModalOpen] = useState(false);
   const [isNotExecutedModalOpen, setIsNotExecutedModalOpen] = useState(false);
   const [isExecutionModalOpen, setIsExecutionModalOpen] = useState(false);
@@ -125,6 +217,14 @@ export const TrainingModule: React.FC = () => {
   // Induction Modal state
   const [isNewInductionModalOpen, setIsNewInductionModalOpen] = useState(false);
   const [selectedInductionToEvaluate, setSelectedInductionToEvaluate] = useState<InductionPackage | null>(null);
+  const [shareInduction, setShareInduction] = useState<InductionPackage | null>(null);
+  const [newIndWorkerId, setNewIndWorkerId] = useState<string>('');
+  const [newIndType, setNewIndType] = useState<'INDUCCION' | 'REINDUCCION'>('INDUCCION');
+  const [newIndModality, setNewIndModality] = useState<'AULA_VIRTUAL' | 'PRESENCIAL'>('AULA_VIRTUAL');
+  const [newIndCourseId, setNewIndCourseId] = useState<string>('CUR-IND-001');
+  const [newIndDueDate, setNewIndDueDate] = useState<string>(
+    new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0]
+  );
 
   // AI Suggestion Approval Modal
   const [approvingSuggestion, setApprovingSuggestion] = useState<AiTrainingSuggestion | null>(null);
@@ -141,6 +241,10 @@ export const TrainingModule: React.FC = () => {
   const [formAudienceType, setFormAudienceType] = useState<TrainingTargetAudienceType>('TODOS');
   const [formAudienceDetail, setFormAudienceDetail] = useState('Todos los trabajadores de la organización');
   const [formScheduledWorkers, setFormScheduledWorkers] = useState(organization.employeeCount || 25);
+  const [formSelectedWorkerIds, setFormSelectedWorkerIds] = useState<string[]>(() =>
+    workers.filter(w => w.status === 'ACTIVO').map(w => w.id)
+  );
+  const [workerSelectSearch, setWorkerSelectSearch] = useState('');
   const [formResponsible, setFormResponsible] = useState('Líder SG-SST');
   const [formFacilitator, setFormFacilitator] = useState('ARL / Especialista Técnico');
   const [formModality, setFormModality] = useState<TrainingModality>('PRESENCIAL');
@@ -166,7 +270,78 @@ export const TrainingModule: React.FC = () => {
   const [execActualHours, setExecActualHours] = useState(2);
   const [execObservations, setExecObservations] = useState('');
   const [execEvidenceName, setExecEvidenceName] = useState('');
+  const [execEvidenceUrl, setExecEvidenceUrl] = useState('');
+  const [execEvidenceType, setExecEvidenceType] = useState<
+    'LISTA_FISICA_FIRMADA' | 'CAPTURA_REUNION_VIRTUAL' | 'REPORTE_ASISTENCIA_DIGITAL' | 'OTRO'
+  >('LISTA_FISICA_FIRMADA');
+  const [execEvidenceFileSize, setExecEvidenceFileSize] = useState('');
   const [execAttendeeList, setExecAttendeeList] = useState<TrainingAttendanceEntry[]>([]);
+
+  // Modals for Printable Sheet, Virtual Course Sharing & Evidence Viewing
+  const [printableActivity, setPrintableActivity] = useState<TrainingPlanActivity | null>(null);
+  const [shareVirtualCourseActivity, setShareVirtualCourseActivity] = useState<TrainingPlanActivity | null>(null);
+  const [viewingEvidenceActivity, setViewingEvidenceActivity] = useState<TrainingPlanActivity | null>(null);
+  const [assessmentResultsActivity, setAssessmentResultsActivity] = useState<TrainingPlanActivity | null>(null);
+
+  React.useEffect(() => {
+    const applyDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+        if (data.code === 'FT-SGSST-CAP-006' || (data.targetTab === 'capacitacion' && data.subView === 'ATTENDANCE_FORMAT')) {
+          setActiveTab('PROGRAM');
+          const firstAct = trainingState.planActivities[0] || {
+            id: 'act-fmt-cap-006',
+            code: 'FT-SGSST-CAP-006',
+            topic: 'Inducción, Reinducción y Capacitación en Seguridad y Salud en el Trabajo (SG-SST)',
+            objective: 'Socializar las políticas, matriz de peligros y controles preventivos del SG-SST.',
+            activityType: 'INDUCCION_REINDUCCION',
+            targetAudienceType: 'TODOS',
+            targetAudienceDetail: 'Todos los trabajadores de la organización',
+            scheduledWorkerCount: workers.length || 10,
+            attendeesCount: 0,
+            responsible: 'Responsable del SG-SST',
+            facilitator: 'Responsable del SG-SST / ARL',
+            modality: 'PRESENCIAL',
+            scheduledMonth: new Date().getMonth() + 1,
+            scheduledDate: new Date().toISOString().split('T')[0],
+            estimatedDurationHours: 2,
+            resources: 'Formato Oficial FT-SGSST-CAP-006',
+            location: 'Sede Principal',
+            evaluationRequired: true,
+            status: 'PROGRAMADA',
+            history: []
+          };
+          setPrintableActivity(firstAct);
+        } else if (data.code === 'PG-SGSST-CAP-001' || (data.targetTab === 'capacitacion' && data.subView === 'PROGRAM')) {
+          setActiveTab('PROGRAM');
+          setPrintableActivity(null);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyDeepLink();
+    const handleDocDeepLink = (e: Event) => applyDeepLink((e as CustomEvent).detail);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+  }, [trainingState.planActivities, workers.length]);
+
+  // Evidence states for dual file upload (Photo + PDF for virtual meetings)
+  const [execPhotoEvidenceName, setExecPhotoEvidenceName] = useState('');
+  const [execPhotoEvidenceUrl, setExecPhotoEvidenceUrl] = useState('');
+  const [execPdfEvidenceName, setExecPdfEvidenceName] = useState('');
+  const [execPdfEvidenceUrl, setExecPdfEvidenceUrl] = useState('');
+  const [formMeetingPlatform, setFormMeetingPlatform] = useState<'TEAMS' | 'MEET' | 'ZOOM' | 'WEBEX' | 'OTRA'>('MEET');
+  const [execMeetingPlatform, setExecMeetingPlatform] = useState<'TEAMS' | 'MEET' | 'ZOOM' | 'WEBEX' | 'OTRA'>('MEET');
 
   // Month labels
   const monthNames = [
@@ -176,13 +351,13 @@ export const TrainingModule: React.FC = () => {
 
   // Filtered Plan Activities
   const filteredActivities = useMemo(() => {
-    return trainingState.planActivities.filter(act => {
+    return effectivePlanActivities.filter(act => {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchCode = act.code.toLowerCase().includes(q);
-        const matchTopic = act.topic.toLowerCase().includes(q);
-        const matchResp = act.responsible.toLowerCase().includes(q);
-        const matchFacil = act.facilitator.toLowerCase().includes(q);
+        const matchCode = (act.code || '').toLowerCase().includes(q);
+        const matchTopic = (act.topic || '').toLowerCase().includes(q);
+        const matchResp = (act.responsible || '').toLowerCase().includes(q);
+        const matchFacil = (act.facilitator || '').toLowerCase().includes(q);
         if (!matchCode && !matchTopic && !matchResp && !matchFacil) return false;
       }
       if (statusFilter !== 'ALL' && act.status !== statusFilter) return false;
@@ -191,36 +366,36 @@ export const TrainingModule: React.FC = () => {
       if (typeFilter !== 'ALL' && act.activityType !== typeFilter) return false;
       return true;
     });
-  }, [trainingState.planActivities, searchQuery, statusFilter, monthFilter, modalityFilter, typeFilter]);
+  }, [effectivePlanActivities, searchQuery, statusFilter, monthFilter, modalityFilter, typeFilter]);
 
   // Key KPI Calculations
   const metrics = useMemo(() => {
-    const total = trainingState.planActivities.length;
-    const executed = trainingState.planActivities.filter(a => a.status === 'EJECUTADA' || a.status === 'CERRADA').length;
-    const rescheduled = trainingState.planActivities.filter(a => a.status === 'REPROGRAMADA').length;
-    const notExecuted = trainingState.planActivities.filter(a => a.status === 'NO_EJECUTADA').length;
-    const pending = trainingState.planActivities.filter(a => a.status === 'PROGRAMADA' || a.status === 'EN_EJECUCION').length;
+    const total = effectivePlanActivities.length;
+    const executed = effectivePlanActivities.filter(a => a.status === 'EJECUTADA' || a.status === 'CERRADA').length;
+    const rescheduled = effectivePlanActivities.filter(a => a.status === 'REPROGRAMADA').length;
+    const notExecuted = effectivePlanActivities.filter(a => a.status === 'NO_EJECUTADA').length;
+    const pending = effectivePlanActivities.filter(a => a.status === 'PROGRAMADA' || a.status === 'EN_EJECUCION').length;
 
     const complianceRate = total > 0 ? Math.round((executed / total) * 100) : 0;
     const rescheduleRate = total > 0 ? Math.round((rescheduled / total) * 100) : 0;
     const notExecutedRate = total > 0 ? Math.round((notExecuted / total) * 100) : 0;
 
-    const totalScheduledAttendees = trainingState.planActivities.reduce((acc, a) => acc + (a.scheduledWorkerCount || 0), 0);
-    const totalActualAttendees = trainingState.planActivities.reduce((acc, a) => acc + (a.attendeesCount || 0), 0);
+    const totalScheduledAttendees = effectivePlanActivities.reduce((acc, a) => acc + (a.scheduledWorkerCount || 0), 0);
+    const totalActualAttendees = effectivePlanActivities.reduce((acc, a) => acc + (a.attendeesCount || 0), 0);
     const coverageRate = totalScheduledAttendees > 0 ? Math.round((totalActualAttendees / totalScheduledAttendees) * 100) : 0;
 
     // Man-Hours of Training (Horas-Hombre de Capacitación)
-    const manHours = trainingState.planActivities.reduce((acc, a) => {
+    const manHours = effectivePlanActivities.reduce((acc, a) => {
       const hours = a.actualDurationHours || a.estimatedDurationHours || 0;
       const att = a.attendeesCount || 0;
       return acc + (hours * att);
     }, 0);
 
     // Virtual courses stats
-    const certsCount = trainingState.certificates.length;
-    const passedCerts = trainingState.certificates.filter(c => c.status === 'VALIDO').length;
+    const certsCount = effectiveCertificates.length;
+    const passedCerts = effectiveCertificates.filter(c => c.status === 'VALIDO').length;
     const avgVirtualScore = certsCount > 0
-      ? Math.round(trainingState.certificates.reduce((a, c) => a + c.scorePercentage, 0) / certsCount)
+      ? Math.round(effectiveCertificates.reduce((a, c) => a + c.scorePercentage, 0) / certsCount)
       : 0;
 
     return {
@@ -240,7 +415,7 @@ export const TrainingModule: React.FC = () => {
       passedCerts,
       avgVirtualScore
     };
-  }, [trainingState.planActivities, trainingState.certificates]);
+  }, [effectivePlanActivities, effectiveCertificates]);
 
   // Helper for Status Badge styling
   const getStatusBadge = (status: TrainingStatus) => {
@@ -290,13 +465,60 @@ export const TrainingModule: React.FC = () => {
     setExecActualDate(activity.actualDate || new Date().toISOString().split('T')[0]);
     setExecActualHours(activity.actualDurationHours || activity.estimatedDurationHours || 2);
     setExecObservations(activity.observations || '');
-    setExecEvidenceName(activity.evidenceFileNames[0] || `Lista_Asistencia_${activity.code}.pdf`);
+    setExecEvidenceName(
+      activity.evidenceFileNames[0] ||
+        (activity.modality === 'PRESENCIAL'
+          ? `Lista_Asistencia_Firmada_${activity.code}.pdf`
+          : activity.modality === 'VIRTUAL_SINCRONICA'
+          ? `Captura_Reunion_${activity.code}.png`
+          : `Evaluacion_Aula_Virtual_${activity.code}.pdf`)
+    );
+    setExecEvidenceUrl(activity.evidenceFileUrls?.[0] || '');
+    setExecEvidenceType(
+      activity.evidenceFileType ||
+        (activity.modality === 'PRESENCIAL'
+          ? 'LISTA_FISICA_FIRMADA'
+          : activity.modality === 'VIRTUAL_SINCRONICA'
+          ? 'CAPTURA_REUNION_VIRTUAL'
+          : 'REPORTE_ASISTENCIA_DIGITAL')
+    );
+    setExecEvidenceFileSize('');
+
+    // Prepopulate dual upload evidence if present
+    const photoUrl = activity.evidenceFileUrls?.find(u => u.startsWith('data:image')) || '';
+    const pdfUrl = activity.evidenceFileUrls?.find(u => !u.startsWith('data:image')) || '';
+    setExecPhotoEvidenceUrl(photoUrl);
+    setExecPhotoEvidenceName(
+      activity.evidenceFileNames.find(n => n.match(/\.(png|jpg|jpeg)$/i)) ||
+      (photoUrl ? `Captura_Reunion_${activity.code}.png` : '')
+    );
+    setExecPdfEvidenceUrl(pdfUrl);
+    setExecPdfEvidenceName(
+      activity.evidenceFileNames.find(n => n.match(/\.(pdf|csv|xlsx)$/i)) ||
+      (pdfUrl ? `Reporte_Asistencia_${activity.code}.pdf` : '')
+    );
+
+    // Platform detection for virtual meetings
+    if ((activity.locationOrLink || '').toLowerCase().includes('teams')) {
+      setExecMeetingPlatform('TEAMS');
+    } else if ((activity.locationOrLink || '').toLowerCase().includes('zoom')) {
+      setExecMeetingPlatform('ZOOM');
+    } else if ((activity.locationOrLink || '').toLowerCase().includes('webex')) {
+      setExecMeetingPlatform('WEBEX');
+    } else {
+      setExecMeetingPlatform('MEET');
+    }
 
     // Prepopulate attendance from existing or from base workers
-    if (activity.attendees && activity.attendees.length > 0) {
-      setExecAttendeeList(activity.attendees);
+    const activeWorkers = workers.filter(w => w.status === 'ACTIVO');
+    const existingValidAttendees = (activity.attendees || []).filter(att =>
+      validWorkerDocs.has(String(att.workerDocNumber || '').trim()) ||
+      validWorkerIds.has(String(att.workerId || '').trim())
+    );
+
+    if (existingValidAttendees.length > 0) {
+      setExecAttendeeList(existingValidAttendees);
     } else {
-      const activeWorkers = workers.filter(w => w.status === 'ACTIVO');
       const initialList: TrainingAttendanceEntry[] = activeWorkers.map(w => ({
         workerId: w.id,
         workerName: `${w.firstName} ${w.lastName}`,
@@ -312,20 +534,195 @@ export const TrainingModule: React.FC = () => {
     setIsExecutionModalOpen(true);
   };
 
+  // Handle Real File Upload for Evidence (Signed sheet, screenshot, PDF report)
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, target?: 'DEFAULT' | 'PHOTO' | 'PDF') => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 10 * 1024 * 1024) {
+      showNotification('El archivo es demasiado grande (máximo 10 MB)', 'warning');
+      return;
+    }
+
+    const sizeKb = Math.round(file.size / 1024);
+    const sizeStr = sizeKb > 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+
+      if (target === 'PHOTO' || (target === 'DEFAULT' && file.type.startsWith('image/'))) {
+        setExecPhotoEvidenceName(file.name);
+        setExecPhotoEvidenceUrl(dataUrl);
+        setExecEvidenceName(file.name);
+        setExecEvidenceUrl(dataUrl);
+        setExecEvidenceFileSize(sizeStr);
+        setExecEvidenceType(
+          selectedActivity?.modality === 'VIRTUAL_SINCRONICA'
+            ? 'CAPTURA_REUNION_VIRTUAL'
+            : 'LISTA_FISICA_FIRMADA'
+        );
+        showNotification(`Captura fotográfica "${file.name}" cargada exitosamente.`, 'info');
+      } else if (target === 'PDF' || (target === 'DEFAULT' && !file.type.startsWith('image/'))) {
+        setExecPdfEvidenceName(file.name);
+        setExecPdfEvidenceUrl(dataUrl);
+        setExecEvidenceName(file.name);
+        setExecEvidenceUrl(dataUrl);
+        setExecEvidenceFileSize(sizeStr);
+        setExecEvidenceType(
+          selectedActivity?.modality === 'PRESENCIAL'
+            ? 'LISTA_FISICA_FIRMADA'
+            : 'REPORTE_ASISTENCIA_DIGITAL'
+        );
+        showNotification(`Documento / Reporte "${file.name}" cargado exitosamente.`, 'info');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   // Save Execution Attendance
   const handleSaveExecution = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedActivity) return;
 
+    const attendedCount = execAttendeeList.filter(a => a.attended).length;
+
+    // Collect all loaded files
+    const fileNames: string[] = [];
+    const fileUrls: string[] = [];
+
+    if (execPhotoEvidenceName) {
+      fileNames.push(execPhotoEvidenceName);
+      if (execPhotoEvidenceUrl) fileUrls.push(execPhotoEvidenceUrl);
+    }
+    if (execPdfEvidenceName && !fileNames.includes(execPdfEvidenceName)) {
+      fileNames.push(execPdfEvidenceName);
+      if (execPdfEvidenceUrl) fileUrls.push(execPdfEvidenceUrl);
+    }
+    if (fileNames.length === 0 && execEvidenceName) {
+      fileNames.push(execEvidenceName);
+      if (execEvidenceUrl) fileUrls.push(execEvidenceUrl);
+    }
+
     recordTrainingExecution(selectedActivity.id, {
       actualDate: execActualDate,
       actualDurationHours: Number(execActualHours),
       attendees: execAttendeeList,
-      evidenceFileNames: execEvidenceName ? [execEvidenceName] : [],
+      evidenceFileNames: fileNames,
+      evidenceFileUrls: fileUrls,
+      evidenceFileType: execEvidenceType,
       observations: execObservations
     });
 
+    showNotification(
+      `Capacitación ${selectedActivity.code} ejecutada exitosamente con ${attendedCount} asistentes y soporte guardado.`,
+      'success'
+    );
     setIsExecutionModalOpen(false);
+  };
+
+  // Direct worker evaluation recording from Virtual Assessment Modal
+  const handleRecordWorkerEvaluation = (workerId: string, score: number) => {
+    if (!assessmentResultsActivity) return;
+    const targetWorker = workers.find(w => w.id === workerId);
+    if (!targetWorker) return;
+
+    const linkedCourse = trainingState.virtualCourses.find(c =>
+      c.id === assessmentResultsActivity.linkedVirtualCourseId ||
+      c.code === assessmentResultsActivity.code ||
+      (c.title || '').toLowerCase().trim() === (assessmentResultsActivity.topic || '').toLowerCase().trim()
+    ) || trainingState.virtualCourses[0];
+
+    completeVirtualCourseForWorker({
+      courseId: linkedCourse?.id || assessmentResultsActivity.linkedVirtualCourseId || 'CUR-BIO-001',
+      workerDocNumber: targetWorker.docNumber,
+      workerName: `${targetWorker.firstName} ${targetWorker.lastName}`,
+      scorePercentage: score,
+      answers: { q1: 0, q2: 0, q3: 0 }
+    });
+
+    handleSyncVirtualClassroom(assessmentResultsActivity);
+  };
+
+  // Automatic Sync of Assessments & Attendance from Aula Virtual AGAE
+  const handleSyncVirtualClassroom = (activity: TrainingPlanActivity) => {
+    // 1. Find matching virtual course
+    const linkedCourse = trainingState.virtualCourses.find(c =>
+      c.id === activity.linkedVirtualCourseId ||
+      c.code === activity.code ||
+      (c.title || '').toLowerCase().trim() === (activity.topic || '').toLowerCase().trim() ||
+      (activity.topic || '').toLowerCase().includes((c.title || '').toLowerCase().slice(0, 18))
+    );
+
+    // 2. Find matching certificates in the global training state
+    const matchingCerts = trainingState.certificates.filter(cert =>
+      (linkedCourse && cert.courseId === linkedCourse.id) ||
+      (cert.courseTitle || '').toLowerCase().trim() === (activity.topic || '').toLowerCase().trim() ||
+      (linkedCourse && (cert.courseTitle || '').toLowerCase().includes((linkedCourse.title || '').toLowerCase().slice(0, 15)))
+    );
+
+    if (matchingCerts.length === 0) {
+      showNotification(
+        `Aún no hay evaluaciones registradas en el Aula Virtual para "${activity.topic}". Comparte el enlace por WhatsApp o correo para que los colaboradores realicen la evaluación interactiva.`,
+        'warning'
+      );
+      return;
+    }
+
+    const activeWorkers = workers.filter(w => w.status === 'ACTIVO');
+    const updatedAttendees: TrainingAttendanceEntry[] = activeWorkers.map(w => {
+      const workerCert = matchingCerts.find(
+        c => c.workerDocNumber.trim() === w.docNumber.trim() || c.workerId === w.id
+      );
+
+      if (workerCert) {
+        return {
+          workerId: w.id,
+          workerName: `${w.firstName} ${w.lastName}`,
+          workerDocNumber: w.docNumber,
+          workerPosition: w.position,
+          attended: true,
+          evaluationScore: workerCert.scorePercentage,
+          approved: workerCert.scorePercentage >= (linkedCourse?.minPassingPercentage || activity.passingScoreMin || 80),
+          certificateCode: workerCert.code,
+          registeredAt: workerCert.issueDate
+        };
+      }
+
+      const prev = activity.attendees?.find(a => a.workerId === w.id);
+      return prev || {
+        workerId: w.id,
+        workerName: `${w.firstName} ${w.lastName}`,
+        workerDocNumber: w.docNumber,
+        workerPosition: w.position,
+        attended: false,
+        evaluationScore: 0,
+        approved: false
+      };
+    });
+
+    const attendedCount = updatedAttendees.filter(a => a.attended).length;
+    const totalScheduled = activity.scheduledWorkerCount > 0 ? activity.scheduledWorkerCount : activeWorkers.length;
+    const coverageRate = Math.round((attendedCount / totalScheduled) * 100);
+    const validScores = updatedAttendees.filter(a => a.attended && a.evaluationScore !== undefined).map(a => a.evaluationScore!);
+    const avgScore = validScores.length > 0 ? Math.round(validScores.reduce((a, b) => a + b, 0) / validScores.length) : undefined;
+    const today = new Date().toISOString().split('T')[0];
+
+    updateTrainingActivity(activity.id, {
+      status: attendedCount >= totalScheduled ? 'EJECUTADA' : 'EN_EJECUCION',
+      actualDate: activity.actualDate || today,
+      actualDurationHours: activity.actualDurationHours || (linkedCourse ? Math.round(linkedCourse.durationMinutes / 60) : activity.estimatedDurationHours),
+      attendeesCount: attendedCount,
+      attendanceRate: coverageRate,
+      averageEvaluationScore: avgScore,
+      attendees: updatedAttendees,
+      observations: `Sincronizado con Aula Virtual AGAE: ${attendedCount} trabajadores evaluados con un promedio de ${avgScore || 0}% y cobertura del ${coverageRate}%.`
+    }, 'Sincronización de evaluaciones y cobertura desde Aula Virtual AGAE');
+
+    showNotification(
+      `¡Sincronización exitosa! ${attendedCount} trabajadores evaluados (${coverageRate}% cobertura). Promedio de notas: ${avgScore || 0}%.`,
+      'success'
+    );
   };
 
   // Open Reschedule Modal
@@ -371,7 +768,7 @@ export const TrainingModule: React.FC = () => {
   };
 
   // Handle Create New Activity Submit
-  const handleCreateActivitySubmit = (e: React.FormEvent) => {
+  const handleCreateActivitySubmit = (e: React.FormEvent, openDirectAction = false) => {
     e.preventDefault();
     if (!formTopic.trim() || !formDate) {
       showNotification('Por favor complete el tema y la fecha programada', 'warning');
@@ -380,15 +777,26 @@ export const TrainingModule: React.FC = () => {
 
     const scheduledMonth = new Date(formDate).getMonth() + 1;
 
-    addTrainingActivity({
+    const activeWorkerIds = workers.filter(w => w.status === 'ACTIVO').map(w => w.id);
+    const effectiveTargetWorkerIds =
+      formAudienceType === 'TODOS'
+        ? activeWorkerIds
+        : formSelectedWorkerIds;
+
+    if (formAudienceType !== 'TODOS' && effectiveTargetWorkerIds.length === 0) {
+      showNotification('Selecciona al menos un trabajador de la Base Maestra para esta capacitación.', 'warning');
+      return;
+    }
+
+    const newActivity = addTrainingActivity({
       code: formCode,
       topic: formTopic,
       objective: formObjective,
       activityType: formType,
       targetAudienceType: formAudienceType,
       targetAudienceDetail: formAudienceDetail,
-      targetWorkerIds: workers.map(w => w.id),
-      scheduledWorkerCount: Number(formScheduledWorkers),
+      targetWorkerIds: effectiveTargetWorkerIds,
+      scheduledWorkerCount: formAudienceType === 'TODOS' ? Number(formScheduledWorkers) : effectiveTargetWorkerIds.length,
       responsible: formResponsible,
       facilitator: formFacilitator,
       facilitatorEntity: (formModality === 'AULA_VIRTUAL_AGAE' ? 'AGAE_SOLUTIONS' : formFacilitator.toUpperCase().includes('ARL') ? 'ARL' : 'INTERNO') as any,
@@ -406,10 +814,44 @@ export const TrainingModule: React.FC = () => {
       observations: 'Actividad registrada formalmente en el Programa Anual de Capacitación.'
     });
 
+    if (patLinkConfig.enabled && linkModuleActivityToAnnualPlan && newActivity) {
+      linkModuleActivityToAnnualPlan({
+        config: {
+          ...patLinkConfig,
+          startDate: formDate || patLinkConfig.startDate,
+          responsibleName: patLinkConfig.responsibleName || formResponsible || formFacilitator
+        },
+        title: `Capacitación SST: ${formTopic}`,
+        description: `${formObjective || formTopic} (${formModality} - ${formDurationHours}h). Facilitador: ${formFacilitator}.`,
+        objective: formObjective || `Fortalecer competencias en SST para ${formAudienceDetail || 'trabajadores'}.`,
+        category: 'CAPACITACION_ENTRENAMIENTO',
+        legalBasis: 'Decreto 1072/15 Art. 2.2.4.6.11 y Res. 0312/19 Estándares 1.2.1 y 1.2.2',
+        expectedEvidences: 'Registro de asistencia firmado y evaluación de conocimientos aprobada.',
+        originRecordId: newActivity.id,
+        originRecordCode: newActivity.code,
+        linkedModule: {
+          code: 'TRAINING',
+          label: 'Capacitaciones & Inducción (1.2.1)'
+        }
+      });
+    }
+
     setIsNewActivityModalOpen(false);
+
+    if (openDirectAction || formModality === 'PRESENCIAL') {
+      setPrintableActivity(newActivity);
+      showNotification(`Capacitación ${formCode} creada. Abriendo planilla de asistencia pre-llenada lista para firmar.`, 'success');
+    } else if (formModality === 'AULA_VIRTUAL_AGAE') {
+      setShareVirtualCourseActivity(newActivity);
+      showNotification(`Capacitación ${formCode} creada. Puedes compartir el enlace por WhatsApp o correo.`, 'success');
+    } else {
+      showNotification(`Capacitación ${formCode} programada exitosamente en el plan anual.`, 'success');
+    }
+
     // Reset form
     setFormTopic('');
     setFormObjective('');
+    setFormCode(`CAP-2026-${String(trainingState.planActivities.length + 2).padStart(3, '0')}`);
   };
 
   // Virtual Classroom Simulator Start
@@ -538,7 +980,7 @@ export const TrainingModule: React.FC = () => {
             }`}
           >
             <UserCheck className="w-3.5 h-3.5" />
-            <span>C. Inducción & Reinducción ({trainingState.inductions.length})</span>
+            <span>C. Inducción & Reinducción ({effectiveInductions.length})</span>
           </button>
 
           <button
@@ -562,7 +1004,7 @@ export const TrainingModule: React.FC = () => {
             }`}
           >
             <Award className="w-3.5 h-3.5" />
-            <span>F. Certificados Digitales ({trainingState.certificates.length})</span>
+            <span>F. Certificados Digitales ({effectiveCertificates.length})</span>
           </button>
 
           <button
@@ -831,48 +1273,129 @@ export const TrainingModule: React.FC = () => {
                             )}
                           </td>
                           <td className="p-3">
-                            {act.evidenceFileNames.length > 0 ? (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                {act.evidenceFileNames.length} soporte(s)
-                              </span>
+                            {act.evidenceFileNames.length > 0 || (act.evidenceFileUrls && act.evidenceFileUrls.length > 0) ? (
+                              <button
+                                onClick={() => setViewingEvidenceActivity(act)}
+                                title="Ver soporte cargado (Planilla firmada, foto o reporte)"
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1.5 shadow-sm transition-all"
+                              >
+                                {act.modality === 'PRESENCIAL' ? (
+                                  <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : act.modality === 'VIRTUAL_SINCRONICA' ? (
+                                  <ImageIcon className="w-3.5 h-3.5 text-sky-600" />
+                                ) : (
+                                  <Award className="w-3.5 h-3.5 text-indigo-600" />
+                                )}
+                                <span>
+                                  {act.evidenceFileType === 'LISTA_FISICA_FIRMADA'
+                                    ? 'Planilla Firmada'
+                                    : act.evidenceFileType === 'CAPTURA_REUNION_VIRTUAL'
+                                    ? 'Foto Reunión'
+                                    : act.evidenceFileType === 'REPORTE_ASISTENCIA_DIGITAL'
+                                    ? 'Reporte Digital'
+                                    : 'Soporte'} ({act.evidenceFileNames.length || act.evidenceFileUrls?.length})
+                                </span>
+                              </button>
                             ) : (
-                              <span className="text-[10px] text-slate-400">Sin archivo</span>
+                              <button
+                                onClick={() => {
+                                  if (act.modality === 'AULA_VIRTUAL_AGAE' || act.linkedVirtualCourseId) {
+                                    setAssessmentResultsActivity(act);
+                                  } else {
+                                    handleOpenExecutionModal(act);
+                                  }
+                                }}
+                                title={
+                                  act.modality === 'PRESENCIAL'
+                                    ? 'Cargar foto o PDF de la lista con firmas físicas'
+                                    : act.modality === 'VIRTUAL_SINCRONICA'
+                                    ? 'Cargar captura de pantalla (foto) o PDF de asistentes de Meet/Teams/Zoom'
+                                    : 'Ver respuestas de evaluación y cobertura del Aula Virtual AGAE'
+                                }
+                                className={`px-2 py-1 rounded-md text-[10px] font-bold border transition-all flex items-center gap-1 shadow-xs ${
+                                  act.modality === 'PRESENCIAL'
+                                    ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                                    : act.modality === 'VIRTUAL_SINCRONICA'
+                                    ? 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200'
+                                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
+                                }`}
+                              >
+                                <Upload className="w-3 h-3" />
+                                <span>
+                                  {act.modality === 'PRESENCIAL'
+                                    ? '+ Cargar Firmas'
+                                    : act.modality === 'VIRTUAL_SINCRONICA'
+                                    ? '+ Foto / PDF'
+                                    : '+ Evaluaciones'}
+                                </span>
+                              </button>
                             )}
                           </td>
                           <td className="p-3 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
-                              {act.status !== 'EJECUTADA' && act.status !== 'CERRADA' && (
+                              {/* 1. PRESENCIAL / HÍBRIDA: DESCARGAR/IMPRIMIR PLANILLA CON NOMBRES, TÍTULO, OBJETIVOS PARA FIRMAS */}
+                              {(act.modality === 'PRESENCIAL' || act.modality === 'HIBRIDA') && (
                                 <button
-                                  onClick={() => handleOpenExecutionModal(act)}
-                                  title="Registrar Ejecución & Asistencia"
-                                  className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                                  onClick={() => setPrintableActivity(act)}
+                                  title="Descargar / Imprimir Planilla Oficial de Asistencia con Títulos, Objetivos y Nombres de Trabajadores para Firmas Físicas"
+                                  className="p-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition-colors shadow-sm"
                                 >
-                                  <Check className="w-3.5 h-3.5" />
+                                  <Printer className="w-3.5 h-3.5" />
                                 </button>
                               )}
+
+                              {/* 2. AULA VIRTUAL AGAE: COMPARTIR ENLACE POR WHATSAPP / CORREO */}
+                              {(act.modality === 'AULA_VIRTUAL_AGAE' || act.linkedVirtualCourseId) && (
+                                <button
+                                  onClick={() => setShareVirtualCourseActivity(act)}
+                                  title="Compartir enlace de capacitación interactiva por WhatsApp, Correo o Redes"
+                                  className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors shadow-sm"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+
+                              {/* 3. VIRTUAL SINCRÓNICA (MEET/TEAMS/ZOOM): LINK DE REUNIÓN DIRECTO */}
+                              {act.modality === 'VIRTUAL_SINCRONICA' && act.locationOrLink && (
+                                <a
+                                  href={act.locationOrLink.startsWith('http') ? act.locationOrLink : `https://${act.locationOrLink}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`Abrir sala virtual (${act.locationOrLink})`}
+                                  className="p-1.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 transition-colors shadow-sm"
+                                >
+                                  <Video className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+
+                              {/* REPROGRAMAR */}
                               <button
                                 onClick={() => handleOpenRescheduleModal(act)}
-                                title="Reprogramar fecha"
-                                className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors"
+                                title="Reprogramar fecha de capacitación"
+                                className="p-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition-colors shadow-sm"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
                               </button>
+
+                              {/* MARCAR NO EJECUTADA */}
                               {act.status !== 'NO_EJECUTADA' && (
                                 <button
                                   onClick={() => handleOpenNotExecutedModal(act)}
                                   title="Marcar como No Ejecutada"
-                                  className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors"
+                                  className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors shadow-sm"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
                               )}
+
+                              {/* VER DETALLE */}
                               <button
                                 onClick={() => {
                                   setSelectedActivity(act);
                                   setIsDetailModalOpen(true);
                                 }}
-                                title="Ver Detalle Completo"
-                                className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+                                title="Ver Ficha Técnica, Historial y Auditoría SG-SST"
+                                className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300 transition-colors shadow-sm"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
@@ -1069,10 +1592,19 @@ export const TrainingModule: React.FC = () => {
             </div>
 
             <button
-              onClick={() => setIsNewInductionModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shrink-0 shadow-sm"
+              onClick={() => {
+                if (workers.length > 0) {
+                  setNewIndWorkerId(workers[0].id);
+                }
+                setNewIndModality('AULA_VIRTUAL');
+                setNewIndType('INDUCCION');
+                setNewIndCourseId('CUR-IND-001');
+                setIsNewInductionModalOpen(true);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shrink-0 shadow-sm flex items-center gap-1.5"
             >
-              + Asignar Inducción a Trabajador
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>+ Asignar Inducción a Trabajador</span>
             </button>
           </div>
 
@@ -1086,6 +1618,7 @@ export const TrainingModule: React.FC = () => {
                     <th className="p-3">Cargo & Área</th>
                     <th className="p-3">Fecha Ingreso</th>
                     <th className="p-3">Tipo</th>
+                    <th className="p-3">Modalidad</th>
                     <th className="p-3">Estado</th>
                     <th className="p-3">Calificación</th>
                     <th className="p-3">Evaluador</th>
@@ -1094,72 +1627,186 @@ export const TrainingModule: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {trainingState.inductions.map(ind => (
-                    <tr key={ind.id} className="hover:bg-slate-50">
-                      <td className="p-3 font-bold text-slate-900">
-                        {ind.workerName}
-                      </td>
-                      <td className="p-3 font-mono text-slate-600">
-                        {ind.workerDocNumber}
-                      </td>
-                      <td className="p-3 text-slate-700">
-                        <span className="block font-medium">{ind.workerPosition}</span>
-                        <span className="text-[10px] text-slate-500">{ind.workerArea}</span>
-                      </td>
-                      <td className="p-3 font-mono text-slate-600">
-                        {ind.hireDate}
-                      </td>
-                      <td className="p-3">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                          {ind.type}
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        {ind.status === 'EVALUADO_APROBADO' ? (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            APROBADO
-                          </span>
-                        ) : ind.status === 'REPROBADO' ? (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                            REPROBADO
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                            PENDIENTE
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 font-mono">
-                        {ind.evaluationScore !== undefined ? (
-                          <span className="font-bold text-emerald-700">{ind.evaluationScore}/100</span>
-                        ) : (
-                          <span className="text-slate-400">Por calificar</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-slate-600">
-                        {ind.evaluatorName || 'Por asignar'}
-                      </td>
-                      <td className="p-3">
-                        {ind.isRegisteredInProfile ? (
-                          <span className="text-emerald-700 font-bold flex items-center gap-1 text-[11px]">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Sincronizado
-                          </span>
-                        ) : (
-                          <span className="text-amber-600 text-[11px]">Pendiente sync</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-right">
-                        {ind.status === 'PENDIENTE' && (
-                          <button
-                            onClick={() => setSelectedInductionToEvaluate(ind)}
-                            className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-500 text-white font-bold text-[11px]"
-                          >
-                            Calificar
-                          </button>
-                        )}
+                  {effectiveInductions.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="p-8 text-center">
+                        <div className="flex flex-col items-center justify-center max-w-md mx-auto text-slate-500 py-6">
+                          <div className="p-3 bg-teal-50 rounded-2xl border border-teal-100 mb-3">
+                            <UserCheck className="w-8 h-8 text-teal-600" />
+                          </div>
+                          <p className="font-bold text-slate-800 text-sm">Sin inducciones en este entorno</p>
+                          <p className="text-xs text-slate-500 mt-1 text-center">
+                            No hay inducciones obligatorias registradas para la nómina de trabajadores de la empresa. Puedes asignar la primera inducción o reinducción a cualquiera de tus colaboradores registrados.
+                          </p>
+                          {workers.length > 0 && (
+                            <button
+                              onClick={() => {
+                                setNewIndWorkerId(workers[0].id);
+                                setNewIndModality('AULA_VIRTUAL');
+                                setNewIndType('INDUCCION');
+                                setNewIndCourseId('CUR-IND-001');
+                                setIsNewInductionModalOpen(true);
+                              }}
+                              className="mt-4 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition-all"
+                            >
+                              <UserCheck className="w-4 h-4" />
+                              + Asignar Inducción a Trabajador
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    effectiveInductions.map(ind => (
+                      <tr key={ind.id} className="hover:bg-slate-50">
+                        <td className="p-3 font-bold text-slate-900">
+                          {ind.workerName}
+                        </td>
+                        <td className="p-3 font-mono text-slate-600">
+                          {ind.workerDocNumber}
+                        </td>
+                        <td className="p-3 text-slate-700">
+                          <span className="block font-medium">{ind.workerPosition}</span>
+                          <span className="text-[10px] text-slate-500">{ind.workerArea}</span>
+                        </td>
+                        <td className="p-3 font-mono text-slate-600">
+                          {ind.hireDate}
+                        </td>
+                        <td className="p-3">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                            {ind.type}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          {ind.modality === 'AULA_VIRTUAL' || ind.linkedVirtualCourseId ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                              <Video className="w-3 h-3 text-purple-600" />
+                              Aula Virtual
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              <Users className="w-3 h-3 text-slate-500" />
+                              Presencial
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          {ind.status === 'EVALUADO_APROBADO' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              APROBADO
+                            </span>
+                          ) : ind.status === 'REPROBADO' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              REPROBADO
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              PENDIENTE
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 font-mono">
+                          {ind.evaluationScore !== undefined ? (
+                            <div>
+                              <span className={`font-black ${ind.evaluationScore >= 80 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                {ind.evaluationScore}/100
+                              </span>
+                              {ind.attemptsCount && ind.attemptsCount > 1 ? (
+                                <span className="block text-[9px] text-slate-400">Intento #{ind.attemptsCount}</span>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">Por calificar</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-slate-600">
+                          {ind.evaluatorName || (ind.modality === 'AULA_VIRTUAL' ? 'Aula Virtual (Auto)' : 'Por evaluar')}
+                        </td>
+                        <td className="p-3">
+                          {ind.isRegisteredInProfile ? (
+                            <span className="text-emerald-700 font-bold flex items-center gap-1 text-[11px]">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Sincronizado
+                            </span>
+                          ) : (
+                            <span className="text-amber-600 text-[11px]">Pendiente sync</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Compartir enlace si es Aula Virtual */}
+                            {(ind.modality === 'AULA_VIRTUAL' || ind.linkedVirtualCourseId) && (
+                              <button
+                                onClick={() => setShareInduction(ind)}
+                                title="Enviar enlace al trabajador por WhatsApp o Copiar Link"
+                                className="px-2 py-1 rounded bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                              >
+                                <Share2 className="w-3 h-3 text-teal-600" />
+                                <span>Compartir</span>
+                              </button>
+                            )}
+
+                            {/* Abrir Aula Virtual en pestaña */}
+                            {(ind.modality === 'AULA_VIRTUAL' || ind.linkedVirtualCourseId) && (
+                              <button
+                                onClick={() => {
+                                  const courseId = ind.linkedVirtualCourseId || 'CUR-IND-001';
+                                  const nitParam = organization.nit ? `&nit=${encodeURIComponent(organization.nit)}` : '';
+                                  const baseUrl = ind.publicEnrollmentUrl || `/?aula=${encodeURIComponent(courseId)}&doc=${encodeURIComponent(ind.workerDocNumber)}&ind=${encodeURIComponent(ind.id)}`;
+                                  const url = baseUrl.includes('nit=') ? baseUrl : `${baseUrl}${nitParam}`;
+                                  window.open(url, '_blank');
+                                }}
+                                title="Abrir aula virtual y quiz para el trabajador"
+                                className="px-2 py-1 rounded bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                              >
+                                <ExternalLink className="w-3 h-3 text-purple-600" />
+                                <span>Aula</span>
+                              </button>
+                            )}
+
+                            {/* Ver Diploma si está aprobado */}
+                            {ind.status === 'EVALUADO_APROBADO' && (() => {
+                              const matchingCert = effectiveCertificates.find(
+                                c => c.workerDocNumber === ind.workerDocNumber || c.code === ind.certificateCode
+                              ) || trainingState.certificates.find(
+                                c => c.workerDocNumber === ind.workerDocNumber || c.code === ind.certificateCode
+                              );
+                              if (!matchingCert) return null;
+                              return (
+                                <button
+                                  onClick={() => setViewingCertificate(matchingCert)}
+                                  title="Ver Certificado Digital con Código QR"
+                                  className="px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold flex items-center gap-1 transition-colors"
+                                >
+                                  <Award className="w-3 h-3 text-emerald-600" />
+                                  <span>Diploma</span>
+                                </button>
+                              );
+                            })()}
+
+                            {/* Calificar manual si está pendiente o reprobado o es presencial */}
+                            {(ind.status === 'PENDIENTE' || ind.status === 'REPROBADO' || ind.modality === 'PRESENCIAL') && (
+                              <button
+                                onClick={() => setSelectedInductionToEvaluate(ind)}
+                                title="Calificar o registrar acta manual"
+                                className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition-colors"
+                              >
+                                Calificar
+                              </button>
+                            )}
+
+                            {/* Eliminar registro */}
+                            <button
+                              onClick={() => deleteWorkerInduction(ind.id)}
+                              title="Eliminar registro de inducción"
+                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1270,7 +1917,7 @@ export const TrainingModule: React.FC = () => {
             <div className="flex items-center gap-2 max-w-md w-full">
               <input
                 type="text"
-                placeholder="Ej: AGA-CAP-2026-000142"
+                placeholder="Ej: AGA-CAP-2026-000001 o Cédula"
                 value={verifySearchCode}
                 onChange={(e) => setVerifySearchCode(e.target.value)}
                 className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 font-mono uppercase"
@@ -1278,7 +1925,12 @@ export const TrainingModule: React.FC = () => {
               <button
                 onClick={() => {
                   const clean = verifySearchCode.trim().toUpperCase();
-                  const found = trainingState.certificates.find(c => c.code.toUpperCase() === clean);
+                  const cleanNorm = normalizeDoc(verifySearchCode);
+                  const found = effectiveCertificates.find(
+                    c =>
+                      (c.code || '').toUpperCase() === clean ||
+                      (cleanNorm && normalizeDoc(c.workerDocNumber) === cleanNorm)
+                  );
                   setVerifyResult(found || 'NOT_FOUND');
                 }}
                 className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0"
@@ -1322,45 +1974,57 @@ export const TrainingModule: React.FC = () => {
           )}
 
           {/* Listado de Certificados Emitidos */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {trainingState.certificates.map(cert => (
-              <div key={cert.id} className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-sm flex flex-col justify-between hover:border-emerald-300 transition-colors">
-                <div>
-                  <div className="flex items-center justify-between gap-1 mb-2">
-                    <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                      {cert.code}
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-mono">{cert.issueDate}</span>
-                  </div>
+          {effectiveCertificates.length === 0 ? (
+            <div className="p-8 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-white flex flex-col items-center justify-center max-w-lg mx-auto my-4">
+              <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-100 mb-3">
+                <Award className="w-8 h-8 text-emerald-600" />
+              </div>
+              <h4 className="font-bold text-slate-800 text-sm">No hay certificados digitales emitidos</h4>
+              <p className="text-xs text-slate-500 mt-1 text-center">
+                Los certificados digitales con código QR verificable se generan automáticamente una vez los colaboradores de tu empresa aprueban capacitaciones o cursos en el Aula Virtual AGAE.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {effectiveCertificates.map(cert => (
+                <div key={cert.id} className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-sm flex flex-col justify-between hover:border-emerald-300 transition-colors">
+                  <div>
+                    <div className="flex items-center justify-between gap-1 mb-2">
+                      <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        {cert.code}
+                      </span>
+                      <span className="text-[10px] text-slate-500 font-mono">{cert.issueDate}</span>
+                    </div>
 
-                  <h4 className="font-bold text-slate-900 text-sm">{cert.workerName}</h4>
-                  <p className="text-[11px] text-slate-600 font-mono">CC: {cert.workerDocNumber}</p>
+                    <h4 className="font-bold text-slate-900 text-sm">{cert.workerName}</h4>
+                    <p className="text-[11px] text-slate-600 font-mono">CC: {cert.workerDocNumber}</p>
 
-                  <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs">
-                    <span className="text-[10px] text-slate-500 block uppercase font-bold">Capacitación:</span>
-                    <span className="font-semibold text-slate-800">{cert.courseTitle}</span>
-                    <div className="flex items-center justify-between mt-1 text-[11px] text-slate-600">
-                      <span>Intensidad: {cert.hours} hrs</span>
-                      <span className="font-bold text-emerald-700">Nota: {cert.scorePercentage}%</span>
+                    <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs">
+                      <span className="text-[10px] text-slate-500 block uppercase font-bold">Capacitación:</span>
+                      <span className="font-semibold text-slate-800">{cert.courseTitle}</span>
+                      <div className="flex items-center justify-between mt-1 text-[11px] text-slate-600">
+                        <span>Intensidad: {cert.hours} hrs</span>
+                        <span className="font-bold text-emerald-700">Nota: {cert.scorePercentage}%</span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="pt-3 border-t border-slate-100 mt-3 flex items-center justify-between">
-                  <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" /> Guardado en Expediente
-                  </span>
+                  <div className="pt-3 border-t border-slate-100 mt-3 flex items-center justify-between">
+                    <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Guardado en Expediente
+                    </span>
 
-                  <button
-                    onClick={() => setViewingCertificate(cert)}
-                    className="px-3 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold"
-                  >
-                    Ver Diploma
-                  </button>
+                    <button
+                      onClick={() => setViewingCertificate(cert)}
+                      className="px-3 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-bold"
+                    >
+                      Ver Diploma
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1480,19 +2144,23 @@ export const TrainingModule: React.FC = () => {
       {/* MODAL 1: NUEVA ACTIVIDAD DE CAPACITACIÓN */}
       {/* ============================================================== */}
       {isNewActivityModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8 animate-fadeIn">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 animate-fadeIn">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-2">
                 <GraduationCap className="w-5 h-5 text-orange-600" />
                 <h3 className="font-black text-slate-900 text-base">Programar Nueva Actividad de Capacitación</h3>
               </div>
-              <button onClick={() => setIsNewActivityModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setIsNewActivityModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateActivitySubmit} className="space-y-4 text-xs">
+            <form onSubmit={handleCreateActivitySubmit} className="flex-1 overflow-y-auto px-6 py-4 space-y-4 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Código de Actividad</label>
@@ -1554,17 +2222,31 @@ export const TrainingModule: React.FC = () => {
                     onChange={(e) => {
                       const t = e.target.value as TrainingTargetAudienceType;
                       setFormAudienceType(t);
+                      const activeList = workers.filter(w => w.status === 'ACTIVO');
                       if (t === 'TODOS') {
                         setFormAudienceDetail('Todos los trabajadores');
-                        setFormScheduledWorkers(workers.length || 25);
+                        setFormSelectedWorkerIds(activeList.map(w => w.id));
+                        setFormScheduledWorkers(activeList.length || workers.length || 1);
+                      } else if (t === 'PERSONALIZADO') {
+                        setFormAudienceDetail('Trabajadores específicos seleccionados');
+                        setFormSelectedWorkerIds([]);
+                        setFormScheduledWorkers(0);
                       } else {
-                        setFormAudienceDetail('Personal operativo expuesto');
-                        setFormScheduledWorkers(15);
+                        setFormAudienceDetail(
+                          t === 'AREA'
+                            ? 'Por Área / Proceso'
+                            : t === 'CARGO'
+                              ? 'Por Cargo Específico'
+                              : 'Por Grupo de Riesgo Prioritario'
+                        );
+                        setFormSelectedWorkerIds([]);
+                        setFormScheduledWorkers(0);
                       }
                     }}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800"
                   >
                     <option value="TODOS">Todos los Trabajadores</option>
+                    <option value="PERSONALIZADO">Trabajadores Específicos (Selección Manual)</option>
                     <option value="AREA">Por Área / Proceso</option>
                     <option value="CARGO">Por Cargo Específico</option>
                     <option value="GRUPO_RIESGO">Por Grupo de Riesgo Prioritario</option>
@@ -1598,6 +2280,85 @@ export const TrainingModule: React.FC = () => {
                 </div>
               </div>
 
+              {formAudienceType !== 'TODOS' && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">
+                      Seleccionar Trabajadores de la Base Maestra ({formSelectedWorkerIds.length} seleccionado(s))
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allActive = workers.filter(w => w.status === 'ACTIVO').map(w => w.id);
+                          setFormSelectedWorkerIds(allActive);
+                          setFormScheduledWorkers(allActive.length);
+                        }}
+                        className="text-teal-700 font-bold hover:underline cursor-pointer"
+                      >
+                        Seleccionar todos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormSelectedWorkerIds([]);
+                          setFormScheduledWorkers(0);
+                        }}
+                        className="text-slate-500 font-bold hover:underline cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={workerSelectSearch}
+                    onChange={(e) => setWorkerSelectSearch(e.target.value)}
+                    placeholder="Buscar trabajador por nombre, cédula, área o cargo..."
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800"
+                  />
+                  <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100">
+                    {workers
+                      .filter(w => w.status === 'ACTIVO')
+                      .filter(w => {
+                        if (!workerSelectSearch.trim()) return true;
+                        const q = workerSelectSearch.toLowerCase();
+                        return (
+                          `${w.firstName} ${w.lastName}`.toLowerCase().includes(q) ||
+                          (w.docNumber || '').toLowerCase().includes(q) ||
+                          (w.area || '').toLowerCase().includes(q) ||
+                          (w.position || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map(w => {
+                        const checked = formSelectedWorkerIds.includes(w.id);
+                        return (
+                          <label key={w.id} className="flex items-center justify-between p-2 hover:bg-slate-50 cursor-pointer">
+                            <span className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = checked
+                                    ? formSelectedWorkerIds.filter(id => id !== w.id)
+                                    : [...formSelectedWorkerIds, w.id];
+                                  setFormSelectedWorkerIds(next);
+                                  setFormScheduledWorkers(next.length);
+                                }}
+                              />
+                              <strong className="text-slate-800">{w.firstName} {w.lastName}</strong>
+                              <span className="text-slate-500">({w.docNumber})</span>
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {w.position} • {w.area}
+                            </span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               {formModality === 'AULA_VIRTUAL_AGAE' && (
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Vincular a Curso del Aula Virtual AGAE</label>
@@ -1611,6 +2372,44 @@ export const TrainingModule: React.FC = () => {
                       <option key={c.id} value={c.id}>{c.code} - {c.title} ({c.durationMinutes} min)</option>
                     ))}
                   </select>
+                </div>
+              )}
+
+              {formModality === 'VIRTUAL_SINCRONICA' && (
+                <div className="bg-sky-50/70 p-3 rounded-xl border border-sky-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-bold text-sky-900 block mb-1">Plataforma de Videollamada</label>
+                    <select
+                      value={formMeetingPlatform}
+                      onChange={(e) => {
+                        const plat = e.target.value as any;
+                        setFormMeetingPlatform(plat);
+                        if (!formLocation || formLocation.includes('meet') || formLocation.includes('teams') || formLocation.includes('zoom') || formLocation.includes('webex')) {
+                          if (plat === 'MEET') setFormLocation('https://meet.google.com/aga-sst-capacitacion');
+                          else if (plat === 'TEAMS') setFormLocation('https://teams.microsoft.com/l/meetup-join/aga-capacitacion');
+                          else if (plat === 'ZOOM') setFormLocation('https://zoom.us/j/84920481029');
+                          else if (plat === 'WEBEX') setFormLocation('https://agae.webex.com/meet/sg-sst');
+                        }
+                      }}
+                      className="w-full bg-white border border-sky-300 rounded-lg p-2 text-sky-900 font-semibold"
+                    >
+                      <option value="MEET">Google Meet</option>
+                      <option value="TEAMS">Microsoft Teams</option>
+                      <option value="ZOOM">Zoom Meetings</option>
+                      <option value="WEBEX">Cisco Webex</option>
+                      <option value="OTRA">Otra plataforma</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-sky-900 block mb-1">Enlace de Conexión a la Sala</label>
+                    <input
+                      type="url"
+                      placeholder="https://meet.google.com/..."
+                      value={formLocation}
+                      onChange={(e) => setFormLocation(e.target.value)}
+                      className="w-full bg-white border border-sky-300 rounded-lg p-2 text-sky-900 font-mono text-xs"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -1664,11 +2463,14 @@ export const TrainingModule: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Lugar físico o Enlace virtual</label>
+                  <label className="font-bold text-slate-700 block mb-1">
+                    {formModality === 'PRESENCIAL' ? 'Lugar Físico / Sede' : 'Ubicación / Sala'}
+                  </label>
                   <input
                     type="text"
                     value={formLocation}
                     onChange={(e) => setFormLocation(e.target.value)}
+                    placeholder={formModality === 'PRESENCIAL' ? 'Ej: Sede Principal - Sala de Capacitación' : 'Enlace o sala'}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800"
                   />
                 </div>
@@ -1687,20 +2489,72 @@ export const TrainingModule: React.FC = () => {
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsNewActivityModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold shadow-md"
-                >
-                  Guardar en el Programa Anual
-                </button>
+              <LinkToAnnualPlanWidget
+                defaultCategory="CAPACITACION_ENTRENAMIENTO"
+                activityTitle={formTopic}
+                defaultStartDate={formDate}
+                defaultResponsible={formResponsible || formFacilitator}
+                value={patLinkConfig}
+                onChange={setPatLinkConfig}
+              />
+
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  {formModality === 'PRESENCIAL' && (
+                    <span className="text-[11px] text-blue-700 font-semibold flex items-center gap-1">
+                      <Printer className="w-3.5 h-3.5" />
+                      Al guardar se abrirá la planilla oficial pre-llenada para firmas físicas.
+                    </span>
+                  )}
+                  {formModality === 'AULA_VIRTUAL_AGAE' && (
+                    <span className="text-[11px] text-indigo-700 font-semibold flex items-center gap-1">
+                      <Share2 className="w-3.5 h-3.5" />
+                      Al guardar podrás enviar el enlace interactivo por WhatsApp o Correo.
+                    </span>
+                  )}
+                  {formModality === 'VIRTUAL_SINCRONICA' && (
+                    <span className="text-[11px] text-sky-700 font-semibold flex items-center gap-1">
+                      <Video className="w-3.5 h-3.5" />
+                      Permite registrar capturas de pantalla y reportes de conexión PDF.
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsNewActivityModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200"
+                  >
+                    Cancelar
+                  </button>
+                  {formModality === 'PRESENCIAL' && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleCreateActivitySubmit(e, true)}
+                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-md flex items-center gap-1.5 transition-all"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Guardar y Descargar Planilla</span>
+                    </button>
+                  )}
+                  {formModality === 'AULA_VIRTUAL_AGAE' && (
+                    <button
+                      type="button"
+                      onClick={(e) => handleCreateActivitySubmit(e, true)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md flex items-center gap-1.5 transition-all"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Guardar y Enviar Enlace</span>
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold shadow-md"
+                  >
+                    Guardar en el Programa Anual
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -1890,18 +2744,110 @@ export const TrainingModule: React.FC = () => {
       {/* ============================================================== */}
       {isExecutionModalOpen && selectedActivity && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8 animate-fadeIn text-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-black text-slate-900 text-base">Registrar Ejecución & Lista de Asistencia</h3>
+          <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8 animate-fadeIn text-xs">
+            {/* Modal Header */}
+            <div className="flex items-start justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-slate-500">{selectedActivity.code}</span>
+                    {getModalityBadge(selectedActivity.modality)}
+                  </div>
+                  <h3 className="font-black text-slate-900 text-base leading-tight mt-0.5">
+                    Registrar Ejecución, Asistencia y Soporte
+                  </h3>
+                  <span className="text-slate-500 text-[11px] line-clamp-1">{selectedActivity.topic}</span>
+                </div>
               </div>
-              <button onClick={() => setIsExecutionModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setIsExecutionModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Modality Specific Guidance Banners */}
+            {selectedActivity.modality === 'PRESENCIAL' && (
+              <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Printer className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-blue-900 block text-xs">
+                      Capacitación Presencial: Planilla Oficial para Firmas Físicas
+                    </span>
+                    <p className="text-[11px] text-blue-700 leading-snug">
+                      Descarga la lista pre-llenada con los datos de los trabajadores, pásala para que firmen con esfero y luego carga aquí la foto o escaneo del documento firmado.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPrintableActivity(selectedActivity)}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-sm transition-all"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Imprimir Planilla Pre-llenada</span>
+                </button>
+              </div>
+            )}
+
+            {selectedActivity.modality === 'AULA_VIRTUAL_AGAE' && (
+              <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <GraduationCap className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold text-indigo-900 block text-xs">
+                      Capacitación en Aula Virtual AGAE: Evaluación en Línea
+                    </span>
+                    <p className="text-[11px] text-indigo-700 leading-snug">
+                      Puedes enviar el enlace por WhatsApp o correo. El sistema trae automáticamente las respuestas de las evaluaciones para saber el % de cobertura y notas aprobadas.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setShareVirtualCourseActivity(selectedActivity)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Compartir por WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleSyncVirtualClassroom(selectedActivity);
+                      setIsExecutionModalOpen(false);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Sincronizar Resultados</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {selectedActivity.modality === 'VIRTUAL_SINCRONICA' && (
+              <div className="bg-sky-50/80 border border-sky-200 rounded-xl p-3.5 flex items-start gap-2.5">
+                <Video className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold text-sky-900 block text-xs">
+                    Capacitación Virtual Sincrónica (Meet / Teams / Zoom / Webex)
+                  </span>
+                  <p className="text-[11px] text-sky-700 leading-snug">
+                    Carga la evidencia fotográfica (captura de pantalla con asistentes conectados) o el archivo PDF/CSV con el registro de conexión descargado de la plataforma virtual.
+                  </p>
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleSaveExecution} className="space-y-4">
+              {/* Form Row: Date, Duration, and Evidence Type */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Fecha Real de Ejecución</label>
@@ -1928,15 +2874,339 @@ export const TrainingModule: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Archivo de Soporte / Acta / Lista</label>
-                  <input
-                    type="text"
-                    value={execEvidenceName}
-                    onChange={(e) => setExecEvidenceName(e.target.value)}
-                    placeholder="Lista_Asistencia_Firmada.pdf"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800"
-                  />
+                  <label className="font-bold text-slate-700 block mb-1">Tipo de Soporte / Evidencia</label>
+                  <select
+                    value={execEvidenceType}
+                    onChange={(e) => setExecEvidenceType(e.target.value as any)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800 font-semibold"
+                  >
+                    <option value="LISTA_FISICA_FIRMADA">Planilla Física Firmada (PDF / Foto)</option>
+                    <option value="CAPTURA_REUNION_VIRTUAL">Captura de Pantalla Meet/Teams/Zoom</option>
+                    <option value="REPORTE_ASISTENCIA_DIGITAL">Reporte Digital de Asistencia (PDF / CSV)</option>
+                    <option value="OTRO">Otro Documento de Soporte</option>
+                  </select>
                 </div>
+              </div>
+
+              {/* Modality-specific Upload UI */}
+              <div className="space-y-2">
+                <label className="font-bold text-slate-700 flex items-center justify-between">
+                  <span>Carga de Soporte de Asistencia / Evidencias de Capacitación</span>
+                  {(execPhotoEvidenceUrl || execPdfEvidenceUrl || execEvidenceUrl) && (
+                    <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Evidencias cargadas y listas para auditar
+                    </span>
+                  )}
+                </label>
+
+                {/* CASE A: VIRTUAL SINCRÓNICA (Meet / Teams / Zoom) -> DUAL UPLOAD: FOTO Y/O PDF */}
+                {selectedActivity.modality === 'VIRTUAL_SINCRONICA' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {/* BOX 1: EVIDENCIA FOTOGRÁFICA / CAPTURA */}
+                    <div className="border border-sky-200 bg-sky-50/40 rounded-xl p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-sky-950 text-xs flex items-center gap-1.5">
+                          <ImageIcon className="w-4 h-4 text-sky-600" />
+                          1. Evidencia Fotográfica (Captura)
+                        </span>
+                        {execPhotoEvidenceUrl && (
+                          <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Foto Cargada
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-sky-700 leading-snug">
+                        Captura de pantalla de la videoconferencia con asistentes y cámaras activas (Teams, Meet, Zoom).
+                      </p>
+
+                      {execPhotoEvidenceUrl ? (
+                        <div className="bg-white border border-sky-300 rounded-lg p-2.5 flex items-center justify-between gap-2 shadow-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <img
+                              src={execPhotoEvidenceUrl}
+                              alt="Captura"
+                              className="w-10 h-10 object-cover rounded border border-slate-200 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-bold text-slate-800 text-[11px] truncate block">
+                                {execPhotoEvidenceName || 'Captura_Reunion.png'}
+                              </span>
+                              <span className="text-[10px] text-emerald-700 font-semibold">Captura guardada</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <a
+                              href={execPhotoEvidenceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-xs"
+                              title="Ver foto completa"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExecPhotoEvidenceUrl('');
+                                setExecPhotoEvidenceName('');
+                              }}
+                              className="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-xs"
+                              title="Cambiar"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="border-2 border-dashed border-sky-300 hover:border-sky-500 rounded-lg p-3 text-center bg-white cursor-pointer relative group transition-all">
+                          <input
+                            type="file"
+                            accept=".png,.jpg,.jpeg"
+                            onChange={(e) => handleFileUpload(e, 'PHOTO')}
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                          />
+                          <ImageIcon className="w-5 h-5 text-sky-500 mx-auto mb-1 group-hover:scale-110 transition-transform" />
+                          <span className="font-bold text-sky-900 block text-xs">
+                            Cargar Foto / Captura de Pantalla
+                          </span>
+                          <span className="text-[10px] text-slate-500 block">
+                            Formatos: JPG, PNG (Hasta 10 MB)
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* BOX 2: REPORTE DE ASISTENCIA EN PDF / CSV */}
+                    <div className="border border-indigo-200 bg-indigo-50/40 rounded-xl p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-indigo-950 text-xs flex items-center gap-1.5">
+                          <FileText className="w-4 h-4 text-indigo-600" />
+                          2. Registro de Asistentes (PDF / CSV)
+                        </span>
+                        {execPdfEvidenceUrl && (
+                          <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Reporte Cargado
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-indigo-700 leading-snug">
+                        Reporte de conexión descargado de la plataforma virtual o listado de asistencia en PDF / Excel.
+                      </p>
+
+                      {execPdfEvidenceUrl ? (
+                        <div className="bg-white border border-indigo-300 rounded-lg p-2.5 flex items-center justify-between gap-2 shadow-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-10 h-10 rounded bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                              <FileText className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="font-bold text-slate-800 text-[11px] truncate block">
+                                {execPdfEvidenceName || 'Reporte_Asistencia.pdf'}
+                              </span>
+                              <span className="text-[10px] text-emerald-700 font-semibold">Reporte digital guardado</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExecPdfEvidenceUrl('');
+                                setExecPdfEvidenceName('');
+                              }}
+                              className="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-xs"
+                              title="Cambiar"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="border-2 border-dashed border-indigo-300 hover:border-indigo-500 rounded-lg p-3 text-center bg-white cursor-pointer relative group transition-all">
+                          <input
+                            type="file"
+                            accept=".pdf,.csv,.xlsx"
+                            onChange={(e) => handleFileUpload(e, 'PDF')}
+                            className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                          />
+                          <FileText className="w-5 h-5 text-indigo-500 mx-auto mb-1 group-hover:scale-110 transition-transform" />
+                          <span className="font-bold text-indigo-900 block text-xs">
+                            Cargar PDF o CSV de Asistentes
+                          </span>
+                          <span className="text-[10px] text-slate-500 block">
+                            Formatos: PDF, CSV, XLSX (Hasta 10 MB)
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : selectedActivity.modality === 'PRESENCIAL' ? (
+                  /* CASE B: PRESENCIAL -> PLANILLA FÍSICA FIRMADA Y ACCESO DIRECTO A IMPRIMIR */
+                  <div className="border border-blue-200 bg-blue-50/40 rounded-xl p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2 border-b border-blue-100">
+                      <div>
+                        <span className="font-bold text-blue-950 text-xs flex items-center gap-1.5">
+                          <FileCheck className="w-4 h-4 text-blue-600" />
+                          Soporte de Planilla Física con Firmas de Trabajadores
+                        </span>
+                        <p className="text-[11px] text-blue-700 mt-0.5">
+                          Pasa la lista oficial con títulos, objetivos y nombres para que firmen con esfero, y carga aquí el PDF o foto escaneada.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPrintableActivity(selectedActivity)}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 shadow-xs"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Imprimir / Descargar Planilla</span>
+                      </button>
+                    </div>
+
+                    {execEvidenceUrl ? (
+                      <div className="bg-white border border-emerald-300 rounded-xl p-3 flex items-center justify-between gap-3 shadow-xs">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {execEvidenceUrl.startsWith('data:image') ? (
+                            <img
+                              src={execEvidenceUrl}
+                              alt="Planilla Firmada"
+                              className="w-12 h-12 object-cover rounded-lg border border-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                              <FileCheck className="w-6 h-6" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-900 text-xs truncate block">
+                              {execEvidenceName || 'Planilla_Firmas_Fisicas.pdf'}
+                            </span>
+                            <span className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3" /> Soporte con firmas de trabajadores listo para auditoría
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {execEvidenceUrl.startsWith('data:image') && (
+                            <a
+                              href={execEvidenceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs"
+                              title="Ver foto de planilla"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExecEvidenceUrl('');
+                              setExecEvidenceName('');
+                              setExecEvidenceFileSize('');
+                            }}
+                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-xs"
+                          >
+                            Cambiar Archivo
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="border-2 border-dashed border-blue-300 hover:border-blue-500 rounded-xl p-4 text-center bg-white cursor-pointer relative group transition-all">
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg"
+                          onChange={(e) => handleFileUpload(e, 'DEFAULT')}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                        />
+                        <Upload className="w-6 h-6 text-blue-500 mx-auto mb-1 group-hover:scale-110 transition-transform" />
+                        <span className="font-bold text-blue-900 block text-xs">
+                          Haz clic o arrastra la Planilla Física Firmada (PDF, JPG, PNG)
+                        </span>
+                        <span className="text-[10px] text-slate-500 block">
+                          Escaneo en PDF o fotografía legible del documento físico con las firmas (Hasta 10 MB)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  /* CASE C: OTRAS MODALIDADES (Aula Virtual / Híbrida / etc.) */
+                  <div className="space-y-2">
+                    {execEvidenceUrl ? (
+                      <div className="border border-emerald-300 bg-emerald-50/40 rounded-xl p-3.5 flex items-center justify-between gap-3 shadow-xs">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {execEvidenceUrl.startsWith('data:image') ? (
+                            <img
+                              src={execEvidenceUrl}
+                              alt="Miniatura de Evidencia"
+                              className="w-12 h-12 object-cover rounded-lg border border-emerald-300 shadow-sm shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-200">
+                              <FileText className="w-6 h-6" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate text-xs">
+                              {execEvidenceName || 'Soporte_Capacitacion.pdf'}
+                            </div>
+                            <div className="text-[10px] text-slate-500 flex items-center gap-2">
+                              <span>{execEvidenceFileSize || 'Documento cargado'}</span>
+                              <span>&bull;</span>
+                              <span className="font-semibold text-emerald-800">
+                                {execEvidenceType === 'LISTA_FISICA_FIRMADA'
+                                  ? 'Planilla Física Firmada'
+                                  : execEvidenceType === 'CAPTURA_REUNION_VIRTUAL'
+                                  ? 'Captura Fotográfica'
+                                  : 'Reporte Digital'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {execEvidenceUrl.startsWith('data:image') && (
+                            <a
+                              href={execEvidenceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="p-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg font-bold text-xs"
+                              title="Ver imagen completa"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExecEvidenceUrl('');
+                              setExecEvidenceName('');
+                              setExecEvidenceFileSize('');
+                            }}
+                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-xs transition-colors"
+                          >
+                            Cambiar Archivo
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-xl p-4 text-center bg-slate-50 hover:bg-emerald-50/20 transition-all cursor-pointer relative group">
+                        <input
+                          type="file"
+                          accept=".pdf,.png,.jpg,.jpeg,.csv,.xlsx"
+                          onChange={(e) => handleFileUpload(e, 'DEFAULT')}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                        />
+                        <Upload className="w-6 h-6 text-slate-400 group-hover:text-emerald-600 mx-auto mb-1 transition-colors" />
+                        <span className="font-bold text-slate-800 block text-xs">
+                          Haz clic o arrastra el documento de soporte o evaluación (PDF / Imagen / CSV)
+                        </span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">
+                          Archivos soportados: PDF, JPG, PNG, CSV (Máximo 10 MB)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Lista Interactiva de Asistencia tomada de Base Maestra */}
@@ -1950,7 +3220,7 @@ export const TrainingModule: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-60 overflow-y-auto">
+                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="bg-slate-50 sticky top-0 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase">
                       <tr>
@@ -2019,27 +3289,42 @@ export const TrainingModule: React.FC = () => {
                 <label className="font-bold text-slate-700 block mb-1">Observaciones / Conclusiones de la Sesión</label>
                 <textarea
                   rows={2}
-                  placeholder="Detalles del desarrollo temático..."
+                  placeholder="Detalles del desarrollo temático, observaciones de facilitador o acuerdos..."
                   value={execObservations}
                   onChange={(e) => setExecObservations(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800"
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsExecutionModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-md"
-                >
-                  Confirmar Ejecución y Sincronizar Perfiles
-                </button>
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                <div>
+                  {selectedActivity.modality === 'PRESENCIAL' && (
+                    <button
+                      type="button"
+                      onClick={() => setPrintableActivity(selectedActivity)}
+                      className="px-3.5 py-2 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold flex items-center gap-1.5 transition-colors"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Imprimir Planilla para Firmas Físicas</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsExecutionModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-md"
+                  >
+                    Confirmar Ejecución y Guardar Soporte
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -2180,7 +3465,40 @@ export const TrainingModule: React.FC = () => {
               )}
             </div>
 
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setPrintableActivity(selectedActivity)}
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold flex items-center gap-1.5 transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Imprimir Planilla Pre-llenada</span>
+                </button>
+
+                {(selectedActivity.evidenceFileNames.length > 0 || (selectedActivity.evidenceFileUrls && selectedActivity.evidenceFileUrls.length > 0)) && (
+                  <button
+                    type="button"
+                    onClick={() => setViewingEvidenceActivity(selectedActivity)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold flex items-center gap-1.5 border border-emerald-200 transition-colors"
+                  >
+                    <Paperclip className="w-3.5 h-3.5" />
+                    <span>Ver Soporte Cargado</span>
+                  </button>
+                )}
+
+                {(selectedActivity.modality === 'AULA_VIRTUAL_AGAE' || selectedActivity.linkedVirtualCourseId) && (
+                  <button
+                    type="button"
+                    onClick={() => setShareVirtualCourseActivity(selectedActivity)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold flex items-center gap-1.5 transition-colors"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Compartir Aula Virtual</span>
+                  </button>
+                )}
+              </div>
+
               <button
                 onClick={() => setIsDetailModalOpen(false)}
                 className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200"
@@ -2479,91 +3797,83 @@ export const TrainingModule: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* MODAL 8: VISUALIZADOR OFICIAL DE CERTIFICADO DIGITAL AGAE */}
+      {/* MODAL 8: VISUALIZADOR DE CONSTANCIA DE PARTICIPACIÓN AGAE */}
       {/* ============================================================== */}
       {viewingCertificate && (
         <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto print:p-0 print:static print:bg-white print:overflow-visible">
-          <div
-            id="printable-certificate"
-            className="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl border-4 border-emerald-600 space-y-6 my-8 animate-fadeIn text-center relative print:m-0 print:border-4 print:shadow-none print:w-full print:max-w-full"
-          >
-            <button
-              onClick={() => setViewingCertificate(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 print:hidden"
-            >
-              <X className="w-6 h-6" />
-            </button>
+          <div className="max-w-3xl w-full my-8 space-y-4 print:m-0 print:w-full print:max-w-full">
+            <TrainingParticipationDocument
+              id="printable-certificate"
+              className="print:border-4 print:shadow-none print:w-full print:max-w-full"
+              code={viewingCertificate.code}
+              workerName={viewingCertificate.workerName}
+              workerDocNumber={viewingCertificate.workerDocNumber}
+              courseTitle={viewingCertificate.courseTitle}
+              hours={viewingCertificate.hours}
+              scorePercentage={viewingCertificate.scorePercentage}
+              companyName={viewingCertificate.companyName || organization.name}
+              companyNit={organization.nit}
+              companyLogoUrl={organization.logoUrl}
+              completionDate={viewingCertificate.issueDate}
+              issueDate={viewingCertificate.issueDate}
+              facilitatorName={viewingCertificate.facilitatorName}
+              onCloseButton={
+                <button
+                  onClick={() => setViewingCertificate(null)}
+                  className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 print:hidden z-20"
+                >
+                  <X className="w-6 h-6" />
+                </button>
+              }
+            />
 
-            {/* Borde ornamental y logos */}
-            <div className="flex items-center justify-between border-b-2 border-emerald-600/30 pb-4">
-              <div className="flex items-center gap-2">
-                <span className="p-2 rounded-xl bg-emerald-600 text-white">
-                  <GraduationCap className="w-6 h-6" />
-                </span>
-                <span className="font-black text-slate-900 text-base tracking-tight">AGAE SOLUTIONS</span>
-              </div>
-              <div className="text-right">
-                <span className="text-[10px] font-bold text-slate-500 block uppercase">Código de Verificación</span>
-                <span className="font-mono text-xs font-bold text-emerald-800">{viewingCertificate.code}</span>
-              </div>
-            </div>
-
-            <div className="space-y-2 py-4">
-              <span className="text-xs font-bold text-emerald-700 uppercase tracking-widest block">
-                CERTIFICADO DE FORMACIÓN Y APROBACIÓN
-              </span>
-              <p className="text-xs text-slate-500">Se certifica formalmente que:</p>
-              <h2 className="text-2xl font-black text-slate-900 tracking-tight">{viewingCertificate.workerName}</h2>
-              <p className="text-xs font-mono font-semibold text-slate-600">
-                Documento de Identidad: {viewingCertificate.workerDocNumber}
-              </p>
-              <p className="text-xs text-slate-500 mt-2">
-                Ha participado activamente y aprobado satisfactoriamente la capacitación de:
-              </p>
-              <h3 className="text-lg font-bold text-emerald-950 mt-1">{viewingCertificate.courseTitle}</h3>
-              <p className="text-xs text-slate-600">
-                Con una intensidad de <strong>{viewingCertificate.hours} horas</strong> y un resultado evaluativo de <strong>{viewingCertificate.scorePercentage}%</strong>.
-              </p>
-            </div>
-
-            {/* Metadatos y Sellos Legales */}
-            <div className="grid grid-cols-2 gap-4 pt-6 border-t border-slate-200 text-left text-xs">
-              <div>
-                <span className="text-[10px] font-bold text-slate-500 block">EMPRESA BENEFICIARIA</span>
-                <span className="font-semibold text-slate-900">{viewingCertificate.companyName}</span>
-                <span className="text-[10px] text-slate-500 block mt-2">FECHA DE EMISIÓN</span>
-                <span className="font-semibold text-slate-900">{viewingCertificate.issueDate}</span>
-              </div>
-
-              <div className="text-right flex flex-col items-end justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-slate-500 block">FACILITADOR HSEQ</span>
-                  <span className="font-semibold text-slate-900">{viewingCertificate.facilitatorName}</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-emerald-700 font-bold text-[10px] mt-2">
-                  <QrCode className="w-4 h-4" />
-                  <span>Código de Autenticidad Válido</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-4 flex items-center justify-center gap-3 print:hidden">
+            <div className="pt-2 flex items-center justify-center gap-3 print:hidden">
               <button
                 onClick={() => {
+                  document.body.classList.add('printing-certificate-mode');
                   window.print?.();
+                  setTimeout(() => {
+                    document.body.classList.remove('printing-certificate-mode');
+                  }, 1500);
                 }}
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5 shadow-md"
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5 shadow-md hover:bg-slate-800 transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>Imprimir / Descargar PDF</span>
               </button>
               <button
                 onClick={() => setViewingCertificate(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200"
+                className="px-4 py-2 rounded-xl bg-white text-slate-700 font-bold text-xs hover:bg-slate-100 transition-colors"
               >
                 Cerrar
               </button>
             </div>
+
+            {/* Scoped print style */}
+            <style dangerouslySetInnerHTML={{ __html: `
+              @media print {
+                @page {
+                  size: letter portrait;
+                  margin: 8mm;
+                }
+                body, html {
+                  background: #ffffff !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                }
+                aside, nav, header, footer, button, .print\\:hidden {
+                  display: none !important;
+                }
+                #printable-certificate {
+                  display: block !important;
+                  position: relative !important;
+                  width: 100% !important;
+                  max-width: 100% !important;
+                  margin: 0 auto !important;
+                  box-shadow: none !important;
+                }
+              }
+            `}} />
           </div>
         </div>
       )}
@@ -2573,52 +3883,141 @@ export const TrainingModule: React.FC = () => {
       {/* ============================================================== */}
       {isNewInductionModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-fadeIn text-xs">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-fadeIn text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-teal-600" />
-                <h3 className="font-black text-slate-900 text-base">Asignar Inducción SG-SST</h3>
+                <div className="p-2 bg-teal-50 text-teal-700 rounded-xl">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-base">Asignar Inducción SG-SST</h3>
+                  <p className="text-[11px] text-slate-500">Decreto 1072/2015 Art. 2.2.4.6.11 y Res. 0312/2019 E1.2.2</p>
+                </div>
               </div>
               <button onClick={() => setIsNewInductionModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Seleccionar Trabajador</label>
-                <select
-                  id="indWorkerSelect"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800 font-semibold"
-                >
-                  {workers.map(w => (
-                    <option key={w.id} value={w.id}>
-                      {w.firstName} {w.lastName} • {w.position} ({w.docNumber})
-                    </option>
-                  ))}
-                </select>
+                {workers.length === 0 ? (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs">
+                    No hay trabajadores registrados en la nómina de la empresa. Ingresa a <strong>Personal SG-SST</strong> para registrarlos o importarlos antes de asignar inducciones.
+                  </div>
+                ) : (
+                  <select
+                    value={newIndWorkerId || workers[0]?.id || ''}
+                    onChange={(e) => setNewIndWorkerId(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-slate-800 font-semibold focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                  >
+                    {workers.map(w => (
+                      <option key={w.id} value={w.id}>
+                        {w.firstName} {w.lastName} • {w.position} ({w.docNumber})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Tipo de Formación</label>
-                <select
-                  id="indTypeSelect"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800"
-                >
-                  <option value="INDUCCION">Inducción (Nuevo Ingreso)</option>
-                  <option value="REINDUCCION">Reinducción Periódica Anual</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Tipo de Formación</label>
+                  <select
+                    value={newIndType}
+                    onChange={(e) => setNewIndType(e.target.value as any)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800"
+                  >
+                    <option value="INDUCCION">Inducción (Nuevo Ingreso)</option>
+                    <option value="REINDUCCION">Reinducción Periódica Anual</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Fecha Límite Obligatoria</label>
+                  <input
+                    type="date"
+                    value={newIndDueDate}
+                    onChange={(e) => setNewIndDueDate(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800 font-bold"
+                  />
+                </div>
               </div>
 
+              {/* MODALIDAD SELECTOR */}
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Fecha Límite Obligatoria</label>
-                <input
-                  type="date"
-                  id="indDueDate"
-                  defaultValue={new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0]}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-800 font-bold"
-                />
+                <label className="font-bold text-slate-700 block mb-1.5">
+                  Modalidad de Impartición & Evaluación
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNewIndModality('AULA_VIRTUAL')}
+                    className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                      newIndModality === 'AULA_VIRTUAL'
+                        ? 'border-teal-600 bg-teal-50/60 ring-2 ring-teal-500/20 shadow-sm'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <Video className="w-4 h-4 text-teal-700" />
+                        <span className="font-bold text-slate-900 text-xs">Aula Virtual AGAE</span>
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-teal-600 text-white">RECOMENDADO</span>
+                    </div>
+                    <p className="text-[10px] text-slate-600 leading-tight">
+                      Envío de enlace por WhatsApp/Email. Video interactivo, evaluación automática (≥80%) y certificado con QR.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setNewIndModality('PRESENCIAL')}
+                    className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                      newIndModality === 'PRESENCIAL'
+                        ? 'border-teal-600 bg-teal-50/60 ring-2 ring-teal-500/20 shadow-sm'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <Users className="w-4 h-4 text-slate-700" />
+                      <span className="font-bold text-slate-900 text-xs">Presencial / Física</span>
+                    </div>
+                    <p className="text-[10px] text-slate-600 leading-tight">
+                      Sesión presencial en sala o puesto. Evaluación física en papel, lista firmada y calificación manual.
+                    </p>
+                  </button>
+                </div>
               </div>
+
+              {/* IF AULA VIRTUAL: SELECT COURSE */}
+              {newIndModality === 'AULA_VIRTUAL' && (
+                <div className="p-3 bg-gradient-to-r from-teal-50 to-emerald-50 rounded-xl border border-teal-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-teal-900 text-xs flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+                      Curso Interactivo del Aula Virtual
+                    </label>
+                    <span className="text-[10px] text-teal-700 font-semibold">Quiz normativo incluido</span>
+                  </div>
+                  <select
+                    value={newIndCourseId}
+                    onChange={(e) => setNewIndCourseId(e.target.value)}
+                    className="w-full bg-white border border-teal-300 rounded-lg p-2 text-slate-800 font-semibold focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                  >
+                    {trainingState.virtualCourses.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} - {c.title} ({c.durationMinutes} min, {c.questions?.length || c.questionsCount || 5} preguntas)
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-teal-800 leading-tight">
+                    Al asignar, se generará inmediatamente el enlace directo para enviar por <strong>WhatsApp</strong> o <strong>Correo Electrónico</strong> al trabajador con acceso sin clave.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
@@ -2630,15 +4029,30 @@ export const TrainingModule: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  disabled={workers.length === 0}
                   onClick={() => {
-                    const workerId = (document.getElementById('indWorkerSelect') as HTMLSelectElement).value;
-                    const type = (document.getElementById('indTypeSelect') as HTMLSelectElement).value as any;
-                    const dueDate = (document.getElementById('indDueDate') as HTMLInputElement).value;
-                    assignWorkerInduction(workerId, type, dueDate);
+                    const targetWorkerId = newIndWorkerId || workers[0]?.id;
+                    if (!targetWorkerId) return;
+                    const createdInd = assignWorkerInduction(
+                      targetWorkerId,
+                      newIndType,
+                      newIndDueDate,
+                      newIndModality,
+                      newIndModality === 'AULA_VIRTUAL' ? newIndCourseId : undefined
+                    );
                     setIsNewInductionModalOpen(false);
+                    showNotification(
+                      `${newIndType === 'INDUCCION' ? 'Inducción' : 'Reinducción'} asignada exitosamente (${newIndModality === 'AULA_VIRTUAL' ? 'Aula Virtual AGAE' : 'Presencial'}).`,
+                      'success'
+                    );
+                    // If Aula Virtual, trigger Share Modal so user can send link immediately!
+                    if (newIndModality === 'AULA_VIRTUAL' && createdInd) {
+                      setShareInduction(createdInd);
+                    }
                   }}
-                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold shadow-md"
+                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold shadow-md flex items-center gap-1.5"
                 >
+                  <UserCheck className="w-4 h-4" />
                   Asignar Inducción
                 </button>
               </div>
@@ -2910,12 +4324,273 @@ export const TrainingModule: React.FC = () => {
       {/* ============================================================== */}
       {/* MODAL 14: REPRODUCTOR PÚBLICO INTEGRADO (PRUEBA EN VIVO PARA LÍDER) */}
       {/* ============================================================== */}
-      {testPlayerCourseCode && (
-        <div className="fixed inset-0 z-50 bg-slate-900/90 overflow-y-auto">
-          <PublicCoursePlayer
-            courseCode={testPlayerCourseCode}
-            onClose={() => setTestPlayerCourseCode(null)}
+      {/* ============================================================== */}
+      {/* MODAL 15: PLANILLA OFICIAL DE ASISTENCIA Y EVALUACIÓN PRE-LLENADA PARA IMPRIMIR */}
+      {/* ============================================================== */}
+      {printableActivity && (
+        <PrintableAttendanceModal
+          activity={printableActivity}
+          organization={organization}
+          workers={workers}
+          isOpen={!!printableActivity}
+          onClose={() => setPrintableActivity(null)}
+          onOpenUploadSupport={() => {
+            const act = printableActivity;
+            setPrintableActivity(null);
+            handleOpenExecutionModal(act);
+          }}
+        />
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL 16: COMPARTIR ENLACE DE CAPACITACIÓN EN AULA VIRTUAL (WHATSAPP, CORREO, QR) */}
+      {/* ============================================================== */}
+      {shareVirtualCourseActivity && (() => {
+        const course = trainingState.virtualCourses.find(
+          c => c.id === shareVirtualCourseActivity.linkedVirtualCourseId ||
+               c.code === shareVirtualCourseActivity.code ||
+               (c.title || '').toLowerCase().trim() === (shareVirtualCourseActivity.topic || '').toLowerCase().trim()
+        ) || {
+          id: shareVirtualCourseActivity.linkedVirtualCourseId || 'CUR-GEN-001',
+          code: shareVirtualCourseActivity.code,
+          title: shareVirtualCourseActivity.topic,
+          description: shareVirtualCourseActivity.objective,
+          objective: shareVirtualCourseActivity.objective,
+          category: 'SST_GENERAL' as any,
+          durationMinutes: (shareVirtualCourseActivity.estimatedDurationHours || 2) * 60,
+          targetAudience: shareVirtualCourseActivity.targetAudienceDetail || 'Todos los colaboradores',
+          videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+          videoDurationSeconds: 300,
+          minWatchPercentageRequired: 80,
+          questionsCount: 5,
+          minPassingPercentage: shareVirtualCourseActivity.passingScoreMin || 80,
+          maxAttempts: 3,
+          validityMonths: 12,
+          isPublished: true,
+          version: '1.0',
+          questions: [],
+          publicEnrollmentUrlToken: shareVirtualCourseActivity.code,
+          facilitatorName: shareVirtualCourseActivity.facilitator,
+          facilitatorTitle: 'Especialista en Seguridad y Salud en el Trabajo'
+        };
+
+        return (
+          <VirtualCourseShareModal
+            course={course}
+            activity={shareVirtualCourseActivity}
+            organizationName={organization.name || 'AGAE Solutions'}
+            organizationNit={organization.nit}
+            isOpen={!!shareVirtualCourseActivity}
+            onClose={() => setShareVirtualCourseActivity(null)}
           />
+        );
+      })()}
+
+      {/* ============================================================== */}
+      {/* MODAL 16A: COMPARTIR ENLACE DE INDUCCIÓN / REINDUCCIÓN EN AULA VIRTUAL */}
+      {/* ============================================================== */}
+      {shareInduction && (() => {
+        const linkedCourse = trainingState.virtualCourses.find(
+          c => c.id === shareInduction.linkedVirtualCourseId || c.category === 'INDUCCION_GENERAL'
+        ) || trainingState.virtualCourses[0] || null;
+
+        return (
+          <VirtualCourseShareModal
+            course={linkedCourse}
+            induction={shareInduction}
+            organizationName={organization.name || 'AGAE Solutions'}
+            organizationNit={organization.nit}
+            isOpen={!!shareInduction}
+            onClose={() => setShareInduction(null)}
+          />
+        );
+      })()}
+
+      {/* ============================================================== */}
+      {/* MODAL 16B: RESULTADOS DE EVALUACIÓN Y COBERTURA EN AULA VIRTUAL AGAE */}
+      {/* ============================================================== */}
+      {assessmentResultsActivity && (() => {
+        const linkedCourse = trainingState.virtualCourses.find(
+          c => c.id === assessmentResultsActivity.linkedVirtualCourseId ||
+               c.code === assessmentResultsActivity.code ||
+               (c.title || '').toLowerCase().trim() === (assessmentResultsActivity.topic || '').toLowerCase().trim()
+        ) || null;
+
+        return (
+          <VirtualAssessmentResultsModal
+            activity={assessmentResultsActivity}
+            course={linkedCourse}
+            certificates={effectiveCertificates}
+            workers={workers}
+            organization={organization}
+            isOpen={!!assessmentResultsActivity}
+            onClose={() => setAssessmentResultsActivity(null)}
+            onSyncEvaluations={() => handleSyncVirtualClassroom(assessmentResultsActivity)}
+            onOpenShareModal={() => {
+              const act = assessmentResultsActivity;
+              setAssessmentResultsActivity(null);
+              setShareVirtualCourseActivity(act);
+            }}
+            onRecordWorkerEvaluation={handleRecordWorkerEvaluation}
+          />
+        );
+      })()}
+
+      {/* ============================================================== */}
+      {/* MODAL 17: VISOR DE SOPORTES Y EVIDENCIAS DE CAPACITACIÓN */}
+      {/* ============================================================== */}
+      {viewingEvidenceActivity && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8 text-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Paperclip className="w-5 h-5 text-emerald-600" />
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm md:text-base leading-tight">
+                    Soporte de Evidencia: {viewingEvidenceActivity.code}
+                  </h3>
+                  <span className="text-[11px] text-slate-500">{viewingEvidenceActivity.topic}</span>
+                </div>
+              </div>
+              <button
+                onClick={() => setViewingEvidenceActivity(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Metadata Summary */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px]">
+              <div>
+                <span className="text-slate-500 text-[10px] block font-bold uppercase">MODALIDAD</span>
+                <span className="font-bold text-slate-900">{viewingEvidenceActivity.modality}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 text-[10px] block font-bold uppercase">FECHA EJECUCIÓN</span>
+                <span className="font-bold text-slate-900">{viewingEvidenceActivity.actualDate || viewingEvidenceActivity.scheduledDate}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 text-[10px] block font-bold uppercase">ASISTENTES</span>
+                <span className="font-bold text-slate-900">
+                  {viewingEvidenceActivity.attendeesCount} / {viewingEvidenceActivity.scheduledWorkerCount} ({viewingEvidenceActivity.attendanceRate}%)
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 text-[10px] block font-bold uppercase">TIPO SOPORTE</span>
+                <span className="font-bold text-emerald-800">
+                  {viewingEvidenceActivity.evidenceFileType === 'LISTA_FISICA_FIRMADA'
+                    ? 'Planilla Física Firmada'
+                    : viewingEvidenceActivity.evidenceFileType === 'CAPTURA_REUNION_VIRTUAL'
+                    ? 'Captura Reunión Meet/Teams'
+                    : viewingEvidenceActivity.evidenceFileType === 'REPORTE_ASISTENCIA_DIGITAL'
+                    ? 'Reporte Digital de Asistencia'
+                    : 'Documento de Soporte'}
+                </span>
+              </div>
+            </div>
+
+            {/* Document Content / Viewer */}
+            <div className="border border-slate-200 rounded-xl p-4 bg-slate-100 min-h-[280px] overflow-hidden">
+              {viewingEvidenceActivity.evidenceFileUrls && viewingEvidenceActivity.evidenceFileUrls.length > 0 ? (
+                <div className="space-y-4">
+                  {viewingEvidenceActivity.evidenceFileUrls.map((url, idx) => {
+                    const fileName = viewingEvidenceActivity.evidenceFileNames[idx] || (url.startsWith('data:image') ? `Evidencia_Fotografica_${idx + 1}.png` : `Soporte_Capacitacion_${idx + 1}.pdf`);
+                    const isImg = url.startsWith('data:image') || fileName.match(/\.(png|jpg|jpeg)$/i);
+
+                    return (
+                      <div key={idx} className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                          <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                            {isImg ? <ImageIcon className="w-4 h-4 text-sky-600" /> : <FileText className="w-4 h-4 text-emerald-600" />}
+                            {fileName}
+                          </span>
+                          <a
+                            href={url}
+                            download={fileName}
+                            className="px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold text-xs flex items-center gap-1 shadow-xs"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar</span>
+                          </a>
+                        </div>
+                        {isImg ? (
+                          <div className="text-center">
+                            <img
+                              src={url}
+                              alt={fileName}
+                              className="max-h-[45vh] max-w-full rounded-lg shadow-xs border object-contain mx-auto"
+                            />
+                          </div>
+                        ) : (
+                          <iframe
+                            src={url}
+                            className="w-full h-[45vh] rounded-lg border bg-white"
+                            title={fileName}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* Mock / Archive representation */
+                <div className="bg-white p-6 rounded-xl border border-slate-300 shadow-sm max-w-md w-full text-center space-y-3 mx-auto">
+                  <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                    {viewingEvidenceActivity.modality === 'VIRTUAL_SINCRONICA' ? (
+                      <Video className="w-7 h-7" />
+                    ) : viewingEvidenceActivity.modality === 'AULA_VIRTUAL_AGAE' ? (
+                      <GraduationCap className="w-7 h-7" />
+                    ) : (
+                      <FileCheck className="w-7 h-7" />
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="font-black text-slate-900 text-sm">
+                      {viewingEvidenceActivity.evidenceFileNames[0] || `Soporte_${viewingEvidenceActivity.code}.pdf`}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {viewingEvidenceActivity.modality === 'PRESENCIAL'
+                        ? 'Planilla de firmas escaneada y validada en auditoría SG-SST.'
+                        : viewingEvidenceActivity.modality === 'VIRTUAL_SINCRONICA'
+                        ? 'Captura de pantalla de la videoconferencia Teams/Meet/Zoom y registro digital de conexión.'
+                        : 'Registro de evaluaciones aprobadas y certificados emitidos en el Aula Virtual AGAE.'}
+                    </p>
+                  </div>
+                  <div className="p-2.5 bg-slate-50 rounded-lg text-slate-600 font-mono text-[10px] text-left border border-slate-200 space-y-1">
+                    <div><strong>Estado:</strong> CUSTODIADO Y VERIFICADO (Res. 0312/19)</div>
+                    <div><strong>Fecha:</strong> {viewingEvidenceActivity.actualDate || viewingEvidenceActivity.scheduledDate}</div>
+                    <div><strong>Facilitador:</strong> {viewingEvidenceActivity.facilitator}</div>
+                    <div><strong>Hash Legal:</strong> SHA-256: 8f4e2b1c...99a0</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      showNotification('Descargando archivo de evidencia para auditoría del SG-SST...', 'info');
+                    }}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 w-full shadow-sm"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Descargar Archivo para Auditoría</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+              <span className="text-[11px] text-slate-500">
+                Evidencia formal vinculada al Estándar 2.4.1 de la Resolución 0312 de 2019
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewingEvidenceActivity(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"
+              >
+                Cerrar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -2,12 +2,14 @@
 
 import React, { useState } from 'react';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
 import {
   Building2,
   X,
   CheckCircle2,
   Sliders,
   ShieldCheck,
+  Shield,
   Car,
   HardHat,
   MapPin,
@@ -16,6 +18,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { PesvLevel, SstStandardCount } from '@/types';
+import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
 
 interface CompanyProfileModalProps {
   isOpen: boolean;
@@ -24,6 +27,7 @@ interface CompanyProfileModalProps {
 
 export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen, onClose }) => {
   const { organization, updateOrganization, updateCharacterization, setActiveTab } = useApp();
+  const { isDemo } = useAuth();
 
   const [name, setName] = useState(organization.name);
   const [nit, setNit] = useState(organization.nit);
@@ -53,6 +57,10 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemo) {
+      onClose();
+      return;
+    }
     updateOrganization({
       name,
       nit,
@@ -105,30 +113,61 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
           </button>
         </div>
 
-        {/* Banner to launch complete Smart Characterization Wizard */}
-        <div className="p-3.5 rounded-xl bg-gradient-to-r from-teal-50 via-white to-slate-50 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div>
-            <span className="font-bold text-teal-700 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-teal-700" />
-              ¿Desea realizar el Diagnóstico Completo y Condicional?
-            </span>
-            <p className="text-[11px] text-slate-600 mt-0.5">
-              Acceda al Asistente Inteligente de 11 pasos: caracterización ambiental, operación vial, riesgos críticos y propuesta comercial.
-            </p>
+        {isDemo && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
+            <Shield className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block">Modo Demostración (Solo Lectura)</span>
+              <span className="text-[11px] text-amber-800">
+                Los datos de la empresa están protegidos para evaluación. En tu suscripción activa podrás personalizar NIT, sedes y caracterización completa.
+              </span>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              setActiveTab('characterization');
-            }}
-            className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold whitespace-nowrap text-xs shadow-md shadow-teal-600/30 flex items-center gap-1.5 transition-all self-start sm:self-auto"
-          >
-            <span>Lanzar Asistente Inteligente</span>
-          </button>
-        </div>
+        )}
+
+        {/* Banner to launch complete Smart Characterization Wizard */}
+        {!isDemo && (
+          <div className="p-3.5 rounded-xl bg-gradient-to-r from-teal-50 via-white to-slate-50 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div>
+              <span className="font-bold text-teal-700 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-teal-700" />
+                ¿Desea realizar el Diagnóstico Completo y Condicional?
+              </span>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Acceda al Asistente Inteligente de 11 pasos: caracterización ambiental, operación vial, riesgos críticos y propuesta comercial.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                setActiveTab('characterization');
+              }}
+              className="px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold whitespace-nowrap text-xs shadow-md shadow-teal-600/30 flex items-center gap-1.5 transition-all self-start sm:self-auto cursor-pointer"
+            >
+              <span>Lanzar Asistente Inteligente</span>
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          {/* Logo Oficial para Documentos */}
+          <div className="p-3.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <CompanyDocumentLogo showCompanyName={false} align="left" size="md" />
+              <div>
+                <span className="font-bold text-slate-900 block text-xs">
+                  Logo Oficial de la Empresa para Documentos
+                </span>
+                <p className="text-[11px] text-slate-500">
+                  {isDemo
+                    ? 'Visualización del membrete corporativo oficial AGAE en todos los documentos.'
+                    : 'Haga clic sobre el logo para cargarlo una sola vez. Se integrará con el respaldo oficial AGAE en todos los documentos del SG-SST.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Automatic Classification Badges */}
           <div className="p-3.5 rounded-xl bg-white border border-slate-200 grid grid-cols-2 gap-3">
             <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-300">
@@ -162,9 +201,10 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
               <input
                 type="text"
                 required
+                disabled={isDemo}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
+                className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
               />
             </div>
             <div>
@@ -172,9 +212,10 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
               <input
                 type="text"
                 required
+                disabled={isDemo}
                 value={nit}
                 onChange={(e) => setNit(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500 font-mono"
+                className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500 font-mono"
               />
             </div>
           </div>
@@ -185,17 +226,19 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
               <input
                 type="text"
                 required
+                disabled={isDemo}
                 value={ciiu}
                 onChange={(e) => setCiiu(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
+                className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
               />
             </div>
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Clase de Riesgo ARL (1 a 5) *</label>
               <select
+                disabled={isDemo}
                 value={riskLevelArl}
                 onChange={(e) => setRiskLevelArl(Number(e.target.value) as any)}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
+                className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
               >
                 <option value={1}>Clase I (Riesgo Mínimo)</option>
                 <option value={2}>Clase II (Riesgo Bajo)</option>
@@ -210,9 +253,10 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
             <label className="font-semibold text-slate-700 block mb-1">Actividad Económica Principal</label>
             <textarea
               rows={2}
+              disabled={isDemo}
               value={economicActivity}
               onChange={(e) => setEconomicActivity(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
+              className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-teal-500"
             />
           </div>
 
@@ -222,32 +266,48 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
               <input
                 type="number"
                 required
+                disabled={isDemo}
                 min={1}
                 value={employeeCount}
                 onChange={(e) => setEmployeeCount(Number(e.target.value))}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 font-bold text-sm"
+                className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 font-bold text-sm"
               />
             </div>
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Contratistas / Temporales</label>
               <input
                 type="number"
+                disabled={isDemo}
                 min={0}
                 value={contractorCount}
                 onChange={(e) => setContractorCount(Number(e.target.value))}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 font-bold text-sm"
+                className="w-full bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-lg p-2.5 text-slate-800 font-bold text-sm"
               />
             </div>
           </div>
 
-          {/* Sedes Activas Preview */}
+          {/* Sedes Activas */}
           <div>
-            <span className="font-semibold text-slate-700 block mb-1.5">Sedes Operativas Configuradas ({organization.sites.length})</span>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="font-semibold text-slate-700 block">Sedes Operativas ({organization.sites.length})</span>
+              {!isDemo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    setActiveTab('configuracion');
+                  }}
+                  className="text-teal-700 font-bold hover:underline text-[11px] cursor-pointer"
+                >
+                  + Digitar / Gestionar Sedes
+                </button>
+              )}
+            </div>
             <div className="space-y-1.5">
               {organization.sites.map(site => (
-                <div key={site.id} className="p-2 rounded bg-white border border-slate-200 flex items-center justify-between text-[11px]">
+                <div key={site.id} className="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-[11px]">
                   <span className="text-slate-800 font-semibold">{site.name}</span>
-                  <span className="text-slate-600">{site.city} • {site.workerCount} trabajadores</span>
+                  <span className="text-slate-600">{site.city || 'Colombia'} • {site.workerCount} trabajadores</span>
                 </div>
               ))}
             </div>
@@ -257,17 +317,19 @@ export const CompanyProfileModal: React.FC<CompanyProfileModalProps> = ({ isOpen
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+              className="px-4 py-2 rounded-lg bg-slate-200 text-slate-800 text-xs font-semibold hover:bg-slate-300 cursor-pointer"
             >
-              Cancelar
+              {isDemo ? 'Cerrar Vista Previa' : 'Cancelar'}
             </button>
-            <button
-              type="submit"
-              className="px-4 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
-            >
-              <Save className="w-3.5 h-3.5" />
-              Guardar y Recalcular Sistema
-            </button>
+            {!isDemo && (
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1.5 shadow cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Guardar y Recalcular Sistema
+              </button>
+            )}
           </div>
         </form>
       </div>

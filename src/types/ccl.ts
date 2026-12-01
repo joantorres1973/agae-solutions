@@ -5,6 +5,8 @@
 // Decreto 1072 de 2015 y Resolución 0312 de 2019 (Estándar 1.1.8)
 // ============================================================================
 
+import type { CopasstHybridDocument, CopasstUploadedProcessDoc } from './copasst';
+
 export type CclParty = 'EMPLEADOR' | 'TRABAJADORES';
 
 export type CclMemberRole = 
@@ -79,9 +81,13 @@ export interface CclVoterAuditEntry {
 export interface CclElectionState {
   convocationCode: string; // e.g. "CONV-CCL-2026"
   convocationDate: string;
+  nominationStartDate?: string;
+  nominationEndDate?: string;
   candidatesPublicationDate: string;
   votingStartDate: string;
   votingEndDate: string;
+  scrutinyDate?: string;
+  nominationsClosed?: boolean;
   isVotingOpen: boolean;
   isClosed: boolean;
   closedAt?: string;
@@ -184,6 +190,9 @@ export interface CclComplaintCase {
   channel: CclReceptionChannel;
   status: CclComplaintStatus;
   confidentialityLevel: 'RESERVADO_COMITE' | 'ALTA_RESERVA_SECRETARIA';
+  caseCategory?: 'CONVIVENCIA_LABORAL' | 'ACOSO_SEXUAL_VIOLENCIA_GENERO';
+  independentRouteNote?: string;
+  accessAuditLog?: Array<{ date: string; user: string; action: string }>;
   
   // Personas involucradas (Seleccionadas de la Base Maestra)
   complainantWorkerId: string; // Quien presenta la presunta queja
@@ -280,6 +289,8 @@ export interface CclMeetingMemberSignature {
   party: CclParty;
   signed: boolean;
   signedAt?: string;
+  signatureDataUrl?: string;
+  signatureMethod?: 'TABLERO_TACTIL' | 'MANUAL_FISICA';
   signatureToken?: string;
 }
 
@@ -369,7 +380,39 @@ export interface CclGlobalState {
   
   // Notas y cláusulas editables de documentos
   documentNotes: Record<string, string>;
-  
+
+  // Expediente documental híbrido y archivos del proceso (homólogo a COPASST)
+  hybridDocuments?: CopasstHybridDocument[];
+  uploadedDocuments?: CopasstUploadedProcessDoc[];
+  findings?: {
+    id: string;
+    date: string;
+    area: string;
+    description: string;
+    riskLevel: 'BAJO' | 'MEDIO' | 'ALTO';
+    correctiveAction: string;
+    responsibleName: string;
+    dueDate: string;
+    status: 'ABIERTO' | 'EN_PROCESO' | 'CERRADO';
+  }[];
+  trainings?: {
+    id: string;
+    date: string;
+    topic: string;
+    hours: number;
+    attendeesCount: number;
+    instructor: string;
+    evidenceFileName?: string;
+  }[];
+  actuations?: {
+    id: string;
+    date: string;
+    description: string;
+    responsibleName: string;
+    evidenceNotes?: string;
+  }[];
+  lastUpdatedAt?: string;
+
   // Control de Acceso y Seguridad de Confidencialidad
   securitySettings: {
     restrictComplaintsViewToCommittee: boolean;

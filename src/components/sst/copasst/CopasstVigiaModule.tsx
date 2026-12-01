@@ -2,6 +2,14 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
+import { useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdown';
+import { CopasstTouchSignatureModal } from '@/components/sst/copasst/CopasstTouchSignatureModal';
+import { CopasstDocumentEditorModal } from '@/components/sst/copasst/CopasstDocumentEditorModal';
+import { CopasstHybridDocumentModal } from '@/components/sst/copasst/CopasstHybridDocumentModal';
+import { buildCopasstStructuredDraft, buildHybridDocumentPdf, buildRealDraftSections, exportHybridDocumentToWord, getTemplatesForMechanism } from '@/lib/copasst-word-export';
+import { UniversalSignTrigger } from '@/components/common/UniversalSignatureModal';
+import { CopasstFunctioningPanel } from '@/components/sst/copasst/CopasstFunctioningPanel';
+import { buildCopasstOfficialPdf, CopasstOfficialDocType, getCopasstDocKey } from '@/lib/copasst-pdf-generator';
 import {
   CopasstMechanismType,
   CopasstMember,
@@ -10,7 +18,8 @@ import {
   CopasstMeetingCommitment,
   CopasstFindingItem,
   CopasstTrainingCourse,
-  VigiaActuation
+  VigiaActuation,
+  CopasstHybridDocument
 } from '@/types/copasst';
 import {
   Users,
@@ -29,9 +38,15 @@ import {
   Download,
   Printer,
   Eye,
+  Pencil,
+  Database,
+  Copy,
+  Share2,
   Check,
   X,
   ExternalLink,
+  PenTool,
+  Lock,
   Search,
   Filter,
   ArrowRight,
@@ -47,7 +62,6 @@ import {
   RefreshCw,
   Edit3,
   Upload,
-  PenTool,
   Save,
   CheckSquare,
   Square,
@@ -55,6 +69,8 @@ import {
   Paperclip,
   FileCheck
 } from 'lucide-react';
+import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
+import { CopasstWorkflowCenter } from './CopasstWorkflowCenter';
 
 // Orden del Día Oficial y Estatutario predeterminado según Decreto 1072/2015 y Resolución 2013/1986
 export const STATUTORY_AGENDA_ITEMS = [
@@ -109,12 +125,21 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     organization,
     workers,
     copasstState,
+    copasstSyncStatus,
+    updateCopasstProcessConfig,
+    registerCopasstCandidateFromServer,
+    saveCopasstHybridDocument,
+    deleteCopasstHybridDocument,
+    addCopasstUploadedDocument,
+    removeCopasstUploadedDocument,
     setCopasstMechanism,
     updateVigiaProfile,
     addVigiaActuation,
     registerCopasstCandidate,
     castCopasstVote,
     closeCopasstElection,
+    reopenCopasstNominations,
+    syncCopasstVotesFromServer,
     setEmployerRepresentatives,
     saveCopasstConformationAct,
     saveCopasstInstallationAct,
@@ -124,17 +149,222 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     signMeetingAllMembers,
     uploadScannedMeetingAct,
     updateCopasstDocumentNotes,
+    updateCopasstDocumentContent,
+    saveCopasstDocumentSignature,
+    removeCopasstDocumentSignature,
     toggleCopasstCommitmentStatus,
     createCopasstFinding,
     addCopasstTraining,
     showNotification,
-    setActiveTab: setGlobalActiveTab
+    setActiveTab: setGlobalActiveTab,
+    trainingState,
+    preventionControlsGlobalState,
+    acpmActions
   } = useApp();
 
-  // Subpestañas del módulo
+  const { defaultSstLeaderNameOnly, defaultLegalRepNameOnly, defaultCopasstRepNameOnly } = useMasterWorkerDefaults();
+  const copasstPresidentName = useMemo(() => {
+    const pres = copasstState.members.find(m => m.role === 'PRESIDENTE' || m.party === 'EMPLEADOR');
+    const w = pres ? workers.find(wk => wk.id === pres.workerId) : undefined;
+    return w ? `${w.firstName} ${w.lastName}`.trim() : defaultSstLeaderNameOnly;
+  }, [copasstState.members, workers, defaultSstLeaderNameOnly]);
+  const copasstSecretaryName = useMemo(() => {
+    const sec = copasstState.members.find(m => m.role === 'SECRETARIO' || m.party === 'TRABAJADORES');
+    const w = sec ? workers.find(wk => wk.id === sec.workerId) : undefined;
+    return w ? `${w.firstName} ${w.lastName}`.trim() : defaultCopasstRepNameOnly;
+  }, [copasstState.members, workers, defaultCopasstRepNameOnly]);
+
+  // Subpestañas del módulo (simplificadas)
   const [activeTab, setActiveTab] = useState<
-    'DASHBOARD' | 'VIGIA' | 'ELECTION' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'DOCUMENTS'
-  >(initialTab || 'DASHBOARD');
+    'DASHBOARD' | 'VIGIA' | 'ELECTION' | 'CONFORMATION' | 'MEETINGS' | 'FINDINGS' | 'TRAININGS' | 'FUNCTIONING' | 'DOCUMENTS'
+  >(initialTab || (copasstState.mechanismType === 'VIGIA_SST' ? 'VIGIA' : 'ELECTION'));
+
+  const [touchSigMeetingId, setTouchSigMeetingId] = useState<string | null>(null);
+  const [pdfPreviewModal, setPdfPreviewModal] = useState<{ uri: string; fileName: string } | null>(null);
+  const [localNominationsClosed, setLocalNominationsClosed] = useState<boolean>(
+    Boolean(copasstState.election.nominationsClosed)
+  );
+
+  const electionToken = copasstState.election.publicVotingUrlToken || `COPASST-${organization.nit || 'EMP'}`;
+
+  // Solo considerar candidatos que existan en la Base Maestra actual (evita residuos demo)
+  const validCandidates = useMemo(() => {
+    const workerIds = new Set(workers.map(w => w.id));
+    return (copasstState.election.candidates || []).filter(c => workerIds.has(c.workerId));
+  }, [copasstState.election.candidates, workers]);
+
+  // Si no hay representantes de los trabajadores elegidos ni candidatos válidos, asegurar que el proceso no quede cerrado
+  React.useEffect(() => {
+    const hasWorkerReps = copasstState.members.some(m => m.party === 'TRABAJADORES');
+    if (!hasWorkerReps && validCandidates.length === 0 && copasstState.election.isClosed) {
+      reopenCopasstNominations();
+      setLocalNominationsClosed(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workers.length, copasstState.members.length, validCandidates.length, copasstState.election.isClosed]);
+
+  const getNominationUrl = () => {
+    if (typeof window === 'undefined') return '';
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(electionToken)}&comite=copasst&fase=postulacion`;
+  };
+
+  const getVotingUrl = () => {
+    if (typeof window === 'undefined') return '';
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(electionToken)}&comite=copasst&fase=votacion`;
+  };
+
+  const syncElectionToServer = async (overrides?: { nominationsClosed?: boolean; isVotingOpen?: boolean; isClosed?: boolean }) => {
+    if (!organization.nit) return;
+    const nomClosed = overrides?.nominationsClosed ?? Boolean(copasstState.election.nominationsClosed ?? localNominationsClosed);
+    const closedFlag = overrides?.isClosed ?? Boolean(copasstState.election.isClosed);
+    const votingOpen = overrides?.isVotingOpen ?? Boolean(copasstState.election.isVotingOpen || (nomClosed && !closedFlag));
+    try {
+      const voterCensus = (workers || [])
+        .filter(w => w.status === 'ACTIVO')
+        .map(w => ({
+          id: w.id,
+          docNumber: w.docNumber,
+          name: `${w.firstName} ${w.lastName}`.trim(),
+          role: w.position,
+          area: w.area,
+          email: w.email || '',
+          phone: w.phone || '',
+          photoUrl: w.photoUrl || ''
+        }));
+
+      const candidatesPayload = validCandidates.map(c => {
+        const w = workers.find(wk => wk.id === c.workerId);
+        return {
+          ...c,
+          workerName: w ? `${w.firstName} ${w.lastName}`.trim() : (c.workerName || c.workerId),
+          role: w?.position || '',
+          area: w?.area || c.area || '',
+          photoUrl: w?.photoUrl || ''
+        };
+      });
+
+      const resp = await fetch('/api/copasst.php?accion=sync_election', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nit: organization.nit,
+          token: electionToken,
+          committeeType: 'COPASST',
+          companyName: organization.name || 'Empresa',
+          isVotingOpen: votingOpen,
+          isClosed: closedFlag,
+          nominationsClosed: nomClosed,
+          convocation: {
+            periodStart: copasstState.periodStart,
+            periodEnd: copasstState.periodEnd,
+            convocationDate: copasstState.election.convocationDate,
+            nominationStartDate: copasstState.election.nominationStartDate,
+            nominationEndDate: copasstState.election.nominationEndDate,
+            votingStartDate: copasstState.election.votingStartDate,
+            votingEndDate: copasstState.election.votingEndDate
+          },
+          candidates: candidatesPayload,
+          voterCensus
+        })
+      });
+      const data = await resp.json().catch(() => null);
+      if (resp.ok && data?.ok && Array.isArray(data.publicNominations)) {
+        data.publicNominations.forEach((pub: any) => registerCopasstCandidateFromServer(pub));
+      }
+    } catch {
+      // Silencioso en modo offline
+    }
+  };
+
+  const pullPublicNominationsFromServer = async (showToast = true) => {
+    if (!organization.nit) return;
+    try {
+      const resp = await fetch(
+        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(organization.nit)}&token=${encodeURIComponent(electionToken)}`
+      );
+      const data = await resp.json();
+      if (resp.ok && data.ok && Array.isArray(data.publicNominations)) {
+        let added = 0;
+        const existingWorkerIds = new Set((copasstState.election.candidates || []).map(c => c.workerId));
+        data.publicNominations.forEach((pub: any) => {
+          let resolvedWorkerId = pub.workerId;
+          if (!resolvedWorkerId && pub.docNumber) {
+            const cleanDoc = String(pub.docNumber).replace(/\D/g, '');
+            const foundW = workers.find(w => String(w.docNumber || '').replace(/\D/g, '') === cleanDoc);
+            if (foundW) resolvedWorkerId = foundW.id;
+          }
+          if (resolvedWorkerId && !existingWorkerIds.has(resolvedWorkerId)) {
+            registerCopasstCandidateFromServer({ ...pub, workerId: resolvedWorkerId });
+            existingWorkerIds.add(resolvedWorkerId);
+            added++;
+          }
+        });
+        syncCopasstVotesFromServer({
+          voteCounts: data.voteCounts,
+          voteCountsByWorkerId: data.voteCountsByWorkerId,
+          voterAuditLog: data.voterAuditLog
+        });
+        if (showToast) {
+          const totalVotes = (data.voterAuditLog || []).length;
+          showNotification(
+            added > 0
+              ? `Se sincronizaron ${added} nueva(s) postulación(es) y ${totalVotes} voto(s) del servidor.`
+              : `Postulaciones y ${totalVotes} voto(s) sincronizados con el servidor.`,
+            'success'
+          );
+        }
+      }
+    } catch {
+      if (showToast) showNotification('No se pudo consultar el servidor electoral.', 'warning');
+    }
+  };
+
+  const shareCopasstLinkWhatsApp = async (fase: 'postulacion' | 'votacion') => {
+    if (fase === 'postulacion') {
+      reopenCopasstNominations();
+      setLocalNominationsClosed(false);
+    } else {
+      updateCopasstProcessConfig({ nominationsClosed: true, isVotingOpen: true });
+      setLocalNominationsClosed(true);
+    }
+    await syncElectionToServer(
+      fase === 'votacion'
+        ? { nominationsClosed: true, isVotingOpen: true, isClosed: false }
+        : { nominationsClosed: false, isVotingOpen: false, isClosed: false }
+    );
+    const url = fase === 'postulacion' ? getNominationUrl() : getVotingUrl();
+    const msg =
+      fase === 'postulacion'
+        ? `Hola equipo de ${organization.name || 'la empresa'}. Ya están abiertas las postulaciones para elegir a los Representantes de los Trabajadores ante el COPASST. Ingresa al siguiente enlace y postúlate con tu número de cédula:\n${url}`
+        : `Hola equipo de ${organization.name || 'la empresa'}. Ya están abiertas las votaciones para elegir a los Representantes de los Trabajadores ante el COPASST. Ingresa al enlace con tu número de cédula para votar:\n${url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  React.useEffect(() => {
+    if (activeTab === 'ELECTION' || activeTab === 'CONFORMATION') {
+      (async () => {
+        await pullPublicNominationsFromServer(false);
+        await syncElectionToServer();
+      })();
+      const interval = setInterval(() => {
+        pullPublicNominationsFromServer(false);
+      }, 8000);
+      const onFocus = () => pullPublicNominationsFromServer(false);
+      window.addEventListener('focus', onFocus);
+      return () => {
+        clearInterval(interval);
+        window.removeEventListener('focus', onFocus);
+      };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, organization.nit, workers.length]);
+
+  // En Vigía SST nunca mostrar pestañas electorales
+  React.useEffect(() => {
+    if (copasstState.mechanismType === 'VIGIA_SST' && (activeTab === 'ELECTION' || activeTab === 'CONFORMATION')) {
+      setActiveTab('VIGIA');
+    }
+  }, [copasstState.mechanismType, activeTab]);
 
   // Sincronizar subpestaña si viene desde fuera (ej: Estándar 1.1.7 hacia TRAININGS)
   React.useEffect(() => {
@@ -142,6 +372,32 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  React.useEffect(() => {
+    const applyDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+        if (data.code === 'FT-SGSST-COP-004' || (data.sstSub === 'COMMITTEES' && data.subView === 'CONFORMATION')) {
+          setActiveTab('CONFORMATION');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyDeepLink();
+    const handleDocDeepLink = (e: Event) => applyDeepLink((e as CustomEvent).detail);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+  }, []);
 
   // Estados de modales y formularios
   const [isCandidateModalOpen, setIsCandidateModalOpen] = useState(false);
@@ -157,6 +413,22 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     'CONFORMATION' | 'INSTALLATION' | 'ELECTION_RESULTS' | 'VIGIA_DESIGNATION' | 'MEETING_ACT' | null
   >(null);
   const [selectedMeetingForDoc, setSelectedMeetingForDoc] = useState<CopasstMeeting | null>(null);
+  const [hybridModalDoc, setHybridModalDoc] = useState<CopasstHybridDocument | null>(null);
+  const [isProcessConfigOpen, setIsProcessConfigOpen] = useState(false);
+  const [linkMode, setLinkMode] = useState<'postulacion' | 'votacion'>('postulacion');
+  const [cfgPeriodStart, setCfgPeriodStart] = useState(copasstState.periodStart || '');
+  const [cfgPeriodEnd, setCfgPeriodEnd] = useState(copasstState.periodEnd || '');
+  const [cfgConvDate, setCfgConvDate] = useState(copasstState.election.convocationDate || '');
+  const [cfgNomStart, setCfgNomStart] = useState(copasstState.election.nominationStartDate || '');
+  const [cfgNomEnd, setCfgNomEnd] = useState(copasstState.election.nominationEndDate || '');
+  const [cfgVoteStart, setCfgVoteStart] = useState(copasstState.election.votingStartDate || '');
+  const [cfgVoteEnd, setCfgVoteEnd] = useState(copasstState.election.votingEndDate || '');
+  const [cfgScrutinyDate, setCfgScrutinyDate] = useState(copasstState.election.scrutinyDate || '');
+  const processFileInputRef = React.useRef<HTMLInputElement>(null);
+  const [editingDocModal, setEditingDocModal] = useState<{
+    docType: CopasstOfficialDocType;
+    meeting?: CopasstMeeting | null;
+  } | null>(null);
 
   // Modo edición de actas y documentos oficiales (Requisito legal: totalmente editable)
   const [isEditingDoc, setIsEditingDoc] = useState(false);
@@ -240,9 +512,73 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
   const [aiGeneratedText, setAiGeneratedText] = useState<string | null>(null);
 
   // Determinación automática del mecanismo normativo
-  const effectiveWorkerCount = organization.employeeCount || workers.length;
+  const activeWorkersCount = workers.filter(w => w.status !== 'INACTIVO').length;
+  const effectiveWorkerCount = activeWorkersCount > 0 ? activeWorkersCount : (organization.employeeCount || 0);
   const isVigiaRecommended = effectiveWorkerCount < 10;
   const isCurrentVigia = copasstState.mechanismType === 'VIGIA_SST';
+  const legalQuotaLabel =
+    effectiveWorkerCount < 10
+      ? 'Vigía SST (1 integrante, < 10 trabajadores)'
+      : effectiveWorkerCount <= 49
+        ? 'COPASST 1 principal + 1 suplente por parte (4 integrantes, 10–49 trabajadores)'
+        : effectiveWorkerCount <= 499
+          ? 'COPASST 2 principales + 2 suplentes por parte (8 integrantes, 50–499 trabajadores)'
+          : effectiveWorkerCount <= 999
+            ? 'COPASST 3 principales + 3 suplentes por parte (12 integrantes, 500–999 trabajadores)'
+            : 'COPASST 4 principales + 4 suplentes por parte (16 integrantes, ≥ 1000 trabajadores)';
+
+  const buildPdfForDoc = (
+    docType: CopasstOfficialDocType,
+    meeting?: CopasstMeeting | null,
+    signatureMode: 'DIGITAL_BOARD' | 'MANUAL_PRINT' = 'DIGITAL_BOARD'
+  ) => {
+    const copasstTrainings = (trainingState?.planActivities || []).filter(t =>
+      /copasst|vigia|vigía|comite|comité|1\.1\.7|paritario/i.test(t.topic || '')
+    );
+    const copasstAcpm = (acpmActions || [])
+      .map(a => ({
+        id: a.id,
+        code: a.code,
+        description: a.correctiveAction || a.originEntityTitle || '',
+        source: a.originModule || '',
+        responsibleName: a.responsibleName,
+        status: a.status,
+        dueDate: a.dueDate
+      }))
+      .filter(a => /copasst|vigia|vigía|comite|comité|inspeccion|inspección/i.test(`${a.source} ${a.description}`));
+    return buildCopasstOfficialPdf({
+      docType,
+      organization: { name: organization.name, nit: organization.nit, logo: organization.logoUrl },
+      copasstState,
+      workers,
+      meeting,
+      signatureMode,
+      annualData: {
+        trainings: copasstTrainings,
+        inspections: preventionControlsGlobalState?.safetyInspections || [],
+        acpmActions: copasstAcpm
+      }
+    });
+  };
+
+  const handlePreviewOfficialPdf = (
+    docType: CopasstOfficialDocType,
+    meeting?: CopasstMeeting | null,
+    signatureMode: 'DIGITAL_BOARD' | 'MANUAL_PRINT' = 'DIGITAL_BOARD'
+  ) => {
+    const res = buildPdfForDoc(docType, meeting, signatureMode);
+    setPdfPreviewModal({ uri: res.dataUri, fileName: res.fileName });
+  };
+
+  const handleDownloadOfficialPdf = (
+    docType: CopasstOfficialDocType,
+    meeting?: CopasstMeeting | null,
+    signatureMode: 'DIGITAL_BOARD' | 'MANUAL_PRINT' = 'DIGITAL_BOARD'
+  ) => {
+    const res = buildPdfForDoc(docType, meeting, signatureMode);
+    res.doc.save(res.fileName);
+    showNotification(`Documento generado: ${res.fileName}`, 'success');
+  };
 
   // Cálculos de indicadores para el dashboard
   const stats = useMemo(() => {
@@ -386,15 +722,15 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     const parsedRecommendations = newMeetingRecommendations.trim()
       ? newMeetingRecommendations.split('\n').filter(r => r.trim().length > 0)
       : [
-          'Mantener actualizadas las listas de chequeo de inspecciones locativas.',
-          'Hacer seguimiento al cierre de las acciones correctivas pendientes en la Matriz ACPM.'
-        ];
+        'Mantener actualizadas las listas de chequeo de inspecciones locativas.',
+        'Hacer seguimiento al cierre de las acciones correctivas pendientes en la Matriz ACPM.'
+      ];
 
     const parsedDecisions = newMeetingDecisions.trim()
       ? newMeetingDecisions.split('\n').filter(d => d.trim().length > 0)
       : [
-          'Aprobar el informe de actividades y programar la siguiente sesión ordinaria para dentro de 30 días.'
-        ];
+        'Aprobar el informe de actividades y programar la siguiente sesión ordinaria para dentro de 30 días.'
+      ];
 
     // Síntesis del desarrollo: si se ingresó texto general, se usa; de lo contrario, se concatenan los 8 puntos
     const finalDiscussion = newMeetingDiscussion.trim()
@@ -404,6 +740,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     const createdMeeting = addCopasstMeeting({
       meetingNumber: copasstState.meetings.length + 1,
       date: newMeetingDate,
+      time: newMeetingTime,
       modality: newMeetingModality,
       locationOrLink: newMeetingLocation,
       attendeesWorkerIds: newMeetingAttendees,
@@ -425,6 +762,70 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       isClosed: false,
       evidenceIds: []
     });
+
+    const selectedAttendeesList = newMeetingAttendees
+      .map(id => workers.find(w => w.id === id))
+      .filter((w): w is NonNullable<typeof w> => Boolean(w));
+
+    const recipientsWithEmail = selectedAttendeesList
+      .filter(w => Boolean(w.email && w.email.trim()))
+      .map(w => ({
+        name: `${w.firstName} ${w.lastName}`.trim(),
+        email: w.email!.trim()
+      }));
+
+    const missingEmailCount = selectedAttendeesList.length - recipientsWithEmail.length;
+
+    if (recipientsWithEmail.length > 0) {
+      void fetch('/api/auth-email.php?accion=notificar_reunion_copasst', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyName: organization?.name || 'AGAE Solutions',
+          date: newMeetingDate,
+          time: newMeetingTime,
+          modality: newMeetingModality,
+          locationOrLink: newMeetingLocation,
+          recipients: recipientsWithEmail
+        })
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          if (res.ok && data?.ok) {
+            const sentCount = Number(data.sentCount ?? recipientsWithEmail.length);
+            const extra = missingEmailCount > 0
+              ? ` (${missingEmailCount} sin correo en Base Maestra)`
+              : '';
+            if (sentCount > 0) {
+              showNotification(
+                `Reunión guardada y recordatorio enviado por correo a ${sentCount} asistente(s)${extra}.`,
+                'success'
+              );
+            } else {
+              showNotification(
+                `Reunión guardada, pero no se pudo enviar el correo a los asistentes.`,
+                'warning'
+              );
+            }
+          } else {
+            showNotification(
+              data?.error || 'Reunión guardada, pero ocurrió un error al enviar los correos de citación.',
+              'warning'
+            );
+          }
+        })
+        .catch(() => {
+          showNotification(
+            'Reunión guardada, pero no fue posible conectar con el servidor de correo.',
+            'warning'
+          );
+        });
+    } else if (newMeetingAttendees.length > 0) {
+      showNotification(
+        'Reunión guardada. Los asistentes seleccionados no tienen correo registrado en la Base Maestra.',
+        'info'
+      );
+    }
 
     setTempCommitments([]);
     setNewMeetingDiscussion('');
@@ -598,133 +999,107 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
 
   return (
     <div className="space-y-4 animate-in fade-in">
-      
-      {/* ============================================================== */}
-      {/* 1. BANNER DE APLICABILIDAD Y DETERMINACIÓN NORMATIVA AUTOMÁTICA */}
-      {/* ============================================================== */}
-      <div className="bg-gradient-to-r from-emerald-900 via-teal-900 to-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg border border-emerald-700/40 relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-48 h-48 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
-        
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-          <div className="space-y-1.5 max-w-3xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-400/30 flex items-center gap-1">
-                <Shield className="w-3 h-3 text-emerald-300" />
-                Base Normativa: Dec. 1072/2015 Libro 2, Parte 2, Tít. 4, Cap. 6 • Res. 0312/2019 • Res. 2013/1986
+
+      {/* 1. Encabezado Corporativo AGAE — COPASST / Vigía SST */}
+      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+            <Users className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-black text-slate-900 tracking-tight">
+              {isCurrentVigia ? 'Vigía de Seguridad y Salud en el Trabajo (Vigía SST)' : 'Comité Paritario de SST (COPASST)'}
+            </h1>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Gestión del mecanismo de participación de los trabajadores en Seguridad y Salud en el Trabajo.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px]">
+              <span className="px-2 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                Estándares 1.1.6 y 1.1.7 • Res. 0312 de 2019
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 bg-white/10 rounded text-slate-300">
-                Población: {effectiveWorkerCount} trabajadores
+              <span className="px-2 py-0.5 rounded-full font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                Período {copasstState.periodStart.substring(0, 4)} – {copasstState.periodEnd.substring(0, 4)} ({copasstState.periodYears || 2} años)
               </span>
             </div>
+          </div>
+        </div>
 
-            <h1 className="text-lg sm:text-xl font-bold flex items-center gap-2 text-white">
-              {isCurrentVigia ? 'Vigía de Seguridad y Salud en el Trabajo' : 'Comité Paritario de SST (COPASST)'}
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/30 text-emerald-200 border border-emerald-400/40">
-                Periodo {copasstState.periodStart.substring(0, 4)} - {copasstState.periodEnd.substring(0, 4)} (2 Años)
-              </span>
-            </h1>
-
-            <p className="text-xs text-emerald-100/90 leading-relaxed">
-              <strong>Mecanismo de participación aplicable:</strong> {copasstState.ruleExplanation}
-            </p>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+            <Users className="w-5 h-5 text-emerald-700" />
+            <div>
+              <div className="text-[10px] font-bold text-slate-500 uppercase">Trabajadores activos</div>
+              <div className="text-lg font-black text-slate-900 leading-none">{effectiveWorkerCount}</div>
+            </div>
           </div>
 
-          {/* Selector de alternancia rápida para parametrización o prueba */}
-          <div className="flex flex-col sm:flex-row lg:flex-col items-start lg:items-end gap-2 shrink-0">
-            <div className="text-[10px] text-emerald-200 font-semibold uppercase tracking-wider">
-              Parametrización del Mecanismo:
-            </div>
-            <div className="bg-black/30 backdrop-blur-md p-1 rounded-xl border border-white/10 flex items-center gap-1 text-xs">
+          <div className="px-4 py-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-1">
+            <div className="text-[10px] font-bold text-slate-600 uppercase">Mecanismo aplicado</div>
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setCopasstMechanism('VIGIA_SST')}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${
-                  isCurrentVigia
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
-                }`}
+                onClick={() => {
+                  setCopasstMechanism('VIGIA_SST');
+                  setActiveTab('VIGIA');
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${isCurrentVigia ? 'bg-emerald-700 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200'}`}
               >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Vigía SST (&lt; 10)</span>
+                Vigía SST {isCurrentVigia ? '✓' : ''}
               </button>
-
               <button
                 type="button"
-                onClick={() => setCopasstMechanism('COPASST')}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5 ${
-                  !isCurrentVigia
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'text-slate-300 hover:text-white hover:bg-white/5'
-                }`}
+                onClick={() => {
+                  setCopasstMechanism('COPASST');
+                  if (activeTab === 'VIGIA') setActiveTab('ELECTION');
+                }}
+                className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${!isCurrentVigia ? 'bg-emerald-700 text-white shadow-xs' : 'bg-white text-slate-600 border border-slate-200'}`}
               >
-                <Users className="w-3.5 h-3.5" />
-                <span>COPASST (≥ 10)</span>
+                COPASST {!isCurrentVigia ? '✓' : ''}
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* ============================================================== */}
-      {/* 2. BARRA DE PESTAÑAS DEL MÓDULO */}
-      {/* ============================================================== */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-1.5 flex items-center gap-1 overflow-x-auto text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setActiveTab('DASHBOARD')}
-          className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-            activeTab === 'DASHBOARD'
-              ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-          }`}
-        >
-          <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Dashboard 360° & Indicadores</span>
-        </button>
-
+      {/* 2. Navegación por Etapas */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-1.5 flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
         {isCurrentVigia ? (
           <button
             type="button"
             onClick={() => setActiveTab('VIGIA')}
-            className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-              activeTab === 'VIGIA'
-                ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
+            className={`px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${activeTab === 'VIGIA'
+              ? 'bg-slate-900 text-white font-bold shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
           >
-            <UserCheck className="w-3.5 h-3.5 text-teal-600" />
-            <span>Designación & Actuaciones del Vigía</span>
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>Designación y Actuaciones del Vigía</span>
           </button>
         ) : (
           <>
             <button
               type="button"
               onClick={() => setActiveTab('ELECTION')}
-              className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-                activeTab === 'ELECTION'
-                  ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
+              className={`px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${activeTab === 'ELECTION'
+                ? 'bg-indigo-950 text-white font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
             >
-              <Vote className="w-3.5 h-3.5 text-teal-600" />
-              <span>Proceso Electoral & Votación</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700">
-                {copasstState.election.candidates.length}
+              <Vote className="w-3.5 h-3.5" />
+              <span>Proceso Electoral</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 font-bold">
+                {validCandidates.length}
               </span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('CONFORMATION')}
-              className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-                activeTab === 'CONFORMATION'
-                  ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`}
+              className={`px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${activeTab === 'CONFORMATION'
+                ? 'bg-indigo-950 text-white font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
             >
-              <Users className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Integrantes & Conformación</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+              <Users className="w-3.5 h-3.5" />
+              <span>Conformación</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 font-bold">
                 {copasstState.members.length}
               </span>
             </button>
@@ -734,71 +1109,67 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
         <button
           type="button"
           onClick={() => setActiveTab('MEETINGS')}
-          className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-            activeTab === 'MEETINGS'
-              ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-          }`}
+          className={`px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${activeTab === 'MEETINGS'
+            ? 'bg-indigo-950 text-white font-bold shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
         >
-          <Calendar className="w-3.5 h-3.5 text-orange-600" />
-          <span>Reuniones & Compromisos</span>
-          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-200 text-slate-700">
+          <Calendar className="w-3.5 h-3.5" />
+          <span>Reuniones y Actas</span>
+          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 font-bold">
             {copasstState.meetings.length}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab('FINDINGS')}
-          className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-            activeTab === 'FINDINGS'
-              ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-          }`}
+          onClick={() => setActiveTab('FUNCTIONING')}
+          className={`px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${activeTab === 'FUNCTIONING'
+            ? 'bg-indigo-950 text-white font-bold shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
         >
-          <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-          <span>Hallazgos & ACPM</span>
-          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-800 font-bold">
-            {copasstState.findings.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('TRAININGS')}
-          className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-            activeTab === 'TRAININGS'
-              ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-          }`}
-        >
-          <Award className="w-3.5 h-3.5 text-amber-600" />
-          <span>Capacitaciones (1.1.7)</span>
-          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 font-bold">
-            {copasstState.trainings.length}
-          </span>
+          <TrendingUp className="w-3.5 h-3.5" />
+          <span>Funcionamiento</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('DOCUMENTS')}
-          className={`px-3 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all ${
-            activeTab === 'DOCUMENTS'
-              ? 'bg-emerald-50 text-emerald-800 font-bold border border-emerald-200 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-          }`}
+          className={`px-4 py-2 rounded-lg flex items-center gap-1.5 shrink-0 transition-all cursor-pointer ${activeTab === 'DOCUMENTS'
+            ? 'bg-indigo-950 text-white font-bold shadow-xs'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
         >
-          <FileText className="w-3.5 h-3.5 text-blue-600" />
-          <span>Actas & Documentos Oficiales</span>
+          <FileText className="w-3.5 h-3.5" />
+          <span>Documentos</span>
         </button>
       </div>
+
+      {activeTab === 'FUNCTIONING' && (
+        <CopasstFunctioningPanel
+          copasstState={copasstState}
+          workers={workers}
+          trainings={trainingState?.planActivities || []}
+          inspectionsCount={(preventionControlsGlobalState?.safetyInspections || []).length}
+          acpmActions={(acpmActions || []).map(a => ({
+            id: a.id,
+            code: a.code,
+            description: a.correctiveAction || a.originEntityTitle || '',
+            source: a.originModule || '',
+            responsibleName: a.responsibleName,
+            status: a.status
+          }))}
+          onOpenTrainingsModule={() => setGlobalActiveTab('training')}
+          onOpenAcpmModule={() => setGlobalActiveTab('acpm')}
+          onPreviewAnnualReport={() => handlePreviewOfficialPdf('ANNUAL_REPORT')}
+          onDownloadAnnualReport={() => handleDownloadOfficialPdf('ANNUAL_REPORT')}
+        />
+      )}
 
       {/* ============================================================== */}
       {/* PESTAÑA 1: DASHBOARD 360° & INDICADORES DE GESTIÓN */}
       {/* ============================================================== */}
       {activeTab === 'DASHBOARD' && (
         <div className="space-y-4">
-          
+
           {/* Tarjetas de Métricas Clave */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-1">
@@ -856,7 +1227,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
 
           {/* Estado de conformación y miembros activos */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            
+
             {/* Columna Izquierda: Integrantes Actuales */}
             <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -948,11 +1319,10 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                             <span className="font-bold text-slate-900 text-xs truncate">
                               {worker.firstName} {worker.lastName}
                             </span>
-                            <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${
-                              isEmployer 
-                                ? 'bg-blue-50 text-blue-700 border-blue-200' 
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            }`}>
+                            <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${isEmployer
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}>
                               {isEmployer ? 'Empleador' : 'Trabajadores'}
                             </span>
                           </div>
@@ -962,9 +1332,8 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                           </div>
 
                           <div className="flex items-center gap-2 pt-0.5">
-                            <span className={`text-[10px] font-bold ${
-                              isPresident ? 'text-amber-700' : isSecretary ? 'text-teal-700' : 'text-slate-600'
-                            }`}>
+                            <span className={`text-[10px] font-bold ${isPresident ? 'text-amber-700' : isSecretary ? 'text-teal-700' : 'text-slate-600'
+                              }`}>
                               {member.role}
                             </span>
                             <span className="text-[10px] text-slate-400">• Activo</span>
@@ -1091,7 +1460,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       {/* ============================================================== */}
       {activeTab === 'VIGIA' && isCurrentVigia && (
         <div className="space-y-4">
-          
+
           {/* Tarjeta de Designación Oficial del Vigía */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1236,9 +1605,8 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                       <span className="font-semibold text-slate-900">
                         Fecha: {act.date}
                       </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.2 rounded ${
-                        act.status === 'CERRADO' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                      }`}>
+                      <span className={`text-[10px] font-bold px-2 py-0.2 rounded ${act.status === 'CERRADO' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                        }`}>
                         {act.status}
                       </span>
                     </div>
@@ -1271,209 +1639,612 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       {/* ============================================================== */}
       {/* PESTAÑA 3: PROCESO ELECTORAL COPASST (≥ 10 TRABAJADORES) */}
       {/* ============================================================== */}
-      {activeTab === 'ELECTION' && !isCurrentVigia && (
-        <div className="space-y-4">
-          
-          {/* Banner de estado de votación */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  copasstState.election.isClosed 
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
-                    : 'bg-blue-100 text-blue-800 border border-blue-300 animate-pulse'
-                }`}>
-                  {copasstState.election.isClosed ? 'Elecciones Finalizadas & Escrutadas' : 'Votaciones Abiertas'}
-                </span>
-                <span className="text-xs text-slate-600 font-mono">
-                  {copasstState.election.voterAuditLog.length} de {copasstState.election.totalEligibleVoters} votos emitidos
-                </span>
+      {activeTab === 'ELECTION' && !isCurrentVigia && (() => {
+        const eligibleCount = Math.max(effectiveWorkerCount, 0);
+        const votesSubmitted = (copasstState.election.voterAuditLog || []).length;
+        const pendingVoters = Math.max(eligibleCount - votesSubmitted, 0);
+        const participationPct = eligibleCount > 0 ? Math.min(100, Math.round((votesSubmitted / eligibleCount) * 100)) : 0;
+        const isClosed = Boolean(copasstState.election.isClosed);
+        const isVotingOpen = Boolean(copasstState.election.isVotingOpen || (localNominationsClosed && !isClosed));
+        const hasConformation = copasstState.members.some(m => m.party === 'TRABAJADORES') && Boolean(copasstState.conformationActDate);
+
+        const currentStageIndex = hasConformation
+          ? 5
+          : isClosed
+            ? 4
+            : isVotingOpen
+              ? 2
+              : validCandidates.length > 0 || copasstState.election.nominationStartDate
+                ? 1
+                : 0;
+
+        const stages = [
+          { label: 'Convocatoria', date: copasstState.election.convocationDate || 'Por definir' },
+          {
+            label: 'Postulación',
+            date: copasstState.election.nominationStartDate
+              ? `${copasstState.election.nominationStartDate}${copasstState.election.nominationEndDate ? ' – ' + copasstState.election.nominationEndDate : ''}`
+              : 'Abierta'
+          },
+          {
+            label: 'Votación',
+            date: copasstState.election.votingStartDate
+              ? `${copasstState.election.votingStartDate}${copasstState.election.votingEndDate ? ' – ' + copasstState.election.votingEndDate : ''}`
+              : 'Por iniciar'
+          },
+          { label: 'Escrutinio', date: copasstState.election.scrutinyDate || (isClosed ? copasstState.election.closedAt?.slice(0, 10) || 'Realizado' : 'Pendiente') },
+          { label: 'Resultados', date: copasstState.election.resultsPublished ? 'Publicados' : 'Pendiente' },
+          { label: 'Conformación', date: copasstState.conformationActDate || 'Pendiente' }
+        ];
+
+        const activeUrl = linkMode === 'postulacion' ? getNominationUrl() : getVotingUrl();
+
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+            {/* Columna Izquierda (2/3): Línea de progreso, Participación, Link y Candidatos */}
+            <div className="lg:col-span-2 space-y-4">
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Vote className="w-4 h-4 text-indigo-700" />
+                    <span>Proceso Electoral - Representantes de los Trabajadores</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => pullPublicNominationsFromServer(true)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Sincronizar postulaciones y votos</span>
+                  </button>
+                </div>
+
+                {/* Línea de Progreso de 6 Etapas */}
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-1">
+                  {stages.map((st, idx) => {
+                    const done = idx < currentStageIndex || (idx === 5 && hasConformation);
+                    const current = idx === currentStageIndex && !(idx === 5 && hasConformation);
+                    return (
+                      <div key={st.label} className="flex flex-col items-center text-center relative">
+                        <div
+                          className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-black border-2 transition-all ${done
+                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            : current
+                              ? 'bg-indigo-700 border-indigo-200 text-white ring-4 ring-indigo-100'
+                              : 'bg-slate-100 border-slate-200 text-slate-400'
+                            }`}
+                        >
+                          {done ? <Check className="w-4 h-4" /> : idx + 1}
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-900 mt-1.5">{st.label}</div>
+                        <div className="text-[10px] text-slate-500 truncate max-w-full">{st.date}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Banner Fase Actual + Acciones de Avance */}
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-black text-indigo-950">
+                      Fase actual: {stages[currentStageIndex]?.label}
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5">
+                      {isClosed
+                        ? 'La votación fue cerrada y el escrutinio quedó registrado en el sistema.'
+                        : isVotingOpen
+                          ? `El proceso de votación está activo.${copasstState.election.votingEndDate ? ' Fecha límite: ' + copasstState.election.votingEndDate : ''}`
+                          : 'Etapa de postulación activa. Comparte el enlace para que los trabajadores se inscriban.'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${isClosed
+                        ? 'bg-slate-200 text-slate-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                    >
+                      {isClosed ? 'Finalizado' : '● En curso'}
+                    </span>
+                    {!isClosed && !isVotingOpen && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setLocalNominationsClosed(true);
+                          updateCopasstProcessConfig({ nominationsClosed: true, isVotingOpen: true });
+                          await syncElectionToServer({ nominationsClosed: true, isVotingOpen: true, isClosed: false });
+                          setLinkMode('votacion');
+                          showNotification('Postulaciones cerradas y urna de votación abierta.', 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Abrir Votación
+                      </button>
+                    )}
+                    {!isClosed && isVotingOpen && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          closeCopasstElection();
+                          await syncElectionToServer({ nominationsClosed: true, isVotingOpen: false, isClosed: true });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Cerrar y Escrutar
+                      </button>
+                    )}
+                    {isClosed && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          reopenCopasstNominations();
+                          setLocalNominationsClosed(false);
+                          await syncElectionToServer({ nominationsClosed: false, isVotingOpen: false, isClosed: false });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        Nuevo Proceso / Reabrir
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Participación + Link de Postulación / Votación */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                    <div className="text-xs font-black text-slate-900">Participación</div>
+                    <div className="flex items-center gap-4">
+                      <div className="relative w-20 h-20 shrink-0">
+                        <svg viewBox="0 0 36 36" className="w-20 h-20 -rotate-90">
+                          <circle cx="18" cy="18" r="15.9" fill="none" stroke="#e2e8f0" strokeWidth="3.2" />
+                          <circle
+                            cx="18"
+                            cy="18"
+                            r="15.9"
+                            fill="none"
+                            stroke="#059669"
+                            strokeWidth="3.2"
+                            strokeDasharray={`${participationPct}, 100`}
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                        <div className="absolute inset-0 flex items-center justify-center text-sm font-black text-slate-900">
+                          {participationPct}%
+                        </div>
+                      </div>
+                      <div className="flex-1 space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Votantes habilitados</span>
+                          <span className="font-black text-slate-900">{eligibleCount}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-emerald-700 font-semibold">Votos emitidos</span>
+                          <span className="font-black text-emerald-700">{votesSubmitted}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-600">Pendientes por votar</span>
+                          <span className="font-black text-slate-900">{pendingVoters}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-black text-slate-900">
+                        {linkMode === 'postulacion' ? 'Link de postulación' : 'Link de votación'}
+                      </div>
+                      <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => setLinkMode('postulacion')}
+                          className={`px-2 py-0.5 rounded font-bold cursor-pointer ${linkMode === 'postulacion' ? 'bg-indigo-950 text-white' : 'text-slate-600'}`}
+                        >
+                          Postulación
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkMode('votacion')}
+                          className={`px-2 py-0.5 rounded font-bold cursor-pointer ${linkMode === 'votacion' ? 'bg-emerald-600 text-white' : 'text-slate-600'}`}
+                        >
+                          Votación
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        readOnly
+                        value={activeUrl}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-mono text-slate-700"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await syncElectionToServer(
+                            linkMode === 'votacion'
+                              ? { nominationsClosed: true, isVotingOpen: true, isClosed: false }
+                              : { nominationsClosed: false, isVotingOpen: false, isClosed: false }
+                          );
+                          navigator.clipboard?.writeText(activeUrl);
+                          showNotification('Enlace copiado y sincronizado con el servidor.', 'success');
+                        }}
+                        className="px-3 py-2 rounded-lg bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar enlace</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => shareCopasstLinkWhatsApp(linkMode)}
+                        className="px-3 py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Enviar por WhatsApp</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Tabla de Candidatos Postulados */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-black text-slate-900">
+                      Candidatos postulados ({validCandidates.length})
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      {!isClosed && (
+                        <button
+                          type="button"
+                          onClick={() => setIsVoteModalOpen(true)}
+                          className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
+                        >
+                          Votar en Urna Local
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsCandidateModalOpen(true)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Registrar postulación</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-3">Candidato</th>
+                          <th className="py-2.5 px-3">Cargo</th>
+                          <th className="py-2.5 px-3">Área</th>
+                          <th className="py-2.5 px-3 text-center">Votos</th>
+                          <th className="py-2.5 px-3 text-right">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {validCandidates.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-6 px-4 text-center text-slate-500">
+                              No hay candidatos postulados aún. Comparte el enlace de postulación o registra un candidato desde Base Maestra.
+                            </td>
+                          </tr>
+                        ) : (
+                          validCandidates.map(c => {
+                            const w = workers.find(wk => wk.id === c.workerId);
+                            const name = w ? `${w.firstName} ${w.lastName}`.trim() : (c.workerName || c.workerId);
+                            return (
+                              <tr key={c.id} className="hover:bg-slate-50/70">
+                                <td className="py-2.5 px-3 font-bold text-slate-900">{name}</td>
+                                <td className="py-2.5 px-3 text-slate-600">{w?.position || 'Por definir'}</td>
+                                <td className="py-2.5 px-3 text-slate-600">{w?.area || c.area || 'General'}</td>
+                                <td className="py-2.5 px-3 text-center font-black text-slate-900">{c.votesCount || 0}</td>
+                                <td className="py-2.5 px-3 text-right">
+                                  <span
+                                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${c.isElected
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                      }`}
+                                  >
+                                    {c.isElected ? `Elegido (${c.electedRole || 'REP'})` : '✓ Postulado'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Elección Democrática de Representantes de los Trabajadores ante el COPASST
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Voto secreto y universal. Validación estricta contra censo de trabajadores de la Base Maestra.
-              </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              {!copasstState.election.isClosed ? (
-                <>
+            {/* Columna Derecha (1/3): Información del Proceso, Documentos y Guardado Real en BD */}
+            <div className="space-y-4">
+              {/* Información del Proceso */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-indigo-700" />
+                    <span>Información del Proceso</span>
+                  </h3>
                   <button
                     type="button"
-                    onClick={() => setIsVoteModalOpen(true)}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition-all"
+                    onClick={() => {
+                      setCfgPeriodStart(copasstState.periodStart || '');
+                      setCfgPeriodEnd(copasstState.periodEnd || '');
+                      setCfgConvDate(copasstState.election.convocationDate || '');
+                      setCfgNomStart(copasstState.election.nominationStartDate || '');
+                      setCfgNomEnd(copasstState.election.nominationEndDate || '');
+                      setCfgVoteStart(copasstState.election.votingStartDate || '');
+                      setCfgVoteEnd(copasstState.election.votingEndDate || '');
+                      setCfgScrutinyDate(copasstState.election.scrutinyDate || '');
+                      setIsProcessConfigOpen(!isProcessConfigOpen);
+                    }}
+                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+                    title="Editar fechas y período"
                   >
-                    <Vote className="w-3.5 h-3.5" />
-                    <span>Urna de Votación (Simular Voto)</span>
+                    <Pencil className="w-3.5 h-3.5" />
                   </button>
+                </div>
 
+                {isProcessConfigOpen ? (
+                  <div className="space-y-2 text-xs pt-1">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Inicio Período</label>
+                        <input type="date" value={cfgPeriodStart} onChange={e => setCfgPeriodStart(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Fin Período</label>
+                        <input type="date" value={cfgPeriodEnd} onChange={e => setCfgPeriodEnd(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Convocatoria</label>
+                        <input type="date" value={cfgConvDate} onChange={e => setCfgConvDate(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Escrutinio</label>
+                        <input type="date" value={cfgScrutinyDate} onChange={e => setCfgScrutinyDate(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Inicio Postulación</label>
+                        <input type="date" value={cfgNomStart} onChange={e => setCfgNomStart(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Cierre Postulación</label>
+                        <input type="date" value={cfgNomEnd} onChange={e => setCfgNomEnd(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Inicio Votación</label>
+                        <input type="date" value={cfgVoteStart} onChange={e => setCfgVoteStart(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600">Cierre Votación</label>
+                        <input type="date" value={cfgVoteEnd} onChange={e => setCfgVoteEnd(e.target.value)} className="w-full px-2 py-1 border rounded-lg" />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-1.5 pt-1">
+                      <button type="button" onClick={() => setIsProcessConfigOpen(false)} className="px-2.5 py-1 rounded border text-slate-600">Cancelar</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateCopasstProcessConfig({
+                            periodStart: cfgPeriodStart,
+                            periodEnd: cfgPeriodEnd,
+                            convocationDate: cfgConvDate,
+                            nominationStartDate: cfgNomStart,
+                            nominationEndDate: cfgNomEnd,
+                            votingStartDate: cfgVoteStart,
+                            votingEndDate: cfgVoteEnd,
+                            scrutinyDate: cfgScrutinyDate
+                          });
+                          setIsProcessConfigOpen(false);
+                        }}
+                        className="px-3 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                      >
+                        Guardar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between py-1 border-b border-slate-100">
+                      <span className="text-slate-600">Período del comité</span>
+                      <span className="font-bold text-slate-900">
+                        {copasstState.periodStart.slice(0, 4)} – {copasstState.periodEnd.slice(0, 4)} ({copasstState.periodYears || 2} años)
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-slate-100">
+                      <span className="text-slate-600">Fecha de convocatoria</span>
+                      <span className="font-bold text-slate-900">{copasstState.election.convocationDate || 'Por definir'}</span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-slate-100">
+                      <span className="text-slate-600">Cierre de postulaciones</span>
+                      <span className="font-bold text-slate-900">{copasstState.election.nominationEndDate || 'Por definir'}</span>
+                    </div>
+                    <div className="flex justify-between py-1">
+                      <span className="text-slate-600">Votación</span>
+                      <span className="font-bold text-slate-900">
+                        {copasstState.election.votingStartDate
+                          ? `${copasstState.election.votingStartDate}${copasstState.election.votingEndDate ? ' – ' + copasstState.election.votingEndDate : ''}`
+                          : 'Por definir'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Documentos del Proceso */}
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-indigo-700" />
+                    <span>Documentos del Proceso</span>
+                  </h3>
                   <button
                     type="button"
-                    onClick={closeCopasstElection}
-                    className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs transition-colors"
+                    onClick={() => setActiveTab('DOCUMENTS')}
+                    className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
                   >
-                    Cerrar Elección
+                    Ver expediente
                   </button>
-                </>
-              ) : (
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  {(copasstState.hybridDocuments || []).slice(0, 3).map(hdoc => (
+                    <div key={hdoc.id} className="p-2 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 truncate">{hdoc.title}</div>
+                        <div className="text-[10px] text-slate-500">{hdoc.code} • {hdoc.version} • {hdoc.status}</div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setHybridModalDoc(hdoc)}
+                          className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"
+                          title="Abrir / Exportar"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`¿Eliminar el documento "${hdoc.title}" (${hdoc.code} • ${hdoc.version}) del expediente?`)) {
+                              deleteCopasstHybridDocument(hdoc.id);
+                              showNotification(`Documento "${hdoc.title}" eliminado del expediente.`, 'info');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer shrink-0"
+                          title="Eliminar documento"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {(copasstState.uploadedDocuments || []).slice(0, 3).map(udoc => (
+                    <div key={udoc.id} className="p-2 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-800 truncate">{udoc.name}</div>
+                        <div className="text-[10px] text-slate-500">{udoc.date} • {udoc.fileSize || 'Archivo'}</div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <a
+                          href={udoc.dataUrl}
+                          download={udoc.name}
+                          className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 shrink-0"
+                          title="Descargar"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`¿Eliminar el archivo adjunto "${udoc.name}"?`)) {
+                              removeCopasstUploadedDocument(udoc.id);
+                              showNotification(`Archivo "${udoc.name}" eliminado.`, 'info');
+                            }
+                          }}
+                          className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer shrink-0"
+                          title="Eliminar archivo"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {(copasstState.hybridDocuments || []).length === 0 && (copasstState.uploadedDocuments || []).length === 0 && (
+                    <div className="text-[11px] text-slate-500 py-2 text-center border border-dashed border-slate-200 rounded-xl">
+                      Sin documentos adjuntos aún en este período.
+                    </div>
+                  )}
+                </div>
+
+                <input
+                  ref={processFileInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      addCopasstUploadedDocument({
+                        id: `updoc-${Date.now()}`,
+                        name: file.name,
+                        category: 'PROCESO_ELECTORAL',
+                        date: new Date().toISOString().slice(0, 10),
+                        periodStart: copasstState.periodStart,
+                        periodEnd: copasstState.periodEnd,
+                        fileType: file.type || 'application/octet-stream',
+                        fileSize: `${Math.max(1, Math.round(file.size / 1024))} KB`,
+                        dataUrl: String(reader.result || '')
+                      });
+                    };
+                    reader.readAsDataURL(file);
+                    e.target.value = '';
+                  }}
+                />
                 <button
                   type="button"
-                  onClick={() => {
-                    setSelectedDocumentToView('ELECTION_RESULTS');
-                    setActiveTab('DOCUMENTS');
-                  }}
-                  className="px-3.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs shadow-2xs flex items-center gap-1.5"
+                  onClick={() => processFileInputRef.current?.click()}
+                  className="w-full py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <FileText className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Ver Acta Oficial de Escrutinio</span>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Cargar documento</span>
                 </button>
-              )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setIsCandidateModalOpen(true)}
-                className="px-3 py-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs border border-teal-200 transition-colors flex items-center gap-1"
+              {/* Estado Real de Persistencia en Base de Datos */}
+              <div
+                className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${copasstSyncStatus.status === 'ERROR'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : copasstSyncStatus.status === 'SAVING'
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  }`}
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Postular Candidato</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Candidatos Postulados */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                <Users className="w-3.5 h-3.5 text-teal-600" />
-                Candidatos Oficiales Postulados ({copasstState.election.candidates.length})
-              </h3>
-              <span className="text-[11px] text-slate-500">
-                Página pública disponible para votación de empleados
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-              {copasstState.election.candidates.map(candidate => {
-                const worker = workers.find(w => w.id === candidate.workerId);
-                if (!worker) return null;
-
-                return (
-                  <div
-                    key={candidate.id}
-                    className={`p-4 rounded-xl border transition-all ${
-                      candidate.isElected
-                        ? 'bg-emerald-50/70 border-emerald-300 shadow-xs'
-                        : 'bg-white border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={worker.photoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80'}
-                        alt={worker.firstName}
-                        className="w-12 h-12 rounded-full object-cover border-2 border-teal-400 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-bold text-slate-900 text-xs truncate">
-                          {worker.firstName} {worker.lastName}
-                        </div>
-                        <div className="text-[11px] text-slate-600 truncate">
-                          {worker.position}
-                        </div>
-                        <div className="text-[10px] text-slate-500">
-                          {worker.area}
-                        </div>
-                      </div>
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+                  <div className="text-xs">
+                    <div className="font-black">
+                      {copasstSyncStatus.status === 'ERROR'
+                        ? 'Error al guardar en base de datos'
+                        : copasstSyncStatus.status === 'SAVING'
+                          ? 'Guardando en base de datos...'
+                          : 'Información guardada'}
                     </div>
-
-                    <p className="text-[11px] text-slate-600 italic mt-2.5 p-2 rounded bg-slate-50 border border-slate-100">
-                      "{candidate.proposalBrief || 'Compromiso con el bienestar y seguridad.'}"
-                    </p>
-
-                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-900 font-mono">
-                          {candidate.votesCount} votos
-                        </span>
-                        <span className="text-[10px] text-slate-500">
-                          ({copasstState.election.voterAuditLog.length > 0 
-                            ? Math.round((candidate.votesCount / copasstState.election.voterAuditLog.length) * 100) 
-                            : 0}%)
-                        </span>
-                      </div>
-
-                      {candidate.isElected && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-200 text-emerald-800 border border-emerald-300">
-                          Electo ({candidate.electedRole})
-                        </span>
-                      )}
+                    <div className="text-[11px] opacity-90 mt-0.5">
+                      {copasstSyncStatus.status === 'ERROR'
+                        ? copasstSyncStatus.error || 'No se pudo confirmar la operación en el servidor.'
+                        : `El proceso y los registros se mantienen en la base de datos, incluso si recargas la página.${copasstSyncStatus.lastSavedAt ? ' (' + copasstSyncStatus.lastSavedAt + ')' : ''}`}
                     </div>
                   </div>
-                );
-              })}
+                </div>
+                <Database className="w-5 h-5 shrink-0 opacity-70" />
+              </div>
             </div>
           </div>
-
-          {/* Enlace público y auditoría de votación */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            
-            {/* Tarjeta de Enlace Público Electoral */}
-            <div className="bg-slate-900 text-white rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-                <ExternalLink className="w-4 h-4" />
-                <span>Página Pública Electoral (Sin Login Requerido)</span>
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Los trabajadores pueden votar desde sus teléfonos móviles o estaciones compartidas sin requerir usuario ni contraseña de AGAE SOLUTIONS.
-              </p>
-              <div className="p-2.5 rounded-lg bg-black/40 border border-white/10 font-mono text-xs text-emerald-300 truncate">
-                https://agae.app/elecciones-copasst/{copasstState.election.publicVotingUrlToken}
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsVoteModalOpen(true)}
-                className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors"
-              >
-                Abrir Urna de Votación Simil-Pública
-              </button>
-            </div>
-
-            {/* Auditoría Inmutable del Proceso */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                <span className="text-xs font-bold text-slate-900 uppercase">
-                  Control de Participación & Secreto del Voto
-                </span>
-                <span className="text-[10px] text-slate-500 font-mono">
-                  {copasstState.election.voterAuditLog.length} registros
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-600">
-                El sistema valida que cada cédula vote una sola vez, separando técnicamente la identidad del votante del secreto de su elección.
-              </p>
-              <div className="max-h-28 overflow-y-auto divide-y divide-slate-100 text-[11px]">
-                {copasstState.election.voterAuditLog.map((log, idx) => (
-                  <div key={idx} className="py-1 flex items-center justify-between text-slate-600">
-                    <span className="font-mono">Doc: {log.voterDocNumber.replace(/(\d{3})\d{3}(\d{3})/, '$1***$2')}</span>
-                    <span className="text-[10px] text-slate-400">{log.votedAt}</span>
-                    <span className="text-[10px] text-emerald-700 font-semibold">Votó ✓</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-          </div>
-
-        </div>
-      )}
+        );
+      })()}
 
       {/* ============================================================== */}
       {/* PESTAÑA 4: INTEGRANTES & CONFORMACIÓN COPASST */}
       {/* ============================================================== */}
       {activeTab === 'CONFORMATION' && !isCurrentVigia && (
         <div className="space-y-4">
-          
+
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
@@ -1511,7 +2282,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
 
             {/* Cuadro de Integrantes Paritarios */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              
+
               {/* Representantes del Empleador */}
               <div className="p-4 rounded-xl bg-blue-50/40 border border-blue-200 space-y-3">
                 <div className="flex items-center justify-between border-b border-blue-200 pb-1.5">
@@ -1562,6 +2333,57 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
                     {copasstState.members.filter(m => m.party === 'TRABAJADORES').length} miembros
                   </span>
+                </div>
+
+                {/* Enlace público por WhatsApp para postulación con cédula y posterior votación */}
+                <div className="p-3 rounded-lg bg-white border border-emerald-200 space-y-2">
+                  <div className="text-[11px] text-slate-700">
+                    Comparte el enlace público por <strong>WhatsApp</strong> para que los trabajadores se postulen ingresando su <strong>cédula</strong> y luego participen en la votación:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => shareCopasstLinkWhatsApp('postulacion')}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Enviar Postulación por WhatsApp</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        reopenCopasstNominations();
+                        setLocalNominationsClosed(false);
+                        await syncElectionToServer({ nominationsClosed: false, isVotingOpen: false, isClosed: false });
+                        navigator.clipboard?.writeText(getNominationUrl());
+                        showNotification('Enlace de postulación copiado al portapapeles', 'success');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Copiar Enlace Postulación</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        reopenCopasstNominations();
+                        setLocalNominationsClosed(false);
+                        setIsCandidateModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Postular Candidato</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('ELECTION')}
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Vote className="w-3.5 h-3.5" />
+                      <span>Ir a Proceso Electoral ({validCandidates.length})</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -1625,7 +2447,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       {/* ============================================================== */}
       {activeTab === 'MEETINGS' && (
         <div className="space-y-4">
-          
+
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
@@ -1673,19 +2495,34 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedMeetingForDoc(meeting);
-                          setSelectedDocumentToView('MEETING_ACT');
-                          setIsEditingDoc(true);
-                          setActiveTab('DOCUMENTS');
-                        }}
-                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 transition-all"
+                        onClick={() => setTouchSigMeetingId(meeting.id)}
+                        className="px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
                       >
-                        <Edit3 className="w-3 h-3 text-slate-500" />
-                        <span>Editar Acta</span>
+                        <PenTool className="w-3 h-3" />
+                        <span>Firma Táctil ({signedCount}/{totalSigs})</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadOfficialPdf('MEETING_ACT', meeting, 'DIGITAL_BOARD')}
+                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow-xs transition-all cursor-pointer"
+                        title="Descargar PDF con firmas registradas en el tablero"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>PDF Digital</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadOfficialPdf('MEETING_ACT', meeting, 'MANUAL_PRINT')}
+                        className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                        title="Descargar PDF con espacios para imprimir y firmar a mano"
+                      >
+                        <Printer className="w-3 h-3" />
+                        <span>PDF Manual</span>
                       </button>
 
                       <button
@@ -1696,9 +2533,9 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                           setIsEditingDoc(false);
                           setActiveTab('DOCUMENTS');
                         }}
-                        className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 shadow-xs transition-all"
+                        className="px-2.5 py-1 rounded bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer"
                       >
-                        <FileText className="w-3 h-3 text-white" />
+                        <FileText className="w-3 h-3" />
                         <span>Ver / Imprimir Acta</span>
                       </button>
                     </div>
@@ -1723,78 +2560,6 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                         <p className="text-[11px] italic">{meeting.customObservations}</p>
                       </div>
                     )}
-
-                    {/* Firmas paritarias de TODO el COPASST */}
-                    <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
-                            <PenTool className="w-3.5 h-3.5 text-indigo-600" />
-                            Firmas Paritarias de Todos los Integrantes del COPASST:
-                          </span>
-                          <span className={`text-[10px] px-2 py-0.2 rounded-full font-bold ${
-                            isAllSigned
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : 'bg-amber-100 text-amber-800 border border-amber-300'
-                          }`}>
-                            {signedCount}/{totalSigs || copasstState.members.length} Firmados
-                          </span>
-                        </div>
-
-                        {!isAllSigned && (
-                          <button
-                            type="button"
-                            onClick={() => signMeetingAllMembers(meeting.id)}
-                            className="text-[10px] px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200 flex items-center gap-1 transition-all"
-                          >
-                            <CheckSquare className="w-3 h-3" />
-                            <span>Firmar por Todos (Comité Reunido)</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Lista de firmas individuales */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
-                        {allSigs.map(sig => (
-                          <div
-                            key={sig.workerId}
-                            className={`p-2 rounded-lg border text-[11px] flex flex-col justify-between transition-all ${
-                              sig.signed
-                                ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
-                                : 'bg-white border-amber-200 text-slate-800'
-                            }`}
-                          >
-                            <div>
-                              <div className="font-bold truncate text-xs">{sig.memberName}</div>
-                              <div className="text-[10px] text-slate-500 font-medium">
-                                {sig.role} • <span className="font-semibold text-slate-600">{sig.party}</span>
-                              </div>
-                            </div>
-
-                            <div className="mt-2 pt-1.5 border-t border-slate-200/60 flex items-center justify-between">
-                              {sig.signed ? (
-                                <div className="space-y-0.5">
-                                  <span className="text-[9px] font-bold text-emerald-700 flex items-center gap-0.5">
-                                    <Check className="w-3 h-3" /> Firmado (Ley 527)
-                                  </span>
-                                  <div className="text-[9px] font-mono text-slate-400 truncate max-w-[120px]">
-                                    {sig.signatureToken}
-                                  </div>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => signMeetingMember(meeting.id, sig.workerId)}
-                                  className="w-full text-center px-2 py-1 rounded bg-amber-500 hover:bg-amber-600 text-white font-bold text-[10px] shadow-2xs transition-all"
-                                >
-                                  ✍️ Firmar Ahora
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
 
                     {/* Soporte Digital de Acta Física Escaneada */}
                     <div className="p-3 rounded-xl bg-blue-50/40 border border-blue-200 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1860,11 +2625,10 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                                 </div>
                               </div>
 
-                              <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${
-                                com.status === 'CUMPLIDO'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}>
+                              <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${com.status === 'CUMPLIDO'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                                }`}>
                                 {com.status}
                               </span>
                             </div>
@@ -1886,7 +2650,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       {/* ============================================================== */}
       {activeTab === 'FINDINGS' && (
         <div className="space-y-4">
-          
+
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
@@ -1963,7 +2727,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       {/* ============================================================== */}
       {activeTab === 'TRAININGS' && (
         <div className="space-y-4">
-          
+
           {/* Banner de Interconexión Normativa sin Duplicidad */}
           <div className="p-3.5 rounded-xl bg-gradient-to-r from-amber-50 via-amber-100/40 to-slate-50 border border-amber-300 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
             <div className="flex items-start gap-2.5">
@@ -2080,766 +2844,208 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       )}
 
       {/* ============================================================== */}
-      {/* PESTAÑA 8: ACTAS & DOCUMENTOS OFICIALES */}
+      {/* PESTAÑA 8: CENTRO DOCUMENTAL HÍBRIDO (AGAE + WORD + PDF + FIRMA) */}
       {/* ============================================================== */}
-      {activeTab === 'DOCUMENTS' && (
-        <div className="space-y-4">
-          
-          {/* Selector de Documentos Oficiales */}
-          <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center gap-2 text-xs">
-            {isCurrentVigia ? (
-              <button
-                type="button"
-                onClick={() => setSelectedDocumentToView('VIGIA_DESIGNATION')}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                  selectedDocumentToView === 'VIGIA_DESIGNATION'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                Carta de Designación del Vigía SST
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDocumentToView('CONFORMATION')}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                    selectedDocumentToView === 'CONFORMATION'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  Acta de Conformación del COPASST
-                </button>
+      {activeTab === 'DOCUMENTS' && (() => {
+        const availableTemplates = getTemplatesForMechanism(copasstState.mechanismType);
+        const periodDocs = (copasstState.hybridDocuments || []).filter(
+          d => d.periodStart === copasstState.periodStart && d.periodEnd === copasstState.periodEnd
+        );
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedDocumentToView('INSTALLATION')}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                    selectedDocumentToView === 'INSTALLATION'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  Acta de Instalación
-                </button>
+        const openTemplateBuilder = (tplDocType: string, tplCode: string, tplTitle: string) => {
+          const targetMeeting =
+            tplDocType === 'MEETING_ACT' || tplDocType === 'ATTENDANCE_RECORD'
+              ? selectedMeetingForDoc || copasstState.meetings[0] || null
+              : null;
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedDocumentToView('ELECTION_RESULTS')}
-                  className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                    selectedDocumentToView === 'ELECTION_RESULTS'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  Acta de Escrutinio y Resultados Electorales
-                </button>
-              </>
-            )}
+          if ((tplDocType === 'MEETING_ACT' || tplDocType === 'ATTENDANCE_RECORD') && !targetMeeting) {
+            showNotification('No existen reuniones registradas. Registra una reunión real antes de generar su acta.', 'warning');
+            return;
+          }
 
-            {copasstState.meetings.map(m => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setSelectedMeetingForDoc(m);
-                  setSelectedDocumentToView('MEETING_ACT');
-                }}
-                className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
-                  selectedDocumentToView === 'MEETING_ACT' && selectedMeetingForDoc?.id === m.id
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                Acta {m.actaCode}
-              </button>
-            ))}
-          </div>
+          const existing = periodDocs.find(
+            d => d.docType === tplDocType && (!targetMeeting || d.meetingId === targetMeeting.id)
+          );
+          if (existing) {
+            setHybridModalDoc(existing);
+            return;
+          }
 
-          {/* Visor Oficial Imprimible en Formato Membretado */}
-          <div className="bg-white rounded-2xl border border-slate-300 shadow-lg p-6 sm:p-10 max-w-4xl mx-auto space-y-6 text-slate-800">
-            
-            {/* Membrete Oficial */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b-2 border-slate-800 pb-4 gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 bg-emerald-700 text-white rounded-xl flex items-center justify-center font-bold text-xl shadow-sm">
-                  AG
-                </div>
+          const now = new Date().toISOString();
+          const structuredDraft = buildCopasstStructuredDraft({
+            docType: tplDocType,
+            organization,
+            copasstState,
+            workers,
+            meeting: targetMeeting
+          });
+          const newDoc: CopasstHybridDocument = {
+            id: `hdoc-${tplDocType}-${targetMeeting?.id || 'general'}-${Date.now()}`,
+            docType: tplDocType,
+            committeeType: copasstState.mechanismType,
+            code: tplDocType === 'MEETING_ACT' && targetMeeting?.actaCode ? targetMeeting.actaCode : tplCode,
+            version: 'V001',
+            versionNumber: 1,
+            status: 'BORRADOR',
+            periodStart: copasstState.periodStart,
+            periodEnd: copasstState.periodEnd,
+            meetingId: targetMeeting?.id,
+            title: targetMeeting && (tplDocType === 'MEETING_ACT' || tplDocType === 'ATTENDANCE_RECORD')
+              ? `${tplTitle} — ${targetMeeting.actaCode}`
+              : tplTitle,
+            date: targetMeeting?.date || new Date().toISOString().slice(0, 10),
+            sections: structuredDraft.sections,
+            structuredSections: structuredDraft.structuredSections,
+            signatures: [],
+            previousVersions: [],
+            createdAt: now,
+            updatedAt: now
+          };
+          saveCopasstHybridDocument(newDoc);
+          setHybridModalDoc(newDoc);
+        };
+
+        return (
+          <div className="space-y-4">
+            {/* Expediente del Período */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-extrabold text-base sm:text-lg text-slate-900 leading-tight">
-                    {organization.name}
+                  <h2 className="text-sm font-black text-slate-900">
+                    Expediente Documental Híbrido — {isCurrentVigia ? 'Vigía SST' : 'COPASST'} ({copasstState.periodStart.slice(0, 4)} – {copasstState.periodEnd.slice(0, 4)})
                   </h2>
-                  <div className="text-xs text-slate-600">
-                    NIT: {organization.nit} • Actividad Económica: {organization.economicActivity}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Sistema de Gestión de la Seguridad y Salud en el Trabajo (SG-SST)
-                  </div>
+                  <p className="text-xs text-slate-500">
+                    Construye borradores con datos reales del proceso, edítalos en AGAE, fírmalos electrónicamente (con bloqueo de versión) o expórtalos a Word editable y PDF final.
+                  </p>
                 </div>
-              </div>
-
-              <div className="text-right text-xs">
-                <div className="font-mono font-bold text-slate-900">
-                  {selectedDocumentToView === 'VIGIA_DESIGNATION' && 'DOC-SST-VIGIA-01'}
-                  {selectedDocumentToView === 'CONFORMATION' && (copasstState.conformationActNumber || 'ACTA-CONF-COP-2025-01')}
-                  {selectedDocumentToView === 'INSTALLATION' && 'ACTA-INST-COP-2025-01'}
-                  {selectedDocumentToView === 'ELECTION_RESULTS' && 'ACTA-ESCRUTINIO-2025'}
-                  {selectedDocumentToView === 'MEETING_ACT' && (selectedMeetingForDoc?.actaCode || 'ACTA-ORD-01')}
-                </div>
-                <div className="text-slate-500 text-[10px]">Versión: 02 • Vigencia: 2025-2027</div>
-                <div className="flex items-center gap-1.5 mt-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isEditingDoc) {
-                        if (selectedDocumentToView === 'MEETING_ACT' && selectedMeetingForDoc) {
-                          setEditableMeetingDiscussion(selectedMeetingForDoc.discussionSummary || '');
-                          setEditableMeetingCustomObs(selectedMeetingForDoc.customObservations || '');
-                          setEditableMeetingRecommendations(selectedMeetingForDoc.recommendations?.join('\n') || '');
-                          setEditableMeetingDecisions(selectedMeetingForDoc.decisions?.join('\n') || '');
-                        } else if (selectedDocumentToView === 'CONFORMATION') {
-                          setEditableDocText(copasstState.documentNotes?.CONFORMATION || '');
-                        } else if (selectedDocumentToView === 'INSTALLATION') {
-                          setEditableDocText(copasstState.documentNotes?.INSTALLATION || '');
-                        } else if (selectedDocumentToView === 'ELECTION_RESULTS') {
-                          setEditableDocText(copasstState.documentNotes?.ELECTION || '');
-                        } else if (selectedDocumentToView === 'VIGIA_DESIGNATION') {
-                          setEditableDocText(copasstState.documentNotes?.VIGIA || '');
-                        }
-                      }
-                      setIsEditingDoc(!isEditingDoc);
-                    }}
-                    className={`px-2.5 py-1 rounded font-bold text-xs border flex items-center gap-1 transition-all ${
-                      isEditingDoc
-                        ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-xs'
-                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                    }`}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>{isEditingDoc ? 'Cancelar Edición' : 'Editar / Agregar Notas'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 inline-flex items-center gap-1"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Imprimir / PDF</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Banner de Modo de Edición Activo */}
-            {isEditingDoc && (
-              <div className="p-3 bg-amber-50 border-2 border-amber-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between text-xs text-amber-900 gap-2 animate-in fade-in">
-                <div className="flex items-center gap-2">
-                  <Edit3 className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>
-                    <strong>Modo de Edición Activo:</strong> El Líder SST o integrantes del COPASST pueden agregar observaciones, cláusulas, conclusiones o temas extraordinarios al documento oficial.
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingDoc(false)}
-                    className="px-2.5 py-1 bg-white border border-slate-300 rounded text-slate-700 hover:bg-slate-50 font-semibold"
-                  >
-                    Descartar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveDocEdits}
-                    className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-bold flex items-center gap-1 shadow-sm"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>Guardar Cambios</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Contenido según tipo de documento seleccionado */}
-            {selectedDocumentToView === 'VIGIA_DESIGNATION' && (
-              <div className="space-y-4 text-xs leading-relaxed">
-                <h3 className="text-sm font-bold text-center text-slate-900 uppercase">
-                  CARTA OFICIAL DE ASIGNACIÓN Y DESIGNACIÓN DEL VIGÍA DE SEGURIDAD Y SALUD EN EL TRABAJO
-                </h3>
-
-                <p>
-                  En cumplimiento del <strong>Decreto 1072 de 2015</strong> (Libro 2, Parte 2, Título 4, Capítulo 6, Artículo 2.2.4.6.8 Parágrafo 2) y la <strong>Resolución 0312 de 2019</strong>, la Gerencia General de <strong>{organization.name}</strong> procede a efectuar la designación formal del Vigía de Seguridad y Salud en el Trabajo.
-                </p>
-
-                {(() => {
-                  const vigiaWorker = workers.find(w => w.id === copasstState.vigiaProfile?.workerId);
-                  return (
-                    <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                      <div><strong>Trabajador Designado:</strong> {vigiaWorker?.firstName} {vigiaWorker?.lastName}</div>
-                      <div><strong>Documento de Identidad:</strong> {vigiaWorker?.docType} {vigiaWorker?.docNumber}</div>
-                      <div><strong>Cargo:</strong> {vigiaWorker?.position} • <strong>Área:</strong> {vigiaWorker?.area}</div>
-                      <div><strong>Periodo de Designación:</strong> 2 años ({copasstState.vigiaProfile?.appointmentDate} al {copasstState.vigiaProfile?.termEndDate})</div>
-                    </div>
-                  );
-                })()}
-
-                <div className="space-y-1">
-                  <strong>Funciones y Responsabilidades Principales:</strong>
-                  <ul className="list-disc pl-5 space-y-0.5 text-slate-700">
-                    <li>Participar en las actividades de promoción, divulgación e información sobre seguridad y salud en el trabajo.</li>
-                    <li>Visitar e inspeccionar periódicamente los lugares de trabajo e informar sobre condiciones de peligro.</li>
-                    <li>Servir como organismo de coordinación y enlace entre el empleador y los trabajadores.</li>
-                    <li>Participar activamente en la investigación de incidentes y accidentes de trabajo (Resolución 1401 de 2007).</li>
-                  </ul>
-                </div>
-
-                {/* Sección Editable de Cláusulas y Notas Adicionales */}
-                {isEditingDoc ? (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1">
-                    <label className="font-bold text-amber-900 block">Observaciones y Cláusulas Adicionales del Empleador / SST:</label>
-                    <textarea
-                      rows={3}
-                      value={editableDocText}
-                      onChange={(e) => setEditableDocText(e.target.value)}
-                      placeholder="Ingrese acuerdos específicos sobre horas de dedicación, recursos asignados o compromisos de la alta dirección..."
-                      className="w-full p-2 bg-white border border-amber-300 rounded text-xs text-slate-800"
-                    />
-                  </div>
-                ) : copasstState.documentNotes?.VIGIA ? (
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-800">Cláusulas / Observaciones Especiales Registradas:</div>
-                    <p className="text-slate-700 whitespace-pre-line">{copasstState.documentNotes.VIGIA}</p>
-                  </div>
-                ) : null}
-
-                {/* Firmas */}
-                <div className="grid grid-cols-2 gap-8 pt-8 border-t border-slate-200">
-                  <div className="text-center space-y-1">
-                    <div className="font-script text-lg text-emerald-800">Fernando Ortiz Salazar</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">{organization.name}</div>
-                    <div className="text-[10px] text-slate-500">Representante Legal (Firma Electrónica)</div>
-                  </div>
-
-                  <div className="text-center space-y-1">
-                    <div className="font-script text-lg text-emerald-800">
-                      {workers.find(w => w.id === copasstState.vigiaProfile?.workerId)?.firstName} {workers.find(w => w.id === copasstState.vigiaProfile?.workerId)?.lastName}
-                    </div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Vigía de SST Designado</div>
-                    <div className="text-[10px] text-slate-500">Aceptación y Compromiso (Firma Electrónica)</div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {selectedDocumentToView === 'CONFORMATION' && (
-              <div className="space-y-4 text-xs leading-relaxed">
-                <h3 className="text-sm font-bold text-center text-slate-900 uppercase">
-                  ACTA DE CONFORMACIÓN DEL COMITÉ PARITARIO DE SEGURIDAD Y SALUD EN EL TRABAJO (COPASST)
-                </h3>
-
-                <p>
-                  En las instalaciones de <strong>{organization.name}</strong>, se reunieron los representantes designados por la Gerencia General y los representantes elegidos por votación democrática y libre de los trabajadores, con el propósito de formalizar la conformación del COPASST para el periodo <strong>{copasstState.periodStart} a {copasstState.periodEnd}</strong>, conforme a lo establecido en la <strong>Resolución 2013 de 1986</strong>, el <strong>Decreto 1072 de 2015</strong> y la <strong>Resolución 0312 de 2019</strong>.
-                </p>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="p-3 bg-blue-50/50 rounded-lg border border-blue-200 space-y-1">
-                    <div className="font-bold text-blue-900">Por parte del Empleador:</div>
-                    {copasstState.members.filter(m => m.party === 'EMPLEADOR').map(m => {
-                      const w = workers.find(wrk => wrk.id === m.workerId);
-                      return <div key={m.id}>• {w?.firstName} {w?.lastName} ({m.role})</div>;
-                    })}
-                  </div>
-
-                  <div className="p-3 bg-emerald-50/50 rounded-lg border border-emerald-200 space-y-1">
-                    <div className="font-bold text-emerald-900">Por parte de los Trabajadores:</div>
-                    {copasstState.members.filter(m => m.party === 'TRABAJADORES').map(m => {
-                      const w = workers.find(wrk => wrk.id === m.workerId);
-                      return <div key={m.id}>• {w?.firstName} {w?.lastName} ({m.role})</div>;
-                    })}
-                  </div>
-                </div>
-
-                <p>
-                  Los integrantes juran y se comprometen a cumplir fielmente las funciones asignadas por la ley, velando por la salud, seguridad y prevención de riesgos laborales de todos los trabajadores de la empresa.
-                </p>
-
-                {/* Sección Editable de Cláusulas y Notas Adicionales */}
-                {isEditingDoc ? (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1">
-                    <label className="font-bold text-amber-900 block">Cláusulas Especiales o Acuerdos Paritarios Adicionales (Editable):</label>
-                    <textarea
-                      rows={3}
-                      value={editableDocText}
-                      onChange={(e) => setEditableDocText(e.target.value)}
-                      placeholder="Ingrese compromisos adicionales, acuerdos de horarios o cláusulas aprobadas por la asamblea..."
-                      className="w-full p-2 bg-white border border-amber-300 rounded text-xs text-slate-800"
-                    />
-                  </div>
-                ) : copasstState.documentNotes?.CONFORMATION ? (
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-800">Cláusulas y Acuerdos Adicionales Registrados:</div>
-                    <p className="text-slate-700 whitespace-pre-line">{copasstState.documentNotes.CONFORMATION}</p>
-                  </div>
-                ) : null}
-
-                {/* Firmas Paritarias */}
-                <div className="grid grid-cols-2 gap-8 pt-8 border-t border-slate-200">
-                  <div className="text-center space-y-1">
-                    <div className="font-script text-base text-blue-900">Marcela Rincón Ortiz</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Presidente del COPASST</div>
-                    <div className="text-[10px] text-slate-500">Representante Principal Empleador</div>
-                  </div>
-
-                  <div className="text-center space-y-1">
-                    <div className="font-script text-base text-emerald-900">Sandra Milena Gómez</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Secretaria del COPASST</div>
-                    <div className="text-[10px] text-slate-500">Representante Trabajadores</div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {selectedDocumentToView === 'INSTALLATION' && (
-              <div className="space-y-4 text-xs leading-relaxed">
-                <h3 className="text-sm font-bold text-center text-slate-900 uppercase">
-                  ACTA DE INSTALACIÓN DEL COMITÉ PARITARIO DE SEGURIDAD Y SALUD EN EL TRABAJO (COPASST)
-                </h3>
-
-                <p>
-                  En cumplimiento del <strong>Decreto 1072 de 2015</strong> y la <strong>Resolución 2013 de 1986</strong>, se reunieron en la sede de <strong>{organization.name}</strong> los integrantes principales y suplentes con el fin de declarar formalmente <strong>INSTALADO</strong> el COPASST para el periodo <strong>{copasstState.periodStart} a {copasstState.periodEnd}</strong>.
-                </p>
-
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                  <div className="font-bold text-slate-800">Acuerdos y Designaciones Reglamentarias:</div>
-                  <ul className="list-disc pl-5 space-y-1 text-slate-700">
-                    <li><strong>Designación del Presidente:</strong> La Gerencia General designa a <strong>Marcela Rincón Ortiz</strong> conforme a la facultad legal del empleador.</li>
-                    <li><strong>Elección del Secretario:</strong> En consenso pleno paritario del comité, se nombra y elige a <strong>Sandra Milena Gómez</strong> como Secretaria del COPASST.</li>
-                    <li><strong>Periodicidad de Sesiones:</strong> El Comité se reunirá ordinariamente por lo menos una vez al mes dentro de la jornada laboral, y de manera extraordinaria en caso de accidente grave o emergencia.</li>
-                    <li><strong>Dedicación de Tiempo:</strong> El empleador garantiza un mínimo de cuatro (4) horas semanales a cada miembro para el ejercicio de sus funciones legales (Art. 11 Res. 2013/1986).</li>
-                  </ul>
-                </div>
-
-                {isEditingDoc ? (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1">
-                    <label className="font-bold text-amber-900 block">Observaciones y Cláusulas Adicionales de la Instalación (Editable):</label>
-                    <textarea
-                      rows={3}
-                      value={editableDocText}
-                      onChange={(e) => setEditableDocText(e.target.value)}
-                      placeholder="Ingrese detalles sobre el lugar de archivo de actas, canal de comunicación institucional, etc..."
-                      className="w-full p-2 bg-white border border-amber-300 rounded text-xs text-slate-800"
-                    />
-                  </div>
-                ) : copasstState.documentNotes?.INSTALLATION ? (
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-800">Cláusulas de Instalación Registradas:</div>
-                    <p className="text-slate-700 whitespace-pre-line">{copasstState.documentNotes.INSTALLATION}</p>
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-2 gap-8 pt-6 border-t border-slate-200 text-center">
-                  <div className="space-y-1">
-                    <div className="font-script text-base text-blue-900">Marcela Rincón Ortiz</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Presidente del COPASST</div>
-                    <div className="text-[10px] text-slate-500">Designado por la Gerencia</div>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="font-script text-base text-emerald-900">Sandra Milena Gómez</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Secretaria del COPASST</div>
-                    <div className="text-[10px] text-slate-500">Elegida por el Comité</div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {selectedDocumentToView === 'ELECTION_RESULTS' && (
-              <div className="space-y-4 text-xs leading-relaxed">
-                <h3 className="text-sm font-bold text-center text-slate-900 uppercase">
-                  ACTA DE ESCRUTINIO Y RESULTADOS DE VOTACIÓN DE REPRESENTANTES DE LOS TRABAJADORES
-                </h3>
-
-                <p>
-                  Los jurados de votación designados certifican que el proceso electoral para elegir a los representantes de los trabajadores ante el COPASST de <strong>{organization.name}</strong> se desarrolló de manera libre, democrática y transparente con los siguientes resultados consolidados:
-                </p>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-                  <div className="p-2 rounded bg-slate-50 border">
-                    <div className="text-[10px] text-slate-500">Censo Electoral</div>
-                    <div className="font-bold text-slate-800 text-sm">{copasstState.election.totalVoters}</div>
-                  </div>
-                  <div className="p-2 rounded bg-emerald-50 border border-emerald-200">
-                    <div className="text-[10px] text-emerald-700">Votos Emitidos</div>
-                    <div className="font-bold text-emerald-800 text-sm">{copasstState.election.votesSubmitted}</div>
-                  </div>
-                  <div className="p-2 rounded bg-blue-50 border border-blue-200">
-                    <div className="text-[10px] text-blue-700">Votos en Blanco</div>
-                    <div className="font-bold text-blue-800 text-sm">{copasstState.election.blankVotes}</div>
-                  </div>
-                  <div className="p-2 rounded bg-rose-50 border border-rose-200">
-                    <div className="text-[10px] text-rose-700">Votos Nulos</div>
-                    <div className="font-bold text-rose-800 text-sm">{copasstState.election.nullVotes}</div>
-                  </div>
-                </div>
-
-                <div className="border rounded-lg overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-100 border-b">
-                      <tr>
-                        <th className="p-2">Candidato</th>
-                        <th className="p-2">Área</th>
-                        <th className="p-2 text-center">Votos</th>
-                        <th className="p-2 text-right">Condición Resultante</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {copasstState.election.candidates.map(c => (
-                        <tr key={c.id}>
-                          <td className="p-2 font-semibold">{c.workerName}</td>
-                          <td className="p-2 text-slate-600">{c.area}</td>
-                          <td className="p-2 text-center font-bold">{c.votesCount}</td>
-                          <td className="p-2 text-right">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                              {c.votesCount > 5 ? 'ELEGIDO PRINCIPAL' : 'ELEGIDO SUPLENTE'}
-                            </span>
-                          </td>
-                        </tr>
+                {copasstState.meetings.length > 0 && !isCurrentVigia && (
+                  <div className="flex items-center gap-2 text-xs shrink-0">
+                    <span className="font-bold text-slate-600">Reunión:</span>
+                    <select
+                      value={(selectedMeetingForDoc || copasstState.meetings[0])?.id || ''}
+                      onChange={e => setSelectedMeetingForDoc(copasstState.meetings.find(m => m.id === e.target.value) || null)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 font-semibold"
+                    >
+                      {copasstState.meetings.map(m => (
+                        <option key={m.id} value={m.id}>{m.actaCode} ({m.date})</option>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {isEditingDoc ? (
-                  <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1">
-                    <label className="font-bold text-amber-900 block">Observaciones de los Jurados de Escrutinio (Editable):</label>
-                    <textarea
-                      rows={3}
-                      value={editableDocText}
-                      onChange={(e) => setEditableDocText(e.target.value)}
-                      placeholder="Ingrese incidencias, novedades en urna o declaraciones de los jurados..."
-                      className="w-full p-2 bg-white border border-amber-300 rounded text-xs text-slate-800"
-                    />
+                    </select>
                   </div>
-                ) : copasstState.documentNotes?.ELECTION ? (
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
-                    <div className="font-bold text-slate-800">Observaciones de Escrutinio Registradas:</div>
-                    <p className="text-slate-700 whitespace-pre-line">{copasstState.documentNotes.ELECTION}</p>
-                  </div>
-                ) : null}
-
-                <div className="grid grid-cols-2 gap-8 pt-6 border-t border-slate-200 text-center">
-                  <div className="space-y-1">
-                    <div className="font-script text-base text-slate-800">Jurado de Mesa Principal</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Jurado 1 - Testigo Electoral</div>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="font-script text-base text-slate-800">Jurado de Mesa Suplente</div>
-                    <div className="border-t border-slate-400 pt-1 font-bold">Jurado 2 - Testigo Electoral</div>
-                  </div>
-                </div>
+                )}
               </div>
-            )}
 
-            {selectedDocumentToView === 'MEETING_ACT' && selectedMeetingForDoc && (
-              <div className="space-y-5 text-xs leading-relaxed">
-                <div className="text-center space-y-1">
-                  <h3 className="text-sm font-bold text-slate-900 uppercase">
-                    ACTA OFICIAL DE REUNIÓN ORDINARIA DEL COPASST - {selectedMeetingForDoc.actaCode}
-                  </h3>
-                  <div className="text-[11px] text-slate-500">
-                    Conforme al Artículo 2.2.4.6.12 del Decreto 1072 de 2015 y Resolución 2013 de 1986
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <div><strong>Fecha:</strong> {selectedMeetingForDoc.date}</div>
-                  <div><strong>Hora:</strong> {selectedMeetingForDoc.time || '09:00 AM'}</div>
-                  <div><strong>Modalidad:</strong> {selectedMeetingForDoc.modality}</div>
-                  <div><strong>Lugar/Enlace:</strong> {selectedMeetingForDoc.locationOrLink}</div>
-                </div>
-
-                {/* Orden del Día Pre-estructurado */}
+              {periodDocs.length > 0 && (
                 <div className="space-y-2">
-                  <div className="font-bold text-slate-900 flex items-center justify-between border-b pb-1">
-                    <span>ORDEN DEL DÍA DESARROLLADO:</span>
-                    <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                      8 Puntos Reglamentarios
-                    </span>
-                  </div>
-
-                  {selectedMeetingForDoc.agendaDetails && selectedMeetingForDoc.agendaDetails.length > 0 ? (
-                    <div className="space-y-2 pt-1">
-                      {selectedMeetingForDoc.agendaDetails.map((item, idx) => (
-                        <div key={idx} className="p-2.5 rounded-lg bg-slate-50/70 border border-slate-200 space-y-0.5">
-                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                            <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] shrink-0 font-mono">
-                              {idx + 1}
+                  <div className="text-xs font-black text-slate-800">Documentos guardados en el expediente ({periodDocs.length})</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                    {periodDocs.map(d => (
+                      <div key={d.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{d.title}</div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200 font-bold text-slate-800">{d.code} • {d.version}</span>
+                            <span className={`px-1.5 py-0.5 rounded font-bold ${d.status === 'FIRMADO' ? 'bg-emerald-100 text-emerald-800' : d.status === 'APROBADO' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
+                              {d.status}
                             </span>
-                            <span>{item.title}</span>
+                            {d.signatures.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                                {d.signatures.length} firma{d.signatures.length === 1 ? '' : 's'}
+                              </span>
+                            )}
                           </div>
-                          {item.discussionNote && (
-                            <p className="text-slate-700 pl-5.5 text-[11px] leading-relaxed">
-                              {item.discussionNote}
-                            </p>
-                          )}
                         </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <ul className="list-disc pl-5 space-y-1 text-slate-700">
-                      {selectedMeetingForDoc.agendaTopics.map((top, idx) => (
-                        <li key={idx}><strong>{idx + 1}.</strong> {top}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {/* Desarrollo y Conclusiones */}
-                <div className="space-y-1">
-                  <strong className="text-slate-900 block">DESARROLLO DE LA REUNIÓN Y CONCLUSIONES:</strong>
-                  {isEditingDoc ? (
-                    <textarea
-                      rows={5}
-                      value={editableMeetingDiscussion}
-                      onChange={(e) => setEditableMeetingDiscussion(e.target.value)}
-                      className="w-full p-2.5 bg-white border border-amber-300 rounded-lg text-xs text-slate-800"
-                    />
-                  ) : (
-                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-line leading-relaxed">
-                      {selectedMeetingForDoc.discussionSummary}
-                    </div>
-                  )}
-                </div>
-
-                {/* Observaciones Extraordinarias o Cláusulas del Líder SST / COPASST */}
-                <div className="space-y-1">
-                  <strong className="text-slate-900 block">OBSERVACIONES O TEMAS EXTRAORDINARIOS AGREGADOS:</strong>
-                  {isEditingDoc ? (
-                    <textarea
-                      rows={3}
-                      value={editableMeetingCustomObs}
-                      onChange={(e) => setEditableMeetingCustomObs(e.target.value)}
-                      placeholder="Ingrese temas o consideraciones adicionales acordadas por el Líder SST o COPASST..."
-                      className="w-full p-2.5 bg-white border border-amber-300 rounded-lg text-xs text-slate-800"
-                    />
-                  ) : selectedMeetingForDoc.customObservations ? (
-                    <div className="p-3 rounded-lg bg-amber-50/60 border border-amber-200 text-amber-950 whitespace-pre-line">
-                      {selectedMeetingForDoc.customObservations}
-                    </div>
-                  ) : (
-                    <div className="p-2 rounded bg-slate-50 text-slate-500 italic text-[11px]">
-                      Sin observaciones adicionales registradas.
-                    </div>
-                  )}
-                </div>
-
-                {/* Compromisos Acordados */}
-                <div className="space-y-2">
-                  <strong className="text-slate-900 block">MATRIZ DE COMPROMISOS ACORDADOS EN LA SESIÓN:</strong>
-                  <div className="space-y-1.5">
-                    {selectedMeetingForDoc.commitments.map((com, idx) => (
-                      <div key={idx} className="p-2 rounded-lg bg-emerald-50/50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px]">
-                        <span className="font-medium text-slate-900">• {com.description}</span>
-                        <div className="flex items-center gap-2 text-slate-600 shrink-0">
-                          <span className="font-semibold text-emerald-800">Resp: {com.responsibleName}</span>
-                          <span>| Fecha Límite: {com.dueDate}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setHybridModalDoc(d)}
+                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-slate-700 cursor-pointer"
+                            title="Editar / Firmar"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => exportHybridDocumentToWord({ doc: d, organization })}
+                            className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 font-bold text-[10px] cursor-pointer"
+                            title="Exportar Word"
+                          >
+                            Word
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = buildHybridDocumentPdf({ doc: d, organization });
+                              setPdfPreviewModal({ uri: res.dataUri, fileName: res.fileName });
+                            }}
+                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            title="Vista previa PDF"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = buildHybridDocumentPdf({ doc: d, organization });
+                              res.pdf.save(res.fileName);
+                            }}
+                            className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                            title="Descargar PDF"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`¿Eliminar el documento "${d.title}" (${d.code} • ${d.version}) del expediente?`)) {
+                                deleteCopasstHybridDocument(d.id);
+                                showNotification(`Documento "${d.title}" eliminado del expediente.`, 'info');
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                            title="Eliminar documento"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
+              )}
 
-                {/* ============================================================== */}
-                {/* SISTEMA HÍBRIDO DE FIRMAS: TODA LA COMISIÓN & CUSTODIA DIGITAL */}
-                {/* ============================================================== */}
-                <div className="pt-6 border-t-2 border-slate-300 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-100 p-3 rounded-xl border border-slate-200">
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                        SOPORTE LEGAL DE FIRMAS DE TODO EL COPASST (Ley 527 de 1999)
-                      </h4>
-                      <p className="text-[10px] text-slate-600">
-                        Firme electrónicamente en plataforma con trazabilidad o descargue el acta, firme a mano y suba el archivo escaneado.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => signMeetingAllMembers(selectedMeetingForDoc.id)}
-                        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Firmar por Todos</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => scannedActFileInputRef.current?.click()}
-                        className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Subir Acta Firmada Escaneada</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 1. Firmas Electrónicas Individuales de Cada Miembro del COPASST */}
-                  <div className="space-y-2">
-                    <div className="font-bold text-slate-800 text-[11px] flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>Firmas Electrónicas de los Integrantes Paritarios:</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {(selectedMeetingForDoc.membersSignatures && selectedMeetingForDoc.membersSignatures.length > 0
-                        ? selectedMeetingForDoc.membersSignatures
-                        : copasstState.members.map(m => {
-                            const w = workers.find(wrk => wrk.id === m.workerId);
-                            return {
-                              workerId: m.workerId,
-                              memberName: w ? `${w.firstName} ${w.lastName}` : 'Integrante',
-                              role: m.role,
-                              party: m.party,
-                              signed: false,
-                              isSigned: false,
-                              signedAt: undefined,
-                              signatureToken: undefined,
-                              auditToken: undefined
-                            };
-                          })
-                      ).map(sig => {
-                        const isSigned = Boolean(sig.signed || sig.isSigned);
-                        const token = sig.signatureToken || sig.auditToken || `SIG-COP-${sig.workerId.slice(-4)}`;
-                        const signedTime = sig.signedAt || 'Firmado electrónicamente';
-
-                        return (
-                          <div
-                            key={sig.workerId}
-                            className={`p-3 rounded-xl border transition-all ${
-                              isSigned
-                                ? 'bg-emerald-50/50 border-emerald-300'
-                                : 'bg-amber-50/40 border-amber-300'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between mb-1.5">
-                              <div>
-                                <div className="font-bold text-slate-900 text-xs">{sig.memberName}</div>
-                                <div className="text-[10px] text-slate-600">
-                                  {sig.role} • <span className="font-semibold text-slate-700">{sig.party}</span>
-                                </div>
-                              </div>
-                              <span
-                                className={`text-[9px] px-2 py-0.5 rounded-full font-bold uppercase ${
-                                  isSigned
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                    : 'bg-amber-100 text-amber-800 border border-amber-200'
-                                }`}
-                              >
-                                {isSigned ? 'Firmado' : 'Pendiente'}
-                              </span>
-                            </div>
-
-                            {isSigned ? (
-                              <div className="space-y-1 pt-1 border-t border-emerald-200">
-                                <div className="font-script text-base text-emerald-900 leading-tight">
-                                  {sig.memberName}
-                                </div>
-                                <div className="text-[9px] text-slate-500 font-mono">
-                                  Token: {token}
-                                </div>
-                                <div className="text-[9px] text-slate-500">
-                                  {signedTime}
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="pt-2 border-t border-amber-200 flex items-center justify-between">
-                                <span className="text-[10px] text-amber-800 italic">Esperando firma digital</span>
-                                <button
-                                  type="button"
-                                  onClick={() => signMeetingMember(selectedMeetingForDoc.id, sig.workerId)}
-                                  className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold text-[10px] flex items-center gap-1 shadow-xs"
-                                >
-                                  <Edit3 className="w-3 h-3" /> Firmar
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 2. Custodia Digital del Acta Física Escaneada */}
-                  {(selectedMeetingForDoc.scannedSignedActUrl || selectedMeetingForDoc.scannedActBase64) && (
-                    <div className="p-3 rounded-xl bg-blue-50 border border-blue-300 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2.5">
-                        <FileCheck className="w-5 h-5 text-blue-700 shrink-0" />
+              {/* Plantillas disponibles según mecanismo (COPASST vs Vigía SST) */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                <div className="text-xs font-black text-slate-800">
+                  Plantillas Institucionales ({isCurrentVigia ? 'Vigía SST' : 'COPASST'})
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                  {availableTemplates.map(tpl => {
+                    const missingMeeting = tpl.requiresMeeting && copasstState.meetings.length === 0;
+                    return (
+                      <div key={tpl.docType} className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col justify-between gap-2.5">
                         <div>
-                          <div className="font-bold text-blue-900">Acta Física Escaneada en Custodia Digital Legal</div>
-                          <div className="text-[10px] text-blue-700">
-                            Archivo: {selectedMeetingForDoc.scannedSignedActFileName || selectedMeetingForDoc.scannedActFileName || 'Acta_firmada.pdf'} • Subida el {selectedMeetingForDoc.scannedSignedActUploadedAt || selectedMeetingForDoc.scannedActUploadDate || 'Reciente'}
-                          </div>
+                          <div className="text-[10px] font-mono font-bold text-emerald-700">{tpl.code}</div>
+                          <div className="font-bold text-slate-900 mt-0.5">{tpl.title}</div>
+                          <div className="text-[10px] text-slate-500 mt-1">{tpl.normativeBasis}</div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <a
-                          href={selectedMeetingForDoc.scannedSignedActUrl || selectedMeetingForDoc.scannedActBase64}
-                          download={selectedMeetingForDoc.scannedSignedActFileName || selectedMeetingForDoc.scannedActFileName || `Acta_${selectedMeetingForDoc.actaCode}_firmada.pdf`}
-                          className="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-1 shadow-xs"
-                        >
-                          <Download className="w-3.5 h-3.5" /> Descargar
-                        </a>
                         <button
                           type="button"
-                          onClick={() => scannedActFileInputRef.current?.click()}
-                          className="px-2.5 py-1 rounded bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold text-xs"
+                          disabled={missingMeeting}
+                          onClick={() => openTemplateBuilder(tpl.docType, tpl.code, tpl.title)}
+                          className="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          Reemplazar
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>{missingMeeting ? 'Requiere registrar reunión' : 'Construir / Abrir Documento'}</span>
                         </button>
                       </div>
-                    </div>
-                  )}
-
-                  {/* 3. Recuadros de Firma para Impresión / Descarga Física */}
-                  <div className="pt-4 border-t border-slate-200">
-                    <div className="text-[11px] font-bold text-slate-700 mb-2">
-                      Espacio Oficial para Firmas Físicas Manuscritas en Papel (Impresión):
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-                      {(selectedMeetingForDoc.membersSignatures && selectedMeetingForDoc.membersSignatures.length > 0
-                        ? selectedMeetingForDoc.membersSignatures
-                        : copasstState.members.map(m => {
-                            const w = workers.find(wrk => wrk.id === m.workerId);
-                            return {
-                              workerId: m.workerId,
-                              memberName: w ? `${w.firstName} ${w.lastName}` : 'Integrante',
-                              role: m.role,
-                              party: m.party
-                            };
-                          })
-                      ).map(sig => (
-                        <div key={sig.workerId} className="space-y-1">
-                          <div className="h-10 border-b border-dashed border-slate-400 flex items-end justify-center pb-0.5">
-                            <span className="font-script text-xs text-slate-600">{sig.memberName}</span>
-                          </div>
-                          <div className="font-bold text-[10px] text-slate-900 leading-tight">{sig.memberName}</div>
-                          <div className="text-[9px] text-slate-600">{sig.role}</div>
-                          <div className="text-[8px] text-slate-500 uppercase">{sig.party}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
-            )}
-
+            </div>
           </div>
-
-        </div>
-      )}
+        );
+      })()}
 
       {/* ============================================================== */}
       {/* MODAL 1: URNA DE VOTACIÓN ELECTRÓNICA SEGURA */}
@@ -2876,49 +3082,96 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
+                <label className="block font-bold text-slate-700 mb-1.5">
                   Seleccione al Candidato por quien desea Votar:
                 </label>
-                <div className="space-y-2 max-h-48 overflow-y-auto p-1">
-                  {copasstState.election.candidates.map(candidate => {
-                    const worker = workers.find(w => w.id === candidate.workerId);
-                    if (!worker) return null;
-                    const isSelected = selectedCandidateId === candidate.id;
+                {validCandidates.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-center space-y-2">
+                    <p className="text-xs font-semibold text-amber-900">
+                      Aún no hay candidatos postulados para esta elección.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsVoteModalOpen(false);
+                        setIsCandidateModalOpen(true);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Postular Candidato Ahora</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto p-1">
+                    {validCandidates.map(candidate => {
+                      const worker = workers.find(w => w.id === candidate.workerId);
+                      if (!worker) return null;
+                      const isSelected = selectedCandidateId === candidate.id;
+                      const initials = `${worker.firstName?.[0] || ''}${worker.lastName?.[0] || ''}`.toUpperCase() || 'C';
 
-                    return (
-                      <div
-                        key={candidate.id}
-                        onClick={() => setSelectedCandidateId(candidate.id)}
-                        className={`p-2.5 rounded-lg border flex items-center gap-2.5 cursor-pointer transition-all ${
-                          isSelected
+                      return (
+                        <div
+                          key={candidate.id}
+                          onClick={() => setSelectedCandidateId(candidate.id)}
+                          className={`p-3 rounded-xl border-2 flex items-center gap-3 cursor-pointer transition-all ${isSelected
                             ? 'bg-emerald-50 border-emerald-500 shadow-xs'
                             : 'bg-white border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="candidateRadio"
-                          checked={isSelected}
-                          onChange={() => setSelectedCandidateId(candidate.id)}
-                          className="w-4 h-4 text-emerald-600"
-                        />
-                        <img
-                          src={worker.photoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80'}
-                          alt={worker.firstName}
-                          className="w-8 h-8 rounded-full object-cover shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-slate-900 truncate">
-                            {worker.firstName} {worker.lastName}
-                          </div>
-                          <div className="text-[10px] text-slate-500 truncate">
-                            {worker.position} • {worker.area}
+                            }`}
+                        >
+                          <input
+                            type="radio"
+                            name="candidateRadio"
+                            checked={isSelected}
+                            onChange={() => setSelectedCandidateId(candidate.id)}
+                            className="w-4 h-4 text-emerald-600 shrink-0"
+                          />
+                          {worker.photoUrl ? (
+                            <img
+                              src={worker.photoUrl}
+                              alt={`${worker.firstName} ${worker.lastName}`}
+                              className="w-12 h-12 rounded-xl object-cover border-2 border-emerald-400 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-teal-700 text-white font-black text-sm flex items-center justify-center border-2 border-emerald-300 shrink-0">
+                              {initials}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-slate-900 text-xs truncate">
+                              {worker.firstName} {worker.lastName}
+                            </div>
+                            <div className="text-[11px] text-slate-600 truncate">
+                              {worker.position} • {worker.area}
+                            </div>
+                            {candidate.proposalBrief && (
+                              <div className="text-[10px] text-slate-500 italic truncate mt-0.5">
+                                "{candidate.proposalBrief}"
+                              </div>
+                            )}
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+
+                    <div
+                      onClick={() => setSelectedCandidateId('VOTO_EN_BLANCO')}
+                      className={`p-3 rounded-xl border-2 flex items-center gap-3 cursor-pointer transition-all ${selectedCandidateId === 'VOTO_EN_BLANCO'
+                        ? 'bg-emerald-50 border-emerald-500 shadow-xs'
+                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        }`}
+                    >
+                      <input
+                        type="radio"
+                        name="candidateRadio"
+                        checked={selectedCandidateId === 'VOTO_EN_BLANCO'}
+                        onChange={() => setSelectedCandidateId('VOTO_EN_BLANCO')}
+                        className="w-4 h-4 text-emerald-600 shrink-0"
+                      />
+                      <div className="font-bold text-slate-700 text-xs">Voto en Blanco</div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
@@ -3183,11 +3436,10 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                     return (
                       <label
                         key={m.id}
-                        className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-all ${
-                          isChecked
-                            ? 'bg-white border-emerald-400 shadow-2xs'
-                            : 'bg-white/60 border-slate-200 text-slate-500'
-                        }`}
+                        className={`flex items-center gap-2 p-2 rounded-lg border cursor-pointer transition-all ${isChecked
+                          ? 'bg-white border-emerald-400 shadow-2xs'
+                          : 'bg-white/60 border-slate-200 text-slate-500'
+                          }`}
                       >
                         <input
                           type="checkbox"
@@ -3600,11 +3852,10 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                     return (
                       <label
                         key={w.id}
-                        className={`flex items-center gap-2 p-1.5 rounded-lg border cursor-pointer transition-all ${
-                          isChecked
-                            ? 'bg-white border-emerald-400 font-bold text-slate-900 shadow-2xs'
-                            : 'bg-white/60 border-slate-200 text-slate-600'
-                        }`}
+                        className={`flex items-center gap-2 p-1.5 rounded-lg border cursor-pointer transition-all ${isChecked
+                          ? 'bg-white border-emerald-400 font-bold text-slate-900 shadow-2xs'
+                          : 'bg-white/60 border-slate-200 text-slate-600'
+                          }`}
                       >
                         <input
                           type="checkbox"
@@ -3805,6 +4056,88 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Tablero de Firma Táctil para Participantes de Reunión */}
+      {touchSigMeetingId && (() => {
+        const targetMeeting = copasstState.meetings.find(m => m.id === touchSigMeetingId);
+        if (!targetMeeting) return null;
+        return (
+          <CopasstTouchSignatureModal
+            meeting={targetMeeting}
+            onClose={() => setTouchSigMeetingId(null)}
+            onSaveSignature={(workerId, dataUrl) => {
+              signMeetingMember(targetMeeting.id, workerId, dataUrl);
+              showNotification('Firma manuscrita digitalizada guardada con trazabilidad en el acta', 'success');
+            }}
+          />
+        );
+      })()}
+
+      {/* Modal Constructor Documental Híbrido (AGAE + Word + PDF + Firma) */}
+      {hybridModalDoc && (
+        <CopasstHybridDocumentModal
+          initialDoc={hybridModalDoc}
+          copasstState={copasstState}
+          organization={organization}
+          workers={workers}
+          onClose={() => setHybridModalDoc(null)}
+          onSaveDoc={updated => {
+            saveCopasstHybridDocument(updated);
+            setHybridModalDoc(updated);
+          }}
+          onPreviewPdf={(uri, fileName) => setPdfPreviewModal({ uri, fileName })}
+        />
+      )}
+
+      {/* Modal de Edición y Firma de Actas Oficiales */}
+      {editingDocModal && (
+        <CopasstDocumentEditorModal
+          docType={editingDocModal.docType}
+          meeting={editingDocModal.meeting}
+          copasstState={copasstState}
+          workers={workers}
+          onClose={() => setEditingDocModal(null)}
+          onSaveContent={updateCopasstDocumentContent}
+          onUpdateMeeting={(meetingId, updatedData) => {
+            updateCopasstMeeting(meetingId, updatedData);
+            setEditingDocModal(prev =>
+              prev && prev.meeting?.id === meetingId
+                ? { ...prev, meeting: { ...prev.meeting, ...updatedData } }
+                : prev
+            );
+          }}
+          onSaveSignature={saveCopasstDocumentSignature}
+          onSyncMeetingSignature={signMeetingMember}
+          onRemoveSignature={removeCopasstDocumentSignature}
+          onPreviewPdf={() =>
+            handlePreviewOfficialPdf(editingDocModal.docType, editingDocModal.meeting)
+          }
+          onDownloadPdf={() =>
+            handleDownloadOfficialPdf(editingDocModal.docType, editingDocModal.meeting)
+          }
+        />
+      )}
+
+      {/* Modal de Vista Previa de Documento Oficial PDF */}
+      {pdfPreviewModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+              <div className="text-sm font-black text-slate-900">
+                Vista Previa Oficial — {pdfPreviewModal.fileName}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPdfPreviewModal(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <iframe title="Vista previa PDF COPASST" src={pdfPreviewModal.uri} className="w-full flex-1 bg-slate-100" />
           </div>
         </div>
       )}

@@ -105,19 +105,42 @@ $cuerpo = implode("\n", [
     'IP: ' . $ip,
 ]);
 
-// DonWeb tiene desactivada mail(): se envía por SMTP autenticado con la cuenta de ventas.
+// Intento de envío: 1. SMTP autenticado (si está configurado), 2. Fallback a mail() nativo del servidor (Exim)
 define('AGAE_CORREO', true);
-$smtp = require __DIR__ . '/api/config-correo.php';
-if (($smtp['clave'] ?? '') === '' || $smtp['clave'] === 'ESCRIBE_AQUI_LA_CLAVE') {
-    error_log('contacto.php: falta la clave SMTP en api/config-correo.php');
-    responder(500, ['ok' => false, 'error' => 'El formulario aún no está configurado.']);
+$smtp = is_file(__DIR__ . '/api/config-correo.php') ? (require __DIR__ . '/api/config-correo.php') : null;
+
+$enviado = false;
+
+// 1. Intentar SMTP si la clave fue configurada
+if ($smtp && !empty($smtp['clave']) && $smtp['clave'] !== 'ESCRIBE_AQUI_LA_CLAVE') {
+    try {
+        enviarSmtp($smtp, REMITENTE, 'Web AGAE SOLUTIONS', DESTINO, $correo, $nombre, $asunto, $cuerpo);
+        $enviado = true;
+    } catch (Throwable $e) {
+        error_log('contacto.php SMTP fallback a Exim: ' . $e->getMessage());
+    }
 }
 
-try {
-    enviarSmtp($smtp, REMITENTE, 'Web AGAE SOLUTIONS', DESTINO, $correo, $nombre, $asunto, $cuerpo);
-} catch (Throwable $e) {
-    error_log('contacto.php SMTP: ' . $e->getMessage());
-    responder(500, ['ok' => false, 'error' => 'No pudimos enviar tu mensaje en este momento.']);
+// 2. Fallback a mail() nativo (Exim en DonWeb, 4 parámetros)
+if (!$enviado) {
+    $boundary = 'AGAE_CONTACT_' . md5((string) microtime(true));
+    $headers = [
+        'Date: ' . date('r'),
+        'From: =?UTF-8?B?' . base64_encode('Web AGAE SOLUTIONS') . '?= <' . REMITENTE . '>',
+        'Reply-To: =?UTF-8?B?' . base64_encode($nombre) . "?= <$correo>",
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        'X-Mailer: AGAE-Web-Contact/1.0'
+    ];
+    $cuerpoBase64 = rtrim(chunk_split(base64_encode($cuerpo), 76, "\r\n"));
+    $asuntoMime = '=?UTF-8?B?' . base64_encode($asunto) . '?=';
+    $enviado = (bool) @mail(DESTINO, $asuntoMime, $cuerpoBase64, implode("\r\n", $headers));
+}
+
+if (!$enviado) {
+    error_log('contacto.php: falló tanto SMTP como mail() nativo');
+    responder(500, ['ok' => false, 'error' => 'No pudimos enviar tu mensaje en este momento. Por favor comunícate a soporte@agaesolutions.com o vía WhatsApp.']);
 }
 
 $envios[] = $ahora;

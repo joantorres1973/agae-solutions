@@ -17,11 +17,11 @@ export const initialAtelGlobalState: AtelGlobalState = {
       code: 'ATEL-2026-001',
       eventType: 'ACCIDENTE_TRABAJO',
       severity: 'LEVE',
-      workerId: 'W-0012',
-      workerName: 'Juan Sebastián Restrepo Galeano',
-      documentNumber: '1.032.485.912',
-      position: 'Operario de Torno y Fresadora CNC',
-      area: 'Planta Principal - Mecanizado',
+      workerId: 'wrk-002',
+      workerName: 'Carlos Mario Mendoza Beltrán',
+      documentNumber: '71.284.912',
+      position: 'Conductor de Carga Pesada - Tractocamión',
+      area: 'Operaciones Logísticas y Transporte',
       eventDate: '2026-02-10 10:15',
       furatNumber: 'FURAT-ARL-2026-00891',
       reportStatus: 'RADICADO_A_TIEMPO',
@@ -47,7 +47,7 @@ export const initialAtelGlobalState: AtelGlobalState = {
         accidentMechanism: 'Atrapamiento leve por accionamiento inadvertido de pedal',
         eventNarrative: 'El colaborador se encontraba realizando el centrado de un eje de acero en el plato de sujeción del torno CNC. Al verificar manualmente la alineación con la mano derecha, rozó involuntariamente el pedal auxiliar de accionamiento neumático, cerrando parcialmente la mordaza sobre la punta de su dedo índice. Se activó de inmediato la parada de emergencia y fue trasladado a la enfermería para curación y posterior valoración en la IPS de urgencias.',
         witnesses: [
-          { name: 'Camilo Andrés Rueda', position: 'Supervisor de Planta', contactPhone: '311-4589210' },
+          { name: 'Carlos Alberto Mendoza Gutiérrez', position: 'Supervisor de Planta', contactPhone: '311-4589210' },
           { name: 'David Alejandro Castro', position: 'Operador Torno CNC', contactPhone: '314-8794120' }
         ]
       },
@@ -57,9 +57,9 @@ export const initialAtelGlobalState: AtelGlobalState = {
         isWithin15CalendarDays: true,
         team: {
           immediateSupervisor: {
-            name: 'Ing. Camilo Andrés Rueda',
-            role: 'Jefe Inmediato / Supervisor de Producción',
-            documentNumber: '79.654.120',
+            name: 'Carlos Alberto Mendoza Gutiérrez',
+            role: 'Director de Operaciones Logísticas y Transporte',
+            documentNumber: '79.654.321',
             signatureSigned: true,
             signedAt: '2026-02-18 14:00',
             signatureToken: 'SIG-SUP-INV-001-9981'
@@ -74,9 +74,9 @@ export const initialAtelGlobalState: AtelGlobalState = {
             signatureToken: 'SIG-SST-INV-001-4412'
           },
           copasstRepresentative: {
-            name: 'Carlos Mendoza',
-            role: 'Presidente del COPASST',
-            documentNumber: '80.124.589',
+            name: 'Andrés Felipe Gómez Restrepo',
+            role: 'Secretario del COPASST',
+            documentNumber: '1.018.993.411',
             signatureSigned: true,
             signedAt: '2026-02-18 14:30',
             signatureToken: 'SIG-COP-INV-001-3310'
@@ -138,6 +138,14 @@ export const initialAtelGlobalState: AtelGlobalState = {
             status: 'IMPLEMENTADO'
           }
         ],
+        workerLearnedLesson: {
+          description: 'Aprendí la importancia crítica de desconectar y despresurizar la línea neumática auxiliar antes de cualquier ajuste manual milimétrico en el plato del torno CNC. Jamás se debe realizar centrado con los pies cerca del pedal sin la cubierta protectora basculante en su lugar.',
+          workerCommitment: 'Me comprometo a verificar la lista preoperacional de guardas y sensores antes de encender la máquina, usar siempre los útiles de centrado sin contacto manual y suspender la actividad si observo cualquier dispositivo de seguridad desmontado o averiado.',
+          completionDate: '2026-02-19',
+          evidenceFileName: 'leccion_aprendida_firmada_juan_restrepo.pdf',
+          evidenceFileSize: '1.2 MB',
+          evidenceUrl: '#'
+        },
         transmittedToArl: true,
         arlTransmissionDate: '2026-02-20',
         arlFilingReference: 'RAD-ARL-INV-2026-44129',
@@ -273,6 +281,14 @@ export const initialAtelGlobalState: AtelGlobalState = {
             status: 'VERIFICADO'
           }
         ],
+        workerLearnedLesson: {
+          description: 'Comprendí que la premura por entregar una tarea no justifica jamás omitir el permiso de trabajo en alturas (Res. 4272 de 2021). Ningún cambio de luminaria por encima de 2 metros debe intentarse sobre escaleras de tijera sin puntos de anclaje ni barandillas 360°.',
+          workerCommitment: 'Me comprometo a tramitar y esperar la aprobación del permiso de trabajo en alturas, inspeccionar la plataforma móvil tipo podium antes de subir y aplicar siempre la técnica de los tres puntos de apoyo, deteniendo el trabajo ante cualquier duda de estabilidad.',
+          completionDate: '2026-02-12',
+          evidenceFileName: 'socializacion_leccion_aprendida_carlos_murillo.pdf',
+          evidenceFileSize: '980 KB',
+          evidenceUrl: '#'
+        },
         transmittedToArl: true,
         arlTransmissionDate: '2026-02-04',
         arlFilingReference: 'RAD-ARL-GRAVE-2026-10492',
@@ -326,7 +342,7 @@ export const initialAtelGlobalState: AtelGlobalState = {
         isWithin15CalendarDays: true,
         team: {
           immediateSupervisor: {
-            name: 'Ing. Camilo Andrés Rueda',
+            name: 'Ing. Carlos Alberto Mendoza Gutiérrez',
             role: 'Supervisor de Patio y Despachos',
             documentNumber: '79.654.120',
             signatureSigned: true,
@@ -343,9 +359,9 @@ export const initialAtelGlobalState: AtelGlobalState = {
             signatureToken: 'SIG-SST-INV-003-9932'
           },
           copasstRepresentative: {
-            name: 'Carlos Mendoza',
-            role: 'Presidente COPASST',
-            documentNumber: '80.124.589',
+            name: 'Andrés Felipe Gómez Restrepo',
+            role: 'Secretario del COPASST',
+            documentNumber: '1.018.993.411',
             signatureSigned: true,
             signedAt: '2026-03-08 10:40',
             signatureToken: 'SIG-COP-INV-003-1190'
@@ -409,11 +425,11 @@ export const initialAtelGlobalState: AtelGlobalState = {
       code: 'ATEL-2026-004',
       eventType: 'ENFERMEDAD_LABORAL',
       severity: 'LEVE',
-      workerId: 'W-0031',
-      workerName: 'Martha Lucía Gómez Cárdenas',
-      documentNumber: '52.741.890',
-      position: 'Operaria de Ensamble y Soldadura TIG',
-      area: 'Planta de Producción - Línea 2',
+      workerId: 'wrk-003',
+      workerName: 'Andrés Felipe Gómez Restrepo',
+      documentNumber: '1.018.993.411',
+      position: 'Supervisor de Operaciones y Mantenimiento de Bodega',
+      area: 'Mantenimiento e Infraestructura',
       eventDate: '2026-02-28 09:00',
       furatNumber: 'FUREL-ARL-2026-00041',
       reportStatus: 'RADICADO_A_TIEMPO',
@@ -448,9 +464,9 @@ export const initialAtelGlobalState: AtelGlobalState = {
         isWithin15CalendarDays: true,
         team: {
           immediateSupervisor: {
-            name: 'Ing. Camilo Andrés Rueda',
-            role: 'Supervisor de Producción',
-            documentNumber: '79.654.120',
+            name: 'Carlos Alberto Mendoza Gutiérrez',
+            role: 'Director de Operaciones Logísticas y Transporte',
+            documentNumber: '79.654.321',
             signatureSigned: true,
             signedAt: '2026-03-12 11:00',
             signatureToken: 'SIG-SUP-INV-004-5512'
@@ -465,9 +481,9 @@ export const initialAtelGlobalState: AtelGlobalState = {
             signatureToken: 'SIG-SST-INV-004-9988'
           },
           copasstRepresentative: {
-            name: 'Carlos Mendoza',
-            role: 'Presidente COPASST',
-            documentNumber: '80.124.589',
+            name: 'Andrés Felipe Gómez Restrepo',
+            role: 'Secretario del COPASST',
+            documentNumber: '1.018.993.411',
             signatureSigned: true,
             signedAt: '2026-03-12 11:30',
             signatureToken: 'SIG-COP-INV-004-3321'

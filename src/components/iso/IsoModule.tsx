@@ -13,12 +13,13 @@ import {
   Compass,
   GitBranch,
   TrendingUp,
-  HelpCircle
+  HelpCircle,
+  ArrowLeft
 } from 'lucide-react';
 import { ModuleType } from '@/types';
 
 export const IsoModule: React.FC = () => {
-  const { organization, toggleModule } = useApp();
+  const { organization, toggleModule, setActiveTab } = useApp();
 
   const is9001 = organization.activeModules.includes('ISO_9001');
   const is14001 = organization.activeModules.includes('ISO_14001');
@@ -98,7 +99,7 @@ export const IsoModule: React.FC = () => {
               <Award className="w-5 h-5" />
             </span>
             <h1 className="text-xl font-bold text-slate-900">
-              Sistemas de Gestión ISO — Estructura HLS Integrada
+              Sistema Integrado de Gestión (ISO 9001, ISO 14001, ISO 45001)
             </h1>
           </div>
           <p className="text-xs text-slate-600 mt-1">
@@ -140,6 +141,15 @@ export const IsoModule: React.FC = () => {
             <span className={is45001 ? 'text-orange-700 font-bold' : 'text-slate-600'}>ISO 45001</span>
           </label>
         </div>
+
+        <button
+          onClick={() => setActiveTab('inicio')}
+          className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer shrink-0"
+          title="Regresar al panel principal"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Panel Principal</span>
+        </button>
       </div>
 
       {/* Integration Philosophy Card */}

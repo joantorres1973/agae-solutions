@@ -19,7 +19,9 @@ export type AbsenteeismContingency =
   | 'ENFERMEDAD_COMUN'
   | 'ACCIDENTE_TRABAJO'
   | 'ENFERMEDAD_LABORAL'
-  | 'MATERNIDAD_PATERNIDAD';
+  | 'MATERNIDAD_PATERNIDAD'
+  | 'LICENCIA'
+  | 'OTRA';
 
 export type IndicatorTrafficStatus = 'CUMPLE' | 'ALERTA' | 'CRITICO';
 
@@ -74,6 +76,12 @@ export interface AbsenteeismMedicalRecord {
   payrollChargeStatus: 'PAGADA_EMPRESA' | 'RECONOCIDA_EPS' | 'RECONOCIDA_ARL';
   isWorkplaceReintegrationDone: boolean;
   notes?: string;
+  recordStatus?: 'ACTIVA' | 'FINALIZADA' | 'PENDIENTE_SOPORTE' | 'ANULADA';
+  supportFileName?: string;
+  supportFileUrl?: string;
+  supportFileSize?: string;
+  createdAt?: string;
+  createdBy?: string;
 }
 
 export interface AbsenteeismMonthlyConsolidated {
@@ -134,10 +142,102 @@ export interface EpidemiologyProcedure18Sections {
   sections: EpidemiologyProcedureSection[];
 }
 
+export type PveRiskCategory =
+  | 'BIOMECANICO'
+  | 'FISICO_RUIDO'
+  | 'FISICO_ILUMINACION'
+  | 'PSICOSOCIAL'
+  | 'QUIMICO'
+  | 'BIOLOGICO'
+  | 'VISUAL'
+  | 'CARDIOVASCULAR_METABOLICO'
+  | 'VOZ'
+  | 'OTRO';
+
+export type PveMeasureType =
+  | 'ADMINISTRATIVA_CAPACITACION'
+  | 'INSPECCION_PUESTO_TRABAJO'
+  | 'SEGUIMIENTO_EXAMENES_MEDICOS'
+  | 'CONTROL_INGENIERIA_AMBIENTAL'
+  | 'INTERVENCION_PSICOSOCIAL'
+  | 'OTRA';
+
+export interface PveProgramActivity {
+  id: string;
+  programId: string;
+  title: string;
+  measureType: PveMeasureType;
+  interventionDescription: string;
+  scheduledDate: string;
+  executedDate?: string;
+  responsible: string;
+  coveredWorkersCount: number;
+  status: 'PENDIENTE' | 'EN_EJECUCION' | 'EJECUTADA';
+  evidenceFileName?: string;
+  evidenceFileUrl?: string;
+  observations?: string;
+  linkedHazardId?: string;
+  linkedHygieneId?: string;
+  linkedAcpmId?: string;
+}
+
+export interface PveEvolutionRecord {
+  id: string;
+  period: string; // ej: "2026-S1" o "2026"
+  evaluationDate: string;
+  coveragePct: number;
+  compliancePct: number;
+  effectivenessResult: 'EFICAZ_CONTROLADO' | 'EN_SEGUIMIENTO' | 'REQUIERE_AJUSTE_ACPM';
+  evolutionSummary: string;
+  nextCycleRecommendations: string;
+  evaluatedBy: string;
+}
+
+export interface PveStructuredDocumentSections {
+  objectives: string; // 1. Objetivos (General y específicos)
+  scope: string; // 2. Alcance
+  responsibilities: string; // 3. Responsabilidades
+  legalFramework: string; // 4. Marco legal (normatividad legal vigente relacionada)
+  conceptualFramework: string; // 5. Marco conceptual
+  methodology: string; // 6. Metodología que se va a emplear
+  targetPopulationCharacteristics: string; // 7. Características de la población objeto de estudio
+  allocatedResources: string; // 8. Recursos destinados para el PVE
+  programEvaluation: string; // 9. Evaluación del PVE
+}
+
+export interface EpidemiologicalSurveillanceProgram {
+  id: string;
+  code: string; // ej: "PVE-001"
+  name: string; // ej: "Programa de Vigilancia Epidemiológica Biomecánico (DME)"
+  riskCategory: PveRiskCategory;
+  priorityHazardSummary: string;
+  objective: string;
+  targetPopulationRoles: string[]; // Cargos o áreas objeto
+  targetWorkersCount: number;
+  coveredWorkersCount: number;
+  responsible: string;
+  status: 'ACTIVO' | 'EN_DISENO' | 'INACTIVO';
+  createdAt: string;
+  updatedAt: string;
+  // Estructura documental mínima obligatoria del PVE (9 capítulos editables)
+  pveSections?: PveStructuredDocumentSections;
+  // Relaciones con módulos existentes (sin duplicar registros)
+  linkedHazardIds: string[]; // IDs de Gtc45HazardItem en Matriz de Peligros
+  linkedExamEmphasis: string[]; // Ej: ['OSTEOMUSCULAR', 'AUDIOMETRIA', 'VISIOMETRIA', 'ESPIROMETRIA']
+  linkedHygieneIds: string[]; // IDs de IndustrialHygieneMeasurement en Mediciones Ambientales
+  linkedAcpmIds: string[]; // IDs de AcpmAction en ACPM
+  // Seguimiento y Resultados
+  activities: PveProgramActivity[];
+  evolutionHistory: PveEvolutionRecord[];
+}
+
 export interface EpidemiologyGlobalState {
   technicalSheets: IndicatorTechnicalSheet[];
   indicatorValues: Record<MinIndicatorType, MonthlyIndicatorValue[]>;
   absenteeismRecords: AbsenteeismMedicalRecord[];
   monthlyConsolidated: AbsenteeismMonthlyConsolidated[];
   procedure: EpidemiologyProcedure18Sections;
+  pvePrograms?: EpidemiologicalSurveillanceProgram[];
+  sociodemographicPdfFileName?: string;
+  sociodemographicPdfUrl?: string;
 }

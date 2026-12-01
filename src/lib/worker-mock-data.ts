@@ -29,6 +29,10 @@ export const initialMasterWorkers: MasterWorker[] = [
     contractType: 'TERMINO_INDEFINIDO',
     workModality: 'HIBRIDO',
     workShift: 'COMPLETA',
+    hasSstResponsibilities: true,
+    sstRoleCategory: 'RESPONSABLE_SST',
+    sstRoleTitle: 'Responsable SG-SST & Líder HSEQ',
+    sstResponsibilitiesNotes: 'Diseñar, planificar, organizar, ejecutar y evaluar las intervenciones del SG-SST; coordinar auditorías anuales, capacitaciones e inspecciones y rendir cuentas anuales.',
 
     // Historial Laboral: Conserva la trazabilidad completa
     laborHistory: [
@@ -665,6 +669,10 @@ export const initialMasterWorkers: MasterWorker[] = [
     contractType: 'TERMINO_INDEFINIDO',
     workModality: 'PRESENCIAL',
     workShift: 'COMPLETA',
+    hasSstResponsibilities: true,
+    sstRoleCategory: 'SUPERVISORES_MANDOS_MEDIOS',
+    sstRoleTitle: 'Supervisor de Operaciones y Trabajo Seguro en Alturas',
+    sstResponsibilitiesNotes: 'Supervisar el cumplimiento de estándares y procedimientos de trabajo seguro, emitir permisos para trabajo en alturas y velar por el uso y mantenimiento de EPP.',
 
     laborHistory: [
       {
@@ -927,6 +935,10 @@ export const initialMasterWorkers: MasterWorker[] = [
     contractType: 'TERMINO_INDEFINIDO',
     workModality: 'PRESENCIAL',
     workShift: 'COMPLETA',
+    hasSstResponsibilities: true,
+    sstRoleCategory: 'ALTA_DIRECCION',
+    sstRoleTitle: 'Gerente General y Representante Legal',
+    sstResponsibilitiesNotes: 'Aprobar la política, objetivos y asignación de presupuesto del SG-SST; liderar la rendición anual de cuentas y garantizar la mejora continua.',
 
     laborHistory: [
       {
@@ -1084,6 +1096,10 @@ export const initialMasterWorkers: MasterWorker[] = [
     contractType: 'TERMINO_INDEFINIDO',
     workModality: 'PRESENCIAL',
     workShift: 'COMPLETA',
+    hasSstResponsibilities: true,
+    sstRoleCategory: 'COMITES_BRIGADAS',
+    sstRoleTitle: 'Miembro Principal Comité de Convivencia Laboral',
+    sstResponsibilitiesNotes: 'Participar activamente en las sesiones del CCL, promover medidas preventivas de acoso laboral e intervenir en la gestión de convivencia pacífica.',
 
     laborHistory: [
       {

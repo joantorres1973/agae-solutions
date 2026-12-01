@@ -2,6 +2,8 @@ import { ModuleType, PesvLevel, SstStandardCount } from './index';
 
 export type { ModuleType, PesvLevel, SstStandardCount };
 
+export type ArlRiskClass = 'I' | 'II' | 'III' | 'IV' | 'V' | 1 | 2 | 3 | 4 | 5;
+
 // ==============================================================
 // 1. IDENTIFICACIÓN DE LA ORGANIZACIÓN
 // ==============================================================
@@ -49,12 +51,24 @@ export interface CompanyIdentification {
   actividadEconomicaPrincipal: string;
   actividadesSecundarias: string;
   codigoCiiu: string;
+  /** Lista oficial de actividades CIIU registradas (diferenciando principal de secundarias). */
+  actividadesCiiu?: {
+    code: string;
+    description: string;
+    isPrincipal: boolean;
+    sector?: EconomicSector;
+  }[];
   descripcionActividades: string;
   representanteLegal: string;
+  claseRiesgoArl?: ArlRiskClass;
   ciudad: string;
   departamento: string;
   telefono: string;
   emailContacto: string;
+  /** ¿Es una Unidad de Producción Agropecuaria (UPA) según Art. 7 y 8 de la Res. 0312/2019? */
+  esUnidadProduccionAgropecuaria?: boolean;
+  /** Trabajadores de forma permanente en UPA (vinculados de forma continua sin atender a periodos estacionales) */
+  trabajadoresPermanentesUpa?: number;
 }
 
 // ==============================================================
@@ -73,6 +87,10 @@ export interface CompanySize {
   tieneTrabajadoresRemotos: boolean;
   tieneTrabajadoresHibridos: boolean;
   tieneTrabajadoresEnCampo: boolean;
+  /** ¿Es una Unidad de Producción Agropecuaria (UPA)? */
+  esUnidadProduccionAgropecuaria?: boolean;
+  /** Número de trabajadores permanentes en UPA (excluye jornaleros de cosecha o estacionales) */
+  trabajadoresPermanentesUpa?: number;
 }
 
 // ==============================================================
@@ -187,6 +205,16 @@ export interface SstCharacterizationVariables {
   accidentalidadUltimoAno: number;
   enfermedadesLaboralesUltimoAno: number;
   responsableSstAsignado: boolean;
+  /** Tipo de gestión del responsable y acompañamiento profesional requerido (Res. 0312/19 y Dec. 1072/15) */
+  responsableTipo?: 'PROPIO_SOLO_SOFTWARE' | 'PROPIO_CON_ASESORIA' | 'TERCERIZADO_EXTERNO';
+  /** Actividades en caliente, energías peligrosas o izaje de cargas (Dec. 1072/15) */
+  trabajoCalienteTipos?: ('CALIENTE_SOLDADURA' | 'ENERGIAS_PELIGROSAS' | 'IZAJE_CARGAS')[];
+  /** ¿Contrata trabajadores, contratistas o subcontratistas bajo su control? (Art. 2.2.4.6.28 Dec. 1072/15) */
+  contrataTrabajadoresBajoControl?: boolean;
+  /** Estado de implementación del SG-SST (Dec. 1072/15 y Res. 0312/19) */
+  estadoImplementacionSst?: 'COMPLETO' | 'PARCIAL' | 'NO_IMPLEMENTADO';
+  /** ¿Ha presentado accidentes de trabajo, incidentes o enfermedades laborales? (Res. 1401/07) */
+  haPresentadoAccidentes?: boolean;
 }
 
 // ==============================================================
@@ -196,8 +224,13 @@ export interface EnvironmentalCharacterizationVariables {
   generaResiduosOrdinarios: boolean;
   generaResiduosAprovechables: boolean;
   
-  // Condicional RESPEL
+  /** Pregunta 1: Sector salud o generación de residuos de atención en salud (Res. 591/24 PGIRASA) */
+  perteneceSectorSaludPgirasa?: 'SI' | 'NO' | 'NO_SABE';
+
+  // Condicional RESPEL (Pregunta 2: Residuos peligrosos o posconsumo Dec. 1076/15)
   generaResiduosPeligrosos: boolean;
+  generaResiduosPosconsumoOpcion?: 'SI' | 'NO' | 'NO_SABE';
+  tiposRespelSeleccionados?: string[];
   detallesRespel?: {
     tiposResiduos: string[];
     volumenKgMes: number;
@@ -241,7 +274,9 @@ export interface EnvironmentalCharacterizationVariables {
   consumeAgua: boolean;
   fuenteAgua: 'RED_PUBLICA' | 'SUBTERRANEA' | 'SUPERFICIAL' | 'CARROTANQUE' | 'MIXTA';
   
-  // Condicional Vertimientos
+  // Pregunta 3: Vertimientos no domésticos o emisiones atmosféricas (Dec. 1076/15)
+  generaVertimientosOEmisiones?: 'SI' | 'NO' | 'NO_SABE';
+  tiposVertimientosEmisiones?: ('VERTIMIENTOS_NO_DOMESTICOS' | 'EMISIONES_FUENTES_FIJAS')[];
   generaVertimientos: boolean;
   detallesVertimientos?: {
     tipoVertimiento: 'DOMESTICO' | 'NO_DOMESTICO_INDUSTRIAL' | 'MIXTO';
@@ -259,6 +294,14 @@ export interface EnvironmentalCharacterizationVariables {
     ductosYChimeneas: boolean;
     medicionIsocineticaAlDia: boolean;
   };
+
+  // Pregunta 4: Agua fuentes propias, sustancias químicas o permisos ambientales (Dec. 1076/15)
+  utilizaFuentesPropiasOPermisos?: 'SI' | 'NO' | 'NO_SABE';
+  tiposPermisosFuentes?: ('AGUA_FUENTES_PROPIAS' | 'SUSTANCIAS_QUIMICAS' | 'PERMISOS_AMBIENTALES')[];
+
+  // Pregunta 5: Sistema de Gestión Ambiental (SGA)
+  estadoSga?: 'IMPLEMENTADO' | 'PARCIAL' | 'NO_TIENE';
+  servicioRequeridoSga?: 'ISO_14001' | 'IMPLEMENTACION' | 'MANTENIMIENTO' | 'ASESORIA';
 
   generaRuidoAmbiental: boolean;
   tieneProcesosProductivos: boolean;
@@ -283,11 +326,23 @@ export interface EnvironmentalCharacterizationVariables {
 }
 
 // ==============================================================
-// 8. CARACTERIZACIÓN DE SEGURIDAD VIAL / PESV (Gatekeeper)
+// 8. CARACTERIZACIÓN DE SEGURIDAD VIAL / PESV (Res. 40595 de 2022)
 // ==============================================================
 export interface PesvCharacterizationVariables {
   // Gatekeeper: Si es false, todo el bloque se oculta y PESV NO APLICA
   utilizaVehiculosParaActividades: boolean;
+
+  /** Pregunta 1: Actividad principal es prestar transporte terrestre automotor (Misionalidad 1 vs 2) */
+  esActividadPrincipalTransporte?: boolean;
+  /** Pregunta 2: Total de vehículos automotores y no automotores */
+  numeroVehiculosTotal?: number;
+  /** Pregunta 3: Total de conductores contratados o administrados */
+  numeroConductoresTotal?: number;
+  /** Marca si requiere validación normativa (ej. 1 solo conductor con <= 10 vehículos) */
+  requiereValidacionNormativaPesv?: boolean;
+  /** Pregunta 4: Estado actual del PESV */
+  estadoPesv?: 'IMPLEMENTADO' | 'PARCIAL' | 'NO_TIENE';
+  servicioRequeridoPesv?: 'IMPLEMENTACION' | 'ACTUALIZACION' | 'MANTENIMIENTO' | 'ASESORIA';
 
   detallesPesv?: {
     misionOrganizacional: 'TRANSPORTE_BIENES_PERSONAS' | 'APOYO_NO_TRANSPORTE';
@@ -319,7 +374,7 @@ export interface PesvCharacterizationVariables {
 }
 
 // ==============================================================
-// 9. CARACTERIZACIÓN DE SISTEMAS ISO
+// 9. CARACTERIZACIÓN DE SISTEMAS ISO (9001 / 14001 / 45001)
 // ==============================================================
 export interface IsoCharacterizationVariables {
   tieneIso9001: boolean;
@@ -333,6 +388,14 @@ export interface IsoCharacterizationVariables {
   deseaCertificarse: boolean;
   normasDeInteres: string[];
   noTieneSistemasIso: boolean;
+
+  /** Pregunta 1: Sistemas ISO de interés o implementados */
+  sistemasIsoSeleccionados?: ('ISO_9001' | 'ISO_14001' | 'ISO_45001')[];
+  /** Pregunta 2: Estado de cada sistema ISO seleccionado */
+  estadoIsoPorNorma?: Record<string, 'CERTIFICADO' | 'IMPLEMENTADO_SIN_CERT' | 'EN_PROCESO' | 'NO_IMPLEMENTADO'>;
+  estadoActualIso?: 'CERTIFICADO' | 'IMPLEMENTADO_SIN_CERT' | 'EN_PROCESO' | 'NO_IMPLEMENTADO';
+  /** Pregunta 3: Servicios requeridos para los sistemas ISO seleccionados */
+  serviciosIsoRequeridos?: ('IMPLEMENTACION' | 'MANTENIMIENTO' | 'AUDITORIA' | 'PREPARACION_CERT' | 'INTEGRACION' | 'ASESORIA')[];
 }
 
 // ==============================================================
@@ -398,8 +461,39 @@ export interface StructuredVariablesRecord {
   sistema_integrado: boolean;
   desea_certificarse: boolean;
   
+  // UPA switch (Res. 0312 de 2019 Art. 7 y 8)
+  es_upa?: boolean;
+  trabajadores_permanentes_upa?: number;
+
   // Composite calculated label
   tipo_operacion: string;
+}
+
+// ==============================================================
+// 10.1 CLASIFICACIÓN NORMATIVA SG-SST (Resolución 0312 de 2019)
+// ==============================================================
+export interface SstNormativeClassification {
+  caseNumber: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  standardsCount: SstStandardCount;
+  primaryArticle: 'Artículo 3' | 'Artículo 7' | 'Artículo 8' | 'Artículo 9' | 'Artículo 15' | 'Artículo 16';
+  articleTitle?: string;
+  normativeReference: string;
+  categoryTitle: string;
+  chapter?: string;
+  isUpa: boolean;
+  isRemission?: boolean;
+  riskClass?: 'I' | 'II' | 'III' | 'IV' | 'V';
+  workersCount?: number;
+  ciiuCode?: string;
+  economicActivity?: string;
+  organizationType?: string;
+  ciiuDefaultRisk?: 1 | 2 | 3 | 4 | 5;
+  ciiuMatchesRisk?: boolean;
+  ciiuValidationNote?: string;
+  applicableSet: 'ART_3_STANDARDS' | 'ART_7_CRITERIA' | 'ART_9_STANDARDS' | 'ART_16_STANDARDS';
+  justification: string;
+  legalJustification?: string;
+  verificationNotes: string;
 }
 
 // ==============================================================
@@ -523,6 +617,7 @@ export interface CompanyCharacterization {
   
   // Parámetros calculados para la plataforma
   calculatedSstStandards: SstStandardCount;
+  sstClassification?: SstNormativeClassification;
   calculatedPesvLevel: PesvLevel | 'NO_APLICA';
   
   // Auditoría y Metadatos

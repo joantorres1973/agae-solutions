@@ -20,6 +20,21 @@ export type WorkerWorkModality = 'PRESENCIAL' | 'TELETRABAJO' | 'HIBRIDO' | 'EN_
 
 export type WorkerWorkShift = 'COMPLETA' | 'MEDIO_TIEMPO' | 'TURNOS_ROTATIVOS' | 'NOCTURNO';
 
+export type WorkScheduleType = 'LUNES_VIERNES' | 'LUNES_SABADO' | 'TURNOS_ROTATIVOS' | 'OTRA';
+
+export type WorkDayCode = 'LUN' | 'MAR' | 'MIE' | 'JUE' | 'VIE' | 'SAB' | 'DOM';
+
+export interface WorkerScheduleHistoryEntry {
+  id: string;
+  effectiveDate: string; // YYYY-MM-DD (fecha de aplicación)
+  scheduleType: WorkScheduleType;
+  workDays: WorkDayCode[];
+  hoursPerDay: number;
+  customNote?: string;
+  changedBy: string;
+  changedAt: string;
+}
+
 export type WorkerEducationLevel =
   | 'PRIMARIA'
   | 'BACHILLERATO'
@@ -166,8 +181,11 @@ export interface WorkerEppDeliveryRecord {
     | 'TRABAJO_ALTURAS'
     | 'INDUMENTARIA';
   quantity: number;
+  size?: string;
+  consecutive?: string;
   deliveryReason: 'DOTACION_INICIAL' | 'PERIODICA' | 'DETERIORO' | 'EXTRAORDINARIA';
   signedReceipt: boolean;
+  signatureDataUrl?: string;
   deliveredBy: string;
   evidenceFileName?: string;
   notes?: string;
@@ -242,6 +260,28 @@ export interface WorkerAuditEntry {
 // --------------------------------------------------
 // PERFIL INTEGRAL DEL TRABAJADOR (EXPEDIENTE DIGITAL 360°)
 // --------------------------------------------------
+export interface WorkerSociodemographicData {
+  gender?: 'MASCULINO' | 'FEMENINO' | 'OTRO';
+  maritalStatus?: 'SOLTERO' | 'CASADO' | 'UNION_LIBRE' | 'SEPARADO_DIVORCIADO' | 'VIUDO';
+  socioeconomicStratum?: 1 | 2 | 3 | 4 | 5 | 6;
+  housingType?: 'PROPIA' | 'ARRENDADA' | 'FAMILIAR' | 'OTRA';
+  dependentsCount?: number;
+  isHeadOfHousehold?: boolean;
+  incomeRange?: '1_A_2_SMLMV' | '2_A_4_SMLMV' | 'MAS_DE_4_SMLMV';
+  epsName?: string;
+  arlName?: string;
+  afpName?: string;
+  commuteTransport?: 'TRANSPORTE_PUBLICO' | 'MOTOCICLETA' | 'VEHICULO_PARTICULAR' | 'BICICLETA_PATINETA' | 'CAMINANDO' | 'RUTA_EMPRESARIAL';
+  commuteTime?: 'MENOS_30_MIN' | '30_A_60_MIN' | '1_A_2_HORAS' | 'MAS_2_HORAS';
+  physicalActivity?: 'SEDENTARIO' | 'OCASIONAL_1_2_SEM' | 'REGULAR_3_MAS_SEM';
+  smokingHabit?: 'NO_FUMA' | 'FUMADOR_ACTIVO' | 'EXFUMADOR';
+  alcoholConsumption?: 'NO_CONSUME' | 'OCASIONAL_SOCIAL' | 'FRECUENTE';
+  freeTimeUse?: 'DESCANSO_FAMILIA' | 'DEPORTE_RECREACION' | 'ESTUDIO_CAPACITACION' | 'OTRO_TRABAJO_HOGAR';
+  perceivedPrimaryRisk?: 'BIOMECANICO' | 'PSICOSOCIAL' | 'FISICO' | 'CONDICIONES_SEGURIDAD' | 'QUIMICO_BIOLOGICO' | 'VIAL';
+  healthPerceptionNotes?: string;
+  surveyCompletedAt?: string;
+}
+
 export interface MasterWorker {
   id: string;
 
@@ -272,6 +312,12 @@ export interface MasterWorker {
   contractType: WorkerContractType;
   workModality: WorkerWorkModality;
   workShift: WorkerWorkShift;
+  workScheduleType?: WorkScheduleType;
+  habitualWorkDays?: WorkDayCode[];
+  hoursPerDay?: number;
+  workScheduleEffectiveDate?: string;
+  workScheduleNotes?: string;
+  workScheduleHistory?: WorkerScheduleHistoryEntry[];
   laborHistory: WorkerLaborHistoryEntry[];
 
   // 3. Perfil Académico y Profesional
@@ -295,8 +341,19 @@ export interface MasterWorker {
   // 6. Historial y Trazabilidad
   auditTrail: WorkerAuditEntry[];
 
+  // 7. Responsabilidades Específicas en el SG-SST (Dec. 1072 Art. 2.2.4.6.8 Num. 3)
+  hasSstResponsibilities?: boolean;
+  sstRoleCategory?: 'ALTA_DIRECCION' | 'RESPONSABLE_SST' | 'LIDERES_PROCESO' | 'SUPERVISORES_MANDOS_MEDIOS' | 'COMITES_BRIGADAS' | 'TRABAJADORES_FUNCIONES_SST';
+  sstRoleTitle?: string;
+  sstResponsibilitiesNotes?: string;
+
+  // 8. Perfil Sociodemográfico y de Condiciones de Salud (Estándar 3.1.1 / Dec. 1072 Art. 2.2.4.6.12)
+  sociodemographicProfile?: WorkerSociodemographicData;
+
   // Metadatos
   createdAt: string;
   updatedAt: string;
   notes?: string;
 }
+
+export type Worker = MasterWorker;

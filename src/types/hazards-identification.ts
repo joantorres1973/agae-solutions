@@ -35,8 +35,53 @@ export type RiskAcceptability =
   | 'MEJORABLE'
   | 'ACEPTABLE';
 
+import type { ControlImplementationStatus } from './legal-matrix';
+export type { ControlImplementationStatus };
+
+export type InterventionExecutionStatus = 'PENDIENTE' | 'EN_EJECUCION' | 'IMPLEMENTADO' | 'VERIFICADO' | 'PROPUESTA' | 'IMPLEMENTADA_VERIFICADA' | 'DESCARTADA';
+export type ControlEffectivenessEvaluation = 'EFICAZ' | 'PARCIALMENTE_EFICAZ' | 'NO_EFICAZ' | 'EN_EVALUACION' | 'ALTA_EFICAZ' | 'MEDIA_PARCIAL' | 'BAJA_DEFICIENTE';
+
+export interface ExistingControlItemDetail {
+  type?: 'FUENTE' | 'MEDIO' | 'INDIVIDUO';
+  description: string;
+  status: ControlImplementationStatus | string;
+  evidence?: string;
+}
+
+export interface HierarchyInterventionDetail {
+  hierarchyType?: 'ELIMINACION' | 'SUSTITUCION' | 'CONTROLES_INGENIERIA' | 'CONTROLES_ADMINISTRATIVOS' | 'EPP';
+  measure?: string;
+  proposedMeasure?: string;
+  responsible?: string;
+  responsibleName?: string;
+  targetDate?: string;
+  status: InterventionExecutionStatus | string;
+  evidence?: string;
+  verificationNotes?: string;
+}
+
+export interface Gtc45ResidualEvaluation {
+  isEvaluated?: boolean;
+  evaluationDate: string;
+  evaluatorName: string;
+  evaluatorLicense?: string;
+  justification: string;
+  implementedControlsSummary: string;
+  // Variables cuantitativas GTC 45 para el riesgo residual
+  deficiencyLevel: DeficiencyLevelValue;
+  exposureLevel: ExposureLevelValue;
+  probabilityLevel: number;
+  probabilityInterpretation: ProbabilityInterpretation;
+  consequenceLevel: ConsequenceLevelValue;
+  riskLevel: number;
+  riskInterpretation: RiskLevelInterpretation;
+  acceptability: RiskAcceptability;
+  effectiveness: ControlEffectivenessEvaluation | string;
+  effectivenessStatus?: ControlEffectivenessEvaluation;
+}
+
 /**
- * Peligro registrado en la Matriz IPEVR bajo GTC 45
+ * Peligro registrado en la Matriz IPEVR bajo GTC 45 (Segunda Actualización)
  */
 export interface Gtc45HazardItem {
   id: string;
@@ -46,18 +91,30 @@ export interface Gtc45HazardItem {
   activity: string; // ej: Mantenimiento y alistamiento de tractocamiones
   task: string; // ej: Cambio de llantas de artillería y frenos de aire
   isRoutine: boolean;
+  exposedRole?: string; // Cargo o grupo ocupacional expuesto
   classification: HazardClassificationType;
   hazardDescription: string;
   possibleEffects: string;
+
+  // Campos de visualización de tabla resumida (Hoja de cálculo IPEVR)
+  hazardTitle?: string;
+  classificationLabel?: string;
+  mainRisk?: string;
+  possibleEffectsShort?: string;
+  controlStatus?: 'IMPLEMENTADA' | 'VERIFICADA' | 'EN_EJECUCION';
+  actionsCount?: number;
+  displayNr?: number;
+  linkedAcpmId?: string;
   
-  // Controles existentes en la fuente, medio y trabajador
+  // Controles existentes en la fuente, medio e individuo
   existingControls: {
     source: string;
     medium: string;
     worker: string;
   };
+  existingControlsDetails?: ExistingControlItemDetail[];
 
-  // Evaluación cuantitativa GTC 45
+  // Evaluación cuantitativa inicial GTC 45
   deficiencyLevel: DeficiencyLevelValue; // ND: 0 (Sin deficiencia), 2 (Medio), 6 (Alto), 10 (Muy Alto)
   exposureLevel: ExposureLevelValue; // NE: 1 (Esporádica), 2 (Ocasional), 3 (Frecuente), 4 (Continua)
   probabilityLevel: number; // NP = ND * NE (2 a 40)
@@ -75,6 +132,7 @@ export interface Gtc45HazardItem {
     total: number;
   };
   worstConsequence: string;
+  hasSpecificLegalRequirement?: boolean;
   associatedLegalRequirement: string;
 
   // Medidas de intervención jerarquizadas (Decreto 1072 Art. 2.2.4.6.24)
@@ -85,10 +143,20 @@ export interface Gtc45HazardItem {
     administrativeControls?: string;
     epp?: string;
   };
+  interventionMeasuresDetails?: HierarchyInterventionDetail[];
 
+  // Seguimiento, Revaloración y Riesgo Residual (GTC 45)
+  residualEvaluation?: Gtc45ResidualEvaluation;
+  evaluationHistory?: Gtc45ResidualEvaluation[];
+
+  // Metadatos de auditoría y revisión
   evaluatorName: string;
+  evaluatorLicense?: string;
+  workerParticipation?: string;
   evaluationDate: string;
   lastReviewDate: string;
+  nextReviewDate?: string;
+  revisionReason?: string;
   status: 'ACTIVO' | 'EN_REVISION' | 'CONTROLADO';
 }
 
@@ -136,6 +204,19 @@ export interface UnsafeConditionReport {
   targetClosureDate?: string;
   closedDate?: string;
   linkedAcpmId?: string; // Trazabilidad con módulo ACPM
+  
+  // Trazabilidad con Reporte Móvil QR e IPEVR
+  qrReportId?: string;
+  linkedHazardId?: string;
+  linkedHazardCode?: string;
+  linkedHazardDescription?: string;
+  ipevrActionType?: 'VINCULADO_EXISTENTE' | 'NUEVO_PELIGRO_SOLICITADO';
+
+  // Cierre Formal con Análisis y Evidencias
+  closureAnalysis?: string;
+  closureEvidenceUrl?: string;
+  closureEvidenceName?: string;
+  closureVerifiedBy?: string;
 }
 
 /**
@@ -230,6 +311,11 @@ export interface ChemicalSgaProduct {
   fdsStatus: 'VIGENTE_16_SECCIONES' | 'POR_ACTUALIZAR' | 'NO_DISPONIBLE';
   fdsRevisionDate: string;
   fdsExpiryDate: string;
+  fdsFileName?: string;
+  fdsFileSize?: string;
+  fdsFileData?: string; // Data URL Base64 para visualización y descarga
+  fdsUploadedAt?: string;
+  fdsUploadedBy?: string;
   
   // Almacenamiento seguro
   unClass: UnStorageClass;
@@ -290,6 +376,12 @@ export interface IndustrialHygieneMeasurement {
   hygienistLicense: string;
   accreditedLaboratoryName: string;
   status: 'EMITIDO_VIGENTE' | 'EN_SEGUIMIENTO_ACPM' | 'SUPERADO';
+
+  // Informe de medición archivado y descargable
+  attachedReportFileName?: string;
+  attachedReportFileUrl?: string;
+  attachedReportFileSize?: string;
+  attachedReportUploadDate?: string;
 }
 
 /**

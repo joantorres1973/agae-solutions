@@ -32,11 +32,15 @@ export type ActivityExecutionStatus =
   | 'CANCELADA';
 
 export type ActivityPeriodicity =
+  | 'UNICA'
+  | 'DIARIA'
+  | 'SEMANAL'
   | 'MENSUAL'
   | 'BIMESTRAL'
   | 'TRIMESTRAL'
   | 'SEMESTRAL'
   | 'ANUAL'
+  | 'PERSONALIZADA'
   | 'PUNTUAL';
 
 export interface MonthScheduleItem {
@@ -44,6 +48,9 @@ export interface MonthScheduleItem {
   month: number; // 1 to 12
   monthName: string;
   scheduledDate: string; // YYYY-MM-DD
+  scheduledTime?: string; // HH:mm
+  occurrenceIndex?: number; // 1..N
+  periodLabel?: string; // e.g. "Semana 12", "Día 2026-05-10", "Mes Mayo"
   status: ActivityExecutionStatus;
   executionDate?: string;
   registeredBy?: string;
@@ -116,10 +123,34 @@ export interface AnnualPlanActivityItem {
   verificationCriterion: string;
   priority: 'ALTA' | 'MEDIA' | 'BAJA';
   linkedModule?: LinkedModuleReference;
+  originRecordId?: string;
+  originRecordCode?: string;
+  customScheduledDates?: string[]; // Fechas específicas YYYY-MM-DD cuando periodicity === 'PERSONALIZADA'
+  targetGoal?: string; // Meta cuantitativa o cualitativa
+  emailNotificationEnabled?: boolean;
   observations: string;
   isActive: boolean;
   deactivationReason?: string;
   history: ActivityHistoryItem[];
+}
+
+export interface LinkToAnnualPlanConfig {
+  enabled: boolean;
+  mode: 'NEW' | 'EXISTING';
+  existingActivityId?: string;
+  periodicity: ActivityPeriodicity;
+  startDate: string;
+  endDate?: string;
+  scheduledMonths: number[];
+  customScheduledDates: string[];
+  responsibleName: string;
+  supportResponsible?: string;
+  resourcesHuman?: string;
+  resourcesTechnical?: string;
+  resourcesFinancial?: number;
+  targetGoal?: string;
+  priority?: 'ALTA' | 'MEDIA' | 'BAJA';
+  emailNotificationEnabled?: boolean;
 }
 
 export interface PlanSignature {

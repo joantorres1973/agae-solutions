@@ -13,6 +13,7 @@ export type InitialEvaluationReviewStatus =
 export type InitialEvaluationOverallStatus = 
   | 'EN_ELABORACION'
   | 'PENDIENTE_VALIDACION'
+  | 'DEVUELTA_CON_OBSERVACIONES'
   | 'FINALIZADA';
 
 export type InitialEvaluationActionStatus = 
@@ -147,6 +148,9 @@ export interface InitialEvaluationState {
   startedAt: string;
   updatedAt: string;
   finalizedAt?: string;
+  managerialObservations?: string;
+  returnedAt?: string;
+  returnedBy?: string;
   items: InitialEvaluationItem[];
   actions: InitialEvaluationAction[];
   technicalConclusions: string;

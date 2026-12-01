@@ -91,7 +91,7 @@ body {
 @media print {
   @page {
     size: letter portrait;
-    margin: 10mm 12mm;
+    margin: 8mm 10mm;
   }
 
   /* 1. Ocultar todos los elementos de navegación y herramientas que no forman parte del documento */
@@ -104,6 +104,11 @@ body {
   input[type="submit"],
   .no-print,
   .print-hidden,
+  .print\:hidden,
+  [class*="print:hidden"],
+  .cert-hide-on-print,
+  .course-banner,
+  .result-congrats-card,
   [data-print="hidden"] {
     display: none !important;
   }
@@ -113,14 +118,43 @@ body {
     background: #ffffff !important;
     background-color: #ffffff !important;
     color: #000000 !important;
-    font-size: 11pt !important;
+    font-size: 10pt !important;
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
     height: auto !important;
+    min-height: 0 !important;
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+
+  /* Desbloquear cualquier altura fija o scroll interno para permitir paginación completa */
+  #__next,
+  main,
+  article,
+  section,
+  div {
+    overflow: visible !important;
+  }
+
+  .h-screen,
+  .h-full,
+  .min-h-screen,
+  .min-h-full,
+  .overflow-hidden,
+  .overflow-y-auto,
+  .overflow-x-auto,
+  .max-h-\[90vh\],
+  .max-h-\[92vh\],
+  .max-h-\[94vh\],
+  .max-h-\[96vh\],
+  .max-h-\[75vh\],
+  .max-h-\[55vh\] {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
   }
 
   /* 3. Desactivar overlays oscuros, backdrop blurs y posicionamiento fixed de modales */
@@ -139,6 +173,9 @@ body {
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     inset: auto !important;
   }
 
@@ -153,30 +190,208 @@ body {
     border-color: #cbd5e1 !important;
   }
 
-  /* 5. Aislamiento perfecto del Certificado Digital (#printable-certificate) */
-  #printable-certificate {
-    display: block !important;
-    position: static !important;
+  /* 5. Reglas de ruptura y continuidad de tablas e informes */
+  table {
     width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 auto !important;
-    padding: 24px !important;
-    border: 4px solid #047857 !important;
-    border-radius: 12px !important;
-    background: #ffffff !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tfoot {
+    display: table-footer-group !important;
+  }
+
+  tr,
+  tbody tr {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
-  /* 6. Aislamiento de Informes Técnicos (#printable-initial-evaluation, .printable-document) */
+  .print-avoid-break,
+  .break-inside-avoid {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  /* 6. Aislamiento perfecto del Certificado Digital (#printable-certificate) */
+  #printable-certificate {
+    display: block !important;
+    position: relative !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    padding: 28px !important;
+    border: 5px solid #047857 !important;
+    border-radius: 16px !important;
+    background: #ffffff !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #printable-certificate * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* 7. Aislamiento exclusivo de Afiche Físico de Seguridad QR (#printable-qr-poster) */
+  body.printing-qr-poster-mode * {
+    visibility: hidden !important;
+  }
+
+  body.printing-qr-poster-mode #printable-qr-poster,
+  body.printing-qr-poster-mode #printable-qr-poster * {
+    visibility: visible !important;
+  }
+
+  body.printing-qr-poster-mode #printable-qr-poster {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 28px 24px !important;
+    border: 3px solid #0284c7 !important;
+    border-radius: 20px !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* 8. Aislamiento Universal de Reportes Modales e Informes Oficiales Multi-Página */
+  body.printing-isolated-report *,
+  body.printing-report-mode * {
+    visibility: hidden !important;
+  }
+
+  body.printing-isolated-report #printable-isolated-document,
+  body.printing-isolated-report #printable-isolated-document *,
+  body.printing-isolated-report #printable-inspection-report,
+  body.printing-isolated-report #printable-inspection-report *,
+  body.printing-isolated-report #printable-document,
+  body.printing-isolated-report #printable-document *,
+  body.printing-isolated-report #printable-initial-evaluation,
+  body.printing-isolated-report #printable-initial-evaluation *,
+  body.printing-report-mode #printable-initial-evaluation,
+  body.printing-report-mode #printable-initial-evaluation *,
+  body.printing-report-mode #printable-isolated-document,
+  body.printing-report-mode #printable-isolated-document * {
+    visibility: visible !important;
+  }
+
+  body.printing-isolated-report #printable-isolated-document,
+  body.printing-isolated-report #printable-inspection-report,
+  body.printing-isolated-report #printable-document,
+  body.printing-isolated-report #printable-initial-evaluation,
+  body.printing-report-mode #printable-initial-evaluation,
+  body.printing-report-mode #printable-isolated-document,
   #printable-initial-evaluation,
   .printable-document {
     display: block !important;
     position: static !important;
     width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
-    border: none !important;
     background: #ffffff !important;
+    background-color: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Ocultar botones y elementos de UI dentro del documento impreso */
+  #printable-isolated-document .print\:hidden,
+  #printable-isolated-document [class*="print:hidden"],
+  #printable-isolated-document button,
+  #printable-inspection-report .print\:hidden,
+  #printable-inspection-report [class*="print:hidden"],
+  #printable-inspection-report button,
+  #printable-document .print\:hidden,
+  #printable-document [class*="print:hidden"],
+  #printable-document button,
+  #printable-initial-evaluation .print\:hidden,
+  #printable-initial-evaluation [class*="print:hidden"],
+  #printable-initial-evaluation button {
+    display: none !important;
+    visibility: hidden !important;
+  }
+}
+
+/* ==========================================================================
+   MODO DEMOSTRACIÓN: RESTRICCIÓN DE MUTACIONES & SOLO LECTURA
+   ========================================================================== */
+[data-demo-mode="true"] button:disabled,
+[data-demo-mode="true"] main button[type="submit"] {
+  opacity: 0.55 !important;
+  cursor: not-allowed !important;
+}
+
+[data-demo-mode="true"] main input:not([type="search"]):not([placeholder*="uscar"]):not([id*="search"]),
+[data-demo-mode="true"] main textarea {
+  cursor: not-allowed !important;
+}
+
+
+/* ==========================================================================
+   MARCA DE AGUA SUTIL AGAE SOLUTIONS EN BORDE INFERIOR DERECHO DE DOCUMENTOS
+   ========================================================================== */
+[id^="printable-"],
+.printable-document,
+[data-document-sheet="true"] {
+  position: relative;
+}
+
+[id^="printable-"]::after,
+.printable-document::after,
+[data-document-sheet="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 10px;
+  right: 14px;
+  width: 76px;
+  height: 24px;
+  background-image: url('/logo-agae-light.png');
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: right bottom;
+  opacity: 0.22;
+  pointer-events: none;
+  z-index: 20;
+}
+
+@media print {
+  .agae-print-watermark {
+    display: flex !important;
+    visibility: visible !important;
+    position: fixed !important;
+    bottom: 5mm !important;
+    right: 8mm !important;
+    inset: auto 8mm 5mm auto !important;
+    width: auto !important;
+    height: auto !important;
+    opacity: 0.22 !important;
+    pointer-events: none !important;
+    z-index: 9999 !important;
+  }
+
+  .agae-print-watermark img {
+    height: 22px !important;
+    width: auto !important;
+    object-fit: contain !important;
   }
 }

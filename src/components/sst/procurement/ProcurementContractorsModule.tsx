@@ -2,9 +2,10 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
+import { useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdown';
 import {
   ShoppingBag,
-  Truck,
   HardHat,
   FlaskConical,
   FileCheck,
@@ -12,70 +13,70 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Printer,
   Download,
   Search,
-  Filter,
   Plus,
   ArrowRight,
-  Eye,
-  Edit3,
-  Trash2,
-  RefreshCw,
   Building2,
   Users,
   ShieldAlert,
   FileText,
-  BookmarkCheck,
-  Check,
   X,
-  ExternalLink,
-  ChevronDown,
-  Info,
-  SlidersHorizontal,
-  Flame,
-  Zap,
-  Activity,
-  Layers,
-  Sparkles,
-  ClipboardCheck,
-  FolderArchive,
-  Phone,
   Mail,
-  AlertCircle
+  AlertCircle,
+  Send,
+  Truck,
+  Sparkles,
+  BarChart3
 } from 'lucide-react';
 import {
   ProcurementRequisition,
   EppHomologationItem,
   ChemicalProductEvaluation,
   ContractorCompany,
-  ContractorWorker,
   HighRiskWorkPermit,
   ContractorPerformanceEvaluation,
   ProcurementCategory,
-  SstConceptStatus,
-  ContractorRiskClass
+  ContractorRiskClass,
+  RequisitionLifecycleStatus,
+  RequisitionPriority,
+  ThirdPartyType
 } from '@/types/procurement';
+import { buildDynamicCriteriaForThirdParty } from '@/lib/procurement-mock';
+import { printRequisitionTicketPdf, generateRequisitionTicketPdfBase64 } from './procurementPdfHelpers';
+import { ProcurementProcedureTab } from './ProcurementProcedureTab';
+import { ThirdPartyDynamicEvalModal } from './ThirdPartyDynamicEvalModal';
+import { ProcurementFollowUpTab } from './ProcurementFollowUpTab';
+import { ProcurementQuickCatalogDrawers } from './ProcurementQuickCatalogDrawers';
+
+type MainModuleTab = 'PROCEDURE' | 'REQUISITIONS' | 'CONTRACTORS' | 'FOLLOWUP';
 
 interface ProcurementContractorsModuleProps {
-  initialSubTab?: 'DASHBOARD' | 'REQUISITIONS' | 'HOMOLOGATION' | 'CONTRACTORS' | 'WORK_PERMITS' | 'EVALUATIONS' | 'PROCEDURE';
+  initialSubTab?:
+    | 'PROCEDURE'
+    | 'REQUISITIONS'
+    | 'CONTRACTORS'
+    | 'FOLLOWUP'
+    | 'DASHBOARD'
+    | 'HOMOLOGATION'
+    | 'WORK_PERMITS'
+    | 'EVALUATIONS';
   onNavigateToTab?: (tab: string) => void;
 }
 
 export const ProcurementContractorsModule: React.FC<ProcurementContractorsModuleProps> = ({
-  initialSubTab = 'DASHBOARD',
+  initialSubTab = 'REQUISITIONS',
   onNavigateToTab
 }) => {
   const {
+    organization,
+    characterization,
     procurementState,
     addProcurementRequisition,
     updateProcurementRequisition,
-    evaluateProcurementConcept,
     verifyPhysicalReception,
     addEppHomologation,
-    updateEppHomologation,
     addChemicalEvaluation,
-    updateChemicalEvaluation,
     addContractorCompany,
     updateContractorCompany,
     addContractorWorker,
@@ -91,74 +92,188 @@ export const ProcurementContractorsModule: React.FC<ProcurementContractorsModule
     showNotification
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<
-    'DASHBOARD' | 'REQUISITIONS' | 'HOMOLOGATION' | 'CONTRACTORS' | 'WORK_PERMITS' | 'EVALUATIONS' | 'PROCEDURE'
-  >(initialSubTab);
+  const { user } = useAuth();
 
-  const [homologationSubTab, setHomologationSubTab] = useState<'EPP' | 'CHEMICALS'>('EPP');
+  const {
+    activeWorkers,
+    defaultSstLeader,
+    defaultSstLeaderNameOnly,
+    defaultLegalRep,
+    sanitizeResponsible
+  } = useMasterWorkerDefaults();
 
-  // Search & Filters
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterCategory, setFilterCategory] = useState<string>('ALL');
-  const [filterConcept, setFilterConcept] = useState<string>('ALL');
-  const [filterContractorStatus, setFilterContractorStatus] = useState<string>('ALL');
+  const mapInitialTab = (tab: ProcurementContractorsModuleProps['initialSubTab']): MainModuleTab => {
+    if (tab === 'PROCEDURE') return 'PROCEDURE';
+    if (tab === 'CONTRACTORS' || tab === 'WORK_PERMITS') return 'CONTRACTORS';
+    if (tab === 'FOLLOWUP' || tab === 'EVALUATIONS') return 'FOLLOWUP';
+    return 'REQUISITIONS';
+  };
 
-  // Modals state
-  const [isNewRequisitionModalOpen, setIsNewRequisitionModalOpen] = useState(false);
-  const [selectedReqForConcept, setSelectedReqForConcept] = useState<ProcurementRequisition | null>(null);
-  const [selectedReqForReception, setSelectedReqForReception] = useState<ProcurementRequisition | null>(null);
+  const [activeTab, setActiveTab] = useState<MainModuleTab>(mapInitialTab(initialSubTab));
+  const [activeQuickPanel, setActiveQuickPanel] = useState<'NONE' | 'EPP' | 'CHEMICALS' | 'PERMITS'>('NONE');
 
-  const [isNewEppModalOpen, setIsNewEppModalOpen] = useState(false);
-  const [isNewChemicalModalOpen, setIsNewChemicalModalOpen] = useState(false);
+  React.useEffect(() => {
+    const applyDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+        if (
+          data.code === 'PR-SGSST-PRO-004' ||
+          data.code === 'PR-SGSST-ADQ-001' ||
+          (data.sstSub === 'PROCUREMENT' && data.subView === 'PROCEDURE')
+        ) {
+          setActiveTab('PROCEDURE');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyDeepLink();
+    const handleDocDeepLink = (e: Event) => applyDeepLink((e as CustomEvent).detail);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+  }, []);
 
-  const [isNewContractorModalOpen, setIsNewContractorModalOpen] = useState(false);
+  // Filtros Pestaña 2 (Requisiciones SST)
+  const [reqSearch, setReqSearch] = useState('');
+  const [reqStatusFilter, setReqStatusFilter] = useState<'ALL' | RequisitionLifecycleStatus>('ALL');
+  const [reqPriorityFilter, setReqPriorityFilter] = useState<'ALL' | RequisitionPriority>('ALL');
+
+  // Filtros Pestaña 3 (Proveedores y Contratistas)
+  const [tpSearch, setTpSearch] = useState('');
+  const [tpTypeFilter, setTpTypeFilter] = useState<'ALL' | ThirdPartyType>('ALL');
+  const [tpResultFilter, setTpResultFilter] = useState<string>('ALL');
+
+  // Modales Pestaña 2 (Requisiciones SST)
+  const [isRequisitionModalOpen, setIsRequisitionModalOpen] = useState(false);
+  const [editingRequisition, setEditingRequisition] = useState<ProcurementRequisition | null>(null);
+  const [selectedReqForDelivery, setSelectedReqForDelivery] = useState<ProcurementRequisition | null>(null);
+  const [selectedReqForEmail, setSelectedReqForEmail] = useState<ProcurementRequisition | null>(null);
+
+  // Modales Pestaña 3 (Proveedores y Contratistas)
+  const [isThirdPartyModalOpen, setIsThirdPartyModalOpen] = useState(false);
+  const [selectedContractorForDynamicEval, setSelectedContractorForDynamicEval] =
+    useState<ContractorCompany | null>(null);
   const [selectedContractorForWorker, setSelectedContractorForWorker] = useState<ContractorCompany | null>(null);
 
+  // Modales Catálogos Rápidos y Seguimiento
+  const [isNewEppModalOpen, setIsNewEppModalOpen] = useState(false);
+  const [isNewChemicalModalOpen, setIsNewChemicalModalOpen] = useState(false);
   const [isNewPermitModalOpen, setIsNewPermitModalOpen] = useState(false);
   const [selectedPermitForClose, setSelectedPermitForClose] = useState<HighRiskWorkPermit | null>(null);
-
   const [isNewEvaluationModalOpen, setIsNewEvaluationModalOpen] = useState(false);
   const [selectedEvalForAcpm, setSelectedEvalForAcpm] = useState<ContractorPerformanceEvaluation | null>(null);
 
-  // Edit procedure section state
-  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
-  const [editedSectionContent, setEditedSectionContent] = useState('');
+  // Áreas organizacionales dinámicas desde configuración de la empresa
+  const companyDepartments: string[] = useMemo(() => {
+    const base =
+      organization?.areas && organization.areas.length > 0
+        ? organization.areas
+        : [
+            'Operaciones y Logística',
+            'Mantenimiento e Infraestructura',
+            'Producción / Planta',
+            'Almacén y Bodega',
+            'Administrativa',
+            'Dirección HSEQ / SST'
+          ];
+    return Array.from(new Set(base));
+  }, [organization?.areas]);
 
-  // Forms state
-  const [newReqForm, setNewReqForm] = useState({
+  // Próximo consecutivo automático de Requisición SST
+  const nextRequisitionConsecutive = useMemo(() => {
+    const nextNum = procurementState.requisitions.length + 1;
+    return `REQ-SST-2026-${String(nextNum).padStart(3, '0')}`;
+  }, [procurementState.requisitions.length]);
+
+  // Estado del formulario de Requisición SST (sin campos comerciales/contables/presupuestos)
+  const [reqForm, setReqForm] = useState({
+    requestDate: new Date().toISOString().substring(0, 10),
+    department: companyDepartments[0] || 'Operaciones y Logística',
+    requestedBy: '',
     title: '',
     category: 'EPP' as ProcurementCategory,
-    department: 'Mantenimiento e Infraestructura',
-    requestedBy: '',
-    supplierProposed: '',
-    estimatedBudget: 1500000,
+    quantity: '1 unidad',
     description: '',
-    sstTechnicalRequirementsText: '',
-    requiresSafetyDataSheet: false,
-    requiresEppHomologation: false,
-    requiresMachineGuardsCheck: false,
-    requiresNoiseVibrationCheck: false,
-    requiresSpecialTraining: false
+    sstTechnicalRequirementsText:
+      'Certificado de conformidad vigente bajo norma técnica aplicable (ANSI / NTC / ISO).\nFicha técnica e instrucciones de seguridad en español.',
+    priority: 'MEDIA' as RequisitionPriority,
+    responsibleSst: defaultSstLeader || 'Responsable SG-SST',
+    generalObservations: '',
+    requestStatus: 'SOLICITADO' as RequisitionLifecycleStatus,
+    deliveryDate: '',
+    deliveryNotes: ''
   });
 
-  const [conceptForm, setConceptForm] = useState({
-    concept: 'APROBADO' as SstConceptStatus,
-    observations: '',
-    evaluatorName: 'Marcela Rincón Ortiz (Líder HSEQ)'
+  // Estado para actualizar estado / registrar entrega de una Requisición
+  const [deliveryModalForm, setDeliveryModalForm] = useState({
+    requestStatus: 'ENTREGADO' as RequisitionLifecycleStatus,
+    deliveryDate: new Date().toISOString().substring(0, 10),
+    deliveryNotes: ''
   });
 
-  const [receptionForm, setReceptionForm] = useState({
-    status: 'CONFORME' as 'CONFORME' | 'NO_CONFORME',
-    notes: ''
+  // Estado para envío de Ticket por correo a Compras con trazabilidad al correo de quien lleva el sistema
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [emailModalForm, setEmailModalForm] = useState({
+    toEmail: '',
+    toName: '',
+    systemTraceEmail: '',
+    systemTraceName: '',
+    requesterCopyEmail: '',
+    subject: '',
+    message: ''
+  });
+
+  // Estado de formulario de Registro Único de Tercero (Proveedor de bienes, Proveedor de servicios, Contratista)
+  const [thirdPartyForm, setThirdPartyForm] = useState({
+    companyName: '',
+    nit: '',
+    legalRepresentative: '',
+    contactEmail: '',
+    contactPhone: '',
+    thirdPartyType: 'CONTRATISTA' as ThirdPartyType,
+    serviceCategory: '',
+    activityDescription: '',
+    entersFacilities: true,
+    hasWorkersOnSite: true,
+    performsHighRiskTasks: false,
+    arlClass: 'CLASE_III' as ContractorRiskClass
+  });
+
+  // Formularios auxiliares existentes (Trabajador PILA, EPP, Químico, Permiso PTS, Evaluación periódica, ACPM)
+  const [newWorkerForm, setNewWorkerForm] = useState({
+    fullName: '',
+    documentType: 'CC' as 'CC' | 'CE' | 'PAS',
+    documentNumber: '',
+    jobTitle: '',
+    epsName: 'Sanitas EPS',
+    afpName: 'Porvenir',
+    arlName: 'SURA',
+    arlRiskLevel: 5,
+    pilaVerificationStatus: 'VIGENTE' as 'VIGENTE' | 'VENCIDO' | 'PENDIENTE',
+    pilaLastPeriod: '2026-03',
+    heightWorkCertified: true,
+    heightCertExpiration: '2026-11-30',
+    confinedSpaceCertified: false,
+    medicalFitnessStatus: 'APTO' as 'APTO' | 'APTO_CON_RESTRICCIONES' | 'PENDIENTE',
+    medicalExamExpirationDate: '2026-11-30'
   });
 
   const [newEppForm, setNewEppForm] = useState({
-    code: '',
+    code: `HOM-EPP-00${procurementState.eppHomologations.length + 1}`,
     eppName: '',
     protectionArea: 'CABEZA' as EppHomologationItem['protectionArea'],
-    technicalNorm: '',
+    technicalNorm: 'ANSI Z89.1 / NTC 1523',
     technicalSpecs: '',
-    approvedBrandsText: '',
+    approvedBrandsText: '3M, MSA, Steelpro',
     maximumLifespanMonths: 24,
     inspectionFrequency: 'DIARIA' as 'DIARIA' | 'SEMANAL' | 'MENSUAL',
     hazardTarget: ''
@@ -175,2860 +290,2896 @@ export const ProcurementContractorsModule: React.FC<ProcurementContractorsModule
     sdsIssueDate: new Date().toISOString().substring(0, 10),
     sdsVersion: '001 (SGA)',
     storageIncompatibilities: '',
-    requiredEppText: '',
+    requiredEppText: 'Guantes de nitrilo, Gafas de seguridad ANSI Z87.1',
     firstAidKeyMeasure: ''
   });
 
-  const [newContractorForm, setNewContractorForm] = useState({
-    nit: '',
-    companyName: '',
-    legalRepresentative: '',
-    contactEmail: '',
-    contactPhone: '',
-    serviceCategory: '',
-    activityDescription: '',
-    arlClass: 'CLASE_V' as ContractorRiskClass,
-    rcePolicyNumber: '',
-    rcePolicyExpiration: ''
-  });
-
-  const [newWorkerForm, setNewWorkerForm] = useState({
-    fullName: '',
-    documentType: 'CC' as 'CC' | 'CE' | 'PAS',
-    documentNumber: '',
-    jobTitle: '',
-    epsName: 'Sanitas EPS',
-    afpName: 'Porvenir',
-    arlName: 'SURA',
-    arlRiskLevel: 5,
-    pilaVerificationStatus: 'VIGENTE' as 'VIGENTE' | 'VENCIDO' | 'PENDIENTE',
-    pilaLastPeriod: '2026-03',
-    heightWorkCertified: true,
-    heightCertExpiration: '2026-10-30',
-    confinedSpaceCertified: false,
-    medicalFitnessStatus: 'APTO' as 'APTO' | 'APTO_CON_RESTRICCIONES' | 'PENDIENTE',
-    medicalExamExpirationDate: '2026-11-15'
-  });
-
   const [newPermitForm, setNewPermitForm] = useState({
-    contractorId: '',
+    contractorId: procurementState.contractors[0]?.id || '',
     workType: 'ALTURAS' as HighRiskWorkPermit['workType'],
-    location: 'Sede Principal - Edificio Administrativo',
+    location: 'Sede Principal',
     exactArea: '',
-    startDate: '',
-    endDate: '',
+    startDate: new Date().toISOString().substring(0, 10) + ' 08:00',
+    endDate: new Date().toISOString().substring(0, 10) + ' 17:00',
     executorWorkersText: '',
     rescuePlanAvailable: true,
-    sstSupervisorName: 'Marcela Rincón Ortiz'
+    sstSupervisorName: defaultSstLeaderNameOnly || 'Responsable SG-SST'
   });
 
+  const [permitCloseRemarks, setPermitCloseRemarks] = useState(
+    'Trabajo finalizado sin incidentes, área limpia y equipos desenergizados/asegurados.'
+  );
+
   const [newEvalForm, setNewEvalForm] = useState({
-    contractorId: '',
-    evaluatedPeriod: 'Primer Trimestre 2026',
-    evaluatorName: 'Marcela Rincón Ortiz',
+    contractorId: procurementState.contractors[0]?.id || '',
+    evaluatedPeriod: 'Semestre Actual 2026',
+    evaluatorName: defaultSstLeaderNameOnly || 'Responsable SG-SST',
     evaluatorRole: 'Responsable SG-SST',
     accidentsInPeriod: 0,
     recommendations: '',
-    c1Score: 90,
-    c2Score: 85,
+    c1Score: 95,
+    c2Score: 90,
     c3Score: 90,
     c4Score: 100,
-    c5Score: 80
+    c5Score: 85
   });
 
   const [acpmForm, setAcpmForm] = useState({
     correctiveAction: '',
-    responsibleName: 'Ing. Marcela Rincón Ortiz',
+    responsibleName: defaultSstLeaderNameOnly || 'Responsable SG-SST',
     dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10)
   });
 
-  // Filtered requisitions
+  // Helper para obtener el estado normalizado de una requisición
+  const getReqLifecycleStatus = (req: ProcurementRequisition): RequisitionLifecycleStatus => {
+    if (req.requestStatus) return req.requestStatus;
+    if (req.physicalVerificationStatus === 'CONFORME') return 'ENTREGADO';
+    if (req.sstConcept === 'RECHAZADO') return 'CANCELADO';
+    if (req.sentToPurchasesAt) return 'EN_GESTION';
+    return 'SOLICITADO';
+  };
+
+  // Indicadores de Pestaña 2 (Requisiciones SST)
+  const reqMetrics = useMemo(() => {
+    const all = procurementState.requisitions;
+    const solicitadas = all.filter(r => getReqLifecycleStatus(r) === 'SOLICITADO').length;
+    const enGestion = all.filter(r => getReqLifecycleStatus(r) === 'EN_GESTION').length;
+    const entregadas = all.filter(r => getReqLifecycleStatus(r) === 'ENTREGADO').length;
+    const canceladas = all.filter(r => getReqLifecycleStatus(r) === 'CANCELADO').length;
+    return { total: all.length, solicitadas, enGestion, entregadas, canceladas };
+  }, [procurementState.requisitions]);
+
+  // Requisiciones filtradas
   const filteredRequisitions = useMemo(() => {
     return procurementState.requisitions.filter(req => {
+      const status = getReqLifecycleStatus(req);
+      const priority = req.priority || 'MEDIA';
+      const q = reqSearch.toLowerCase();
       const matchesSearch =
-        req.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        req.consecutive.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        req.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (req.supplierProposed && req.supplierProposed.toLowerCase().includes(searchTerm.toLowerCase()));
-      const matchesCategory = filterCategory === 'ALL' || req.category === filterCategory;
-      const matchesConcept = filterConcept === 'ALL' || req.sstConcept === filterConcept;
-      return matchesSearch && matchesCategory && matchesConcept;
+        (req.consecutive || '').toLowerCase().includes(q) ||
+        (req.title || '').toLowerCase().includes(q) ||
+        (req.department || '').toLowerCase().includes(q) ||
+        (req.requestedBy || '').toLowerCase().includes(q);
+      const matchesStatus = reqStatusFilter === 'ALL' || status === reqStatusFilter;
+      const matchesPriority = reqPriorityFilter === 'ALL' || priority === reqPriorityFilter;
+      return matchesSearch && matchesStatus && matchesPriority;
     });
-  }, [procurementState.requisitions, searchTerm, filterCategory, filterConcept]);
+  }, [procurementState.requisitions, reqSearch, reqStatusFilter, reqPriorityFilter]);
 
-  // Filtered contractors
-  const filteredContractors = useMemo(() => {
+  // Terceros filtrados (Pestaña 3)
+  const filteredThirdParties = useMemo(() => {
     return procurementState.contractors.filter(c => {
+      const tType = c.thirdPartyType || 'CONTRATISTA';
+      const evalRes = c.evaluationResult || 'APROBADO';
+      const q = tpSearch.toLowerCase();
       const matchesSearch =
-        c.companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.nit.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.serviceCategory.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        c.legalRepresentative.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesStatus = filterContractorStatus === 'ALL' || c.status === filterContractorStatus;
-      return matchesSearch && matchesStatus;
+        (c.companyName || '').toLowerCase().includes(q) ||
+        (c.nit || '').toLowerCase().includes(q) ||
+        (c.serviceCategory || '').toLowerCase().includes(q) ||
+        (c.legalRepresentative || '').toLowerCase().includes(q);
+      const matchesType = tpTypeFilter === 'ALL' || tType === tpTypeFilter;
+      const matchesResult = tpResultFilter === 'ALL' || evalRes === tpResultFilter;
+      return matchesSearch && matchesType && matchesResult;
     });
-  }, [procurementState.contractors, searchTerm, filterContractorStatus]);
+  }, [procurementState.contractors, tpSearch, tpTypeFilter, tpResultFilter]);
 
-  // Total budget assessed
-  const totalBudgetAssessed = useMemo(() => {
-    return procurementState.requisitions.reduce((acc, curr) => acc + (curr.estimatedBudget || 0), 0);
-  }, [procurementState.requisitions]);
+  // Sugerir especificaciones técnicas SST según categoría seleccionada
+  const applyCategorySpecsPreset = (category: ProcurementCategory) => {
+    const presets: Partial<Record<ProcurementCategory, string>> = {
+      EPP: 'Certificación vigente bajo norma técnica aplicable (ANSI / NTC / ISO / NIOSH).\nFicha técnica y manual de uso y mantenimiento en español.\nTrazabilidad de lote y garantía del fabricante.',
+      MAQUINARIA_EQUIPOS:
+        'Guardas de protección físicas en partes móviles y parada de emergencia tipo hongo.\nManual de operación y seguridad en español.\nNivel de emisión de ruido inferior a 85 dBA.',
+      SUSTANCIAS_QUIMICAS:
+        'Ficha de Datos de Seguridad (FDS) vigente en español con las 16 secciones SGA (Decreto 1496 de 2018).\nEnvase rotulado conforme al Sistema Globalmente Armonizado (SGA) con pictogramas.',
+      SERVICIOS_CRITICOS:
+        'Personal con afiliación vigente a Seguridad Social Integral (Planilla PILA) en el nivel de riesgo ARL correspondiente.\nCertificados de competencia vigentes (Alturas Res. 4272/2021, Espacios Confinados Res. 0491/2020 o CONTE).\nUso de EPP certificados y cumplimiento del Manual de Contratistas.',
+      DOTACION:
+        'Confección ergonómica, materiales transpirables y cumplimiento de normas técnicas de seguridad según el puesto de trabajo.',
+      INFRAESTRUCTURA:
+        'Materiales antideslizantes / ignífugos certificados, cumplimiento de RETIE / RETILAP y condiciones seguras de instalación.'
+    };
+    setReqForm(prev => ({
+      ...prev,
+      category,
+      sstTechnicalRequirementsText:
+        presets[category] ||
+        'Certificación vigente bajo norma técnica aplicable y cumplimiento de requisitos de seguridad SST.'
+    }));
+  };
+
+  // Abrir modal para crear nueva requisición SST
+  const handleOpenNewRequisition = () => {
+    setEditingRequisition(null);
+    setReqForm({
+      requestDate: new Date().toISOString().substring(0, 10),
+      department: companyDepartments[0] || 'Operaciones y Logística',
+      requestedBy: '',
+      title: '',
+      category: 'EPP',
+      quantity: '1 unidad',
+      description: '',
+      sstTechnicalRequirementsText:
+        'Certificación vigente bajo norma técnica aplicable (ANSI / NTC / ISO / NIOSH).\nFicha técnica y manual de uso en español.',
+      priority: 'MEDIA',
+      responsibleSst: defaultSstLeader || 'Responsable SG-SST',
+      generalObservations: '',
+      requestStatus: 'SOLICITADO',
+      deliveryDate: '',
+      deliveryNotes: ''
+    });
+    setIsRequisitionModalOpen(true);
+  };
+
+  // Abrir modal para editar una requisición existente
+  const handleOpenEditRequisition = (req: ProcurementRequisition) => {
+    setEditingRequisition(req);
+    setReqForm({
+      requestDate: req.requestDate,
+      department: req.department,
+      requestedBy: req.requestedBy,
+      title: req.title,
+      category: req.category,
+      quantity: req.quantity || '1 unidad',
+      description: req.description,
+      sstTechnicalRequirementsText: (req.sstTechnicalRequirements || []).join('\n'),
+      priority: req.priority || 'MEDIA',
+      responsibleSst: req.responsibleSst || req.sstEvaluatorName || defaultSstLeader || 'Responsable SG-SST',
+      generalObservations: req.generalObservations || req.sstConceptObservations || '',
+      requestStatus: getReqLifecycleStatus(req),
+      deliveryDate: req.deliveryDate || req.physicalVerificationDate || '',
+      deliveryNotes: req.deliveryNotes || req.physicalVerificationNotes || ''
+    });
+    setIsRequisitionModalOpen(true);
+  };
+
+  // Guardar requisición SST (nueva o editada)
+  const handleSaveRequisition = (e: React.FormEvent) => {
+    e.preventDefault();
+    const specs = reqForm.sstTechnicalRequirementsText
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    const effectiveStatus: RequisitionLifecycleStatus = editingRequisition
+      ? reqForm.requestStatus
+      : 'SOLICITADO';
+    const isDelivered = effectiveStatus === 'ENTREGADO';
+    const isCancelled = effectiveStatus === 'CANCELADO';
+
+    if (editingRequisition) {
+      updateProcurementRequisition(editingRequisition.id, {
+        requestDate: reqForm.requestDate,
+        department: reqForm.department,
+        requestedBy: reqForm.requestedBy,
+        title: reqForm.title,
+        category: reqForm.category,
+        quantity: reqForm.quantity,
+        description: reqForm.description,
+        sstTechnicalRequirements: specs,
+        priority: reqForm.priority,
+        responsibleSst: reqForm.responsibleSst,
+        generalObservations: reqForm.generalObservations,
+        requestStatus: effectiveStatus,
+        deliveryDate: isDelivered ? reqForm.deliveryDate || new Date().toISOString().substring(0, 10) : undefined,
+        deliveryNotes: isDelivered ? reqForm.deliveryNotes : undefined,
+        sstConcept: isCancelled ? 'RECHAZADO' : 'APROBADO',
+        physicalVerificationStatus: isDelivered ? 'CONFORME' : 'PENDIENTE',
+        physicalVerificationDate: isDelivered
+          ? reqForm.deliveryDate || new Date().toISOString().substring(0, 10)
+          : undefined,
+        physicalVerificationNotes: isDelivered ? reqForm.deliveryNotes : undefined
+      });
+      showNotification(`Requisición ${editingRequisition.consecutive} actualizada correctamente`, 'success');
+    } else {
+      addProcurementRequisition({
+        requestDate: reqForm.requestDate,
+        department: reqForm.department,
+        requestedBy: reqForm.requestedBy,
+        title: reqForm.title,
+        category: reqForm.category,
+        quantity: reqForm.quantity,
+        description: reqForm.description,
+        sstTechnicalRequirements: specs,
+        priority: reqForm.priority,
+        responsibleSst: reqForm.responsibleSst,
+        generalObservations: reqForm.generalObservations,
+        requestStatus: 'SOLICITADO',
+        deliveryDate: undefined,
+        deliveryNotes: undefined,
+        requiresSafetyDataSheet: reqForm.category === 'SUSTANCIAS_QUIMICAS',
+        requiresEppHomologation: reqForm.category === 'EPP',
+        requiresMachineGuardsCheck: reqForm.category === 'MAQUINARIA_EQUIPOS',
+        requiresNoiseVibrationCheck: reqForm.category === 'MAQUINARIA_EQUIPOS',
+        requiresSpecialTraining: false,
+        sstConcept: 'APROBADO',
+        sstEvaluatorName: reqForm.responsibleSst,
+        sstConceptObservations: reqForm.generalObservations,
+        physicalVerificationStatus: 'PENDIENTE',
+        physicalVerificationDate: undefined,
+        physicalVerificationNotes: undefined
+      });
+    }
+    setIsRequisitionModalOpen(false);
+  };
+
+  // Abrir modal para actualizar estado / registrar entrega
+  const handleOpenDeliveryModal = (req: ProcurementRequisition) => {
+    setSelectedReqForDelivery(req);
+    setDeliveryModalForm({
+      requestStatus: getReqLifecycleStatus(req),
+      deliveryDate: req.deliveryDate || new Date().toISOString().substring(0, 10),
+      deliveryNotes: req.deliveryNotes || req.physicalVerificationNotes || ''
+    });
+  };
+
+  const handleSaveDeliveryStatus = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReqForDelivery) return;
+    const isDelivered = deliveryModalForm.requestStatus === 'ENTREGADO';
+    updateProcurementRequisition(selectedReqForDelivery.id, {
+      requestStatus: deliveryModalForm.requestStatus,
+      deliveryDate: isDelivered ? deliveryModalForm.deliveryDate : selectedReqForDelivery.deliveryDate,
+      deliveryNotes: deliveryModalForm.deliveryNotes,
+      sstConcept: deliveryModalForm.requestStatus === 'CANCELADO' ? 'RECHAZADO' : 'APROBADO',
+      physicalVerificationStatus: isDelivered ? 'CONFORME' : 'PENDIENTE',
+      physicalVerificationDate: isDelivered ? deliveryModalForm.deliveryDate : undefined,
+      physicalVerificationNotes: deliveryModalForm.deliveryNotes
+    });
+    if (isDelivered) {
+      verifyPhysicalReception(
+        selectedReqForDelivery.id,
+        'CONFORME',
+        `${deliveryModalForm.deliveryNotes || 'Entrega recibida conforme por SST'} (Fecha: ${deliveryModalForm.deliveryDate})`
+      );
+    } else {
+      showNotification(
+        `Estado de requisición ${selectedReqForDelivery.consecutive} actualizado a ${deliveryModalForm.requestStatus}`,
+        'success'
+      );
+    }
+    setSelectedReqForDelivery(null);
+  };
+
+  // Preparar envío de Ticket por correo a Compras vinculado al correo del responsable del sistema y al destinatario
+  const handleOpenEmailModal = (req: ProcurementRequisition) => {
+    setSelectedReqForEmail(req);
+    const cleanResponsibleSst = sanitizeResponsible(
+      req.responsibleSst || req.sstEvaluatorName,
+      defaultSstLeader || 'Responsable SG-SST'
+    );
+    const cleanRequestedBy = sanitizeResponsible(req.requestedBy, req.requestedBy || 'Solicitante');
+
+    const isRealDeliverableEmail = (em?: string): boolean => {
+      if (!em) return false;
+      const trimmed = em.trim().toLowerCase();
+      if (!trimmed.includes('@')) return false;
+      return !/@(starkinggroup|empresa|ejemplo|test|translogistica|constructora|industria)\./i.test(trimmed);
+    };
+
+    // 1. Resolver el correo y nombre de quien lleva el sistema (Responsable SG-SST / Administrador) para la trazabilidad
+    const sstWorker =
+      activeWorkers.find(w => {
+        const fullName = `${w.firstName || ''} ${w.lastName || ''}`.trim().toLowerCase();
+        return fullName && cleanResponsibleSst.toLowerCase().includes(fullName);
+      }) ||
+      activeWorkers.find(w => w.sstRoleCategory === 'RESPONSABLE_SST' && isRealDeliverableEmail(w.email)) ||
+      activeWorkers.find(
+        w =>
+          /sst|hseq|seguridad y salud|salud ocupacional|siso/i.test(`${w.position || ''} ${w.sstRoleTitle || ''}`) &&
+          isRealDeliverableEmail(w.email)
+      );
+
+    const savedTraceEmail =
+      typeof window !== 'undefined' ? localStorage.getItem('agae_procurement_system_trace_email') || '' : '';
+    const savedTraceName =
+      typeof window !== 'undefined' ? localStorage.getItem('agae_procurement_system_trace_name') || '' : '';
+
+    const candidateTraceEmails = [
+      req.systemTraceEmail,
+      sstWorker?.email,
+      savedTraceEmail,
+      user?.email,
+      characterization?.identification?.emailContacto,
+      activeWorkers.find(w => isRealDeliverableEmail(w.email))?.email
+    ];
+    const resolvedSystemTraceEmail =
+      candidateTraceEmails.find(em => isRealDeliverableEmail(em))?.trim() || '';
+
+    const resolvedSystemTraceName =
+      req.systemTraceName ||
+      (sstWorker ? `${sstWorker.firstName} ${sstWorker.lastName} (${sstWorker.position || 'Responsable SG-SST'})` : '') ||
+      savedTraceName ||
+      cleanResponsibleSst ||
+      user?.nombre ||
+      defaultSstLeader ||
+      'Responsable del Sistema SG-SST';
+
+    // 2. Resolver el correo y nombre de la persona a la que se le va a enviar (Destinatario / Compras)
+    const savedRecipientEmail =
+      typeof window !== 'undefined' ? localStorage.getItem('agae_procurement_recipient_email') || '' : '';
+    const savedRecipientName =
+      typeof window !== 'undefined' ? localStorage.getItem('agae_procurement_recipient_name') || '' : '';
+
+    const purchasingWorker =
+      activeWorkers.find(
+        w =>
+          /compra|adquisici|almac[eé]n|suministro|abastecimiento|administrativ|financier|gerente|log[ií]stic/i.test(
+            `${w.position || ''} ${w.area || ''}`
+          ) && isRealDeliverableEmail(w.email)
+      ) || activeWorkers.find(w => isRealDeliverableEmail(w.email));
+
+    const candidateToEmails = [req.purchasesEmail, savedRecipientEmail, purchasingWorker?.email, user?.email];
+    const resolvedToEmail = candidateToEmails.find(em => isRealDeliverableEmail(em))?.trim() || '';
+
+    const resolvedToName =
+      req.purchasesRecipientName ||
+      savedRecipientName ||
+      (purchasingWorker
+        ? `${purchasingWorker.firstName} ${purchasingWorker.lastName} (${purchasingWorker.position || purchasingWorker.area || 'Compras'})`
+        : 'Área de Compras y Adquisiciones');
+
+    // 3. Resolver correo del solicitante en la base de trabajadores (o usuario de sesión)
+    const requesterWorker = activeWorkers.find(w => {
+      const fullName = `${w.firstName || ''} ${w.lastName || ''}`.trim().toLowerCase();
+      const firstOnly = (w.firstName || '').trim().toLowerCase();
+      const emailPrefix = (w.email || '').split('@')[0].trim().toLowerCase();
+      const q = (req.requestedBy || '').trim().toLowerCase();
+      return (
+        q &&
+        (fullName === q ||
+          fullName.includes(q) ||
+          (firstOnly.length >= 3 && firstOnly === q) ||
+          (emailPrefix.length >= 3 && emailPrefix.includes(q)))
+      );
+    });
+    const resolvedRequesterEmail =
+      (isRealDeliverableEmail(requesterWorker?.email) ? requesterWorker!.email!.trim() : '') ||
+      (isRealDeliverableEmail(user?.email) &&
+      (req.requestedBy || '').trim().toLowerCase() &&
+      ((user?.nombre || '').toLowerCase().includes((req.requestedBy || '').trim().toLowerCase()) ||
+        (user?.usuario || '').toLowerCase().includes((req.requestedBy || '').trim().toLowerCase()))
+        ? user!.email!.trim()
+        : '');
+
+    const specsText = (req.sstTechnicalRequirements || []).map(s => `- ${s}`).join('\n');
+    setEmailModalForm({
+      toEmail: resolvedToEmail,
+      toName: resolvedToName,
+      systemTraceEmail: resolvedSystemTraceEmail,
+      systemTraceName: resolvedSystemTraceName,
+      requesterCopyEmail: resolvedRequesterEmail,
+      subject: `[Ticket SST ${req.consecutive}] Solicitud de Adquisición SST: ${req.title}`,
+      message: `Cordial saludo ${resolvedToName},\n\nAdjunto remitimos en formato PDF el Ticket Oficial de Requisición SST ${req.consecutive} validado por Seguridad y Salud en el Trabajo:\n\n• Consecutivo: ${req.consecutive}\n• Fecha de solicitud: ${req.requestDate}\n• Área solicitante: ${req.department}\n• Solicitante: ${cleanRequestedBy}\n• Elemento / equipo / servicio requerido: ${req.title}\n• Cantidad: ${req.quantity || '1 lote'}\n• Prioridad: ${req.priority || 'MEDIA'}\n• Justificación: ${req.description}\n\nEspecificaciones técnicas SST obligatorias:\n${specsText}\n\nResponsable del Sistema / SG-SST: ${resolvedSystemTraceName}${resolvedSystemTraceEmail ? ` (${resolvedSystemTraceEmail})` : ''}`
+    });
+  };
+
+  const handleSendTicketEmailToPurchasing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReqForEmail) return;
+
+    const toEmailClean = emailModalForm.toEmail.trim();
+    const rawTraceEmail = emailModalForm.systemTraceEmail.trim();
+    const traceEmailClean =
+      rawTraceEmail && rawTraceEmail.includes('@') ? rawTraceEmail : toEmailClean;
+
+    if (!toEmailClean || !toEmailClean.includes('@')) {
+      showNotification('Ingresa el correo electrónico al que deseas enviar el Ticket.', 'warning');
+      return;
+    }
+
+    setIsSendingEmail(true);
+    const nowStamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('agae_procurement_recipient_email', toEmailClean);
+        localStorage.setItem('agae_procurement_recipient_name', emailModalForm.toName.trim());
+        if (rawTraceEmail && rawTraceEmail.includes('@')) {
+          localStorage.setItem('agae_procurement_system_trace_email', rawTraceEmail);
+        }
+        localStorage.setItem('agae_procurement_system_trace_name', emailModalForm.systemTraceName.trim());
+      }
+
+      // Generar automáticamente el archivo PDF oficial del Ticket (con logo y especificaciones SST)
+      let pdfBase64 = '';
+      let pdfNombre = `Ticket_${selectedReqForEmail.consecutive}.pdf`;
+      try {
+        const generatedPdf = generateRequisitionTicketPdfBase64(
+          selectedReqForEmail,
+          {
+            name: organization?.name,
+            nit: organization?.nit,
+            logoUrl: organization?.logoUrl
+          },
+          {
+            toEmail: toEmailClean,
+            toName: emailModalForm.toName.trim() || 'Área de Compras',
+            systemTraceEmail: traceEmailClean,
+            systemTraceName: emailModalForm.systemTraceName.trim() || defaultSstLeader || 'Responsable SG-SST',
+            sentAt: nowStamp
+          }
+        );
+        pdfBase64 = generatedPdf.base64;
+        pdfNombre = generatedPdf.fileName;
+      } catch {
+        // El servidor generará el PDF de respaldo si hubiera algún error local
+      }
+
+      let serverSent = false;
+      let serverTimestamp = nowStamp;
+      let serverErrorMsg = '';
+
+      try {
+        const resp = await fetch('/api/auth-email.php?accion=enviar_ticket_compras', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paraEmail: toEmailClean,
+            paraNombre: emailModalForm.toName.trim() || 'Área de Compras',
+            trazabilidadEmail: traceEmailClean,
+            trazabilidadNombre: emailModalForm.systemTraceName.trim() || defaultSstLeader || 'Responsable SG-SST',
+            copiaSolicitanteEmail: emailModalForm.requesterCopyEmail.trim(),
+            asunto: emailModalForm.subject,
+            mensaje: emailModalForm.message,
+            empresa: organization?.name || 'Organización',
+            nit: organization?.nit || '',
+            pdfBase64,
+            pdfNombre,
+            ticket: {
+              consecutivo: selectedReqForEmail.consecutive,
+              fecha: selectedReqForEmail.requestDate,
+              area: selectedReqForEmail.department,
+              solicitante: sanitizeResponsible(selectedReqForEmail.requestedBy, selectedReqForEmail.requestedBy),
+              titulo: selectedReqForEmail.title,
+              categoria: selectedReqForEmail.category,
+              cantidad: selectedReqForEmail.quantity || '1 lote',
+              prioridad: selectedReqForEmail.priority || 'MEDIA',
+              justificacion: selectedReqForEmail.description,
+              especificaciones: selectedReqForEmail.sstTechnicalRequirements || [],
+              responsableSst:
+                emailModalForm.systemTraceName.trim() ||
+                sanitizeResponsible(selectedReqForEmail.responsibleSst, defaultSstLeader)
+            }
+          })
+        });
+        const rawText = await resp.text().catch(() => '');
+        let data: any = null;
+        try {
+          data = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          data = null;
+        }
+        if (resp.ok && data?.ok) {
+          serverSent = Boolean(data.enviado);
+          if (data.fechaEnvio) serverTimestamp = data.fechaEnvio;
+        } else if (data?.error) {
+          serverErrorMsg = data.error;
+        } else if (!resp.ok) {
+          serverErrorMsg = `Error del servidor de correo (HTTP ${resp.status})${rawText ? `: ${rawText.replace(/<[^>]+>/g, '').trim().slice(0, 140)}` : '.'}`;
+        }
+      } catch {
+        serverErrorMsg = 'No se pudo conectar con el servidor de correo.';
+      }
+
+      if (!serverSent) {
+        showNotification(
+          serverErrorMsg || `No fue posible enviar el correo a ${toEmailClean}. Verifica la dirección ingresada.`,
+          'warning'
+        );
+        return;
+      }
+
+      const currentStatus = getReqLifecycleStatus(selectedReqForEmail);
+      const nextStatus = currentStatus === 'SOLICITADO' ? 'EN_GESTION' : currentStatus;
+
+      const newTraceEntry = {
+        id: `trace-${Date.now()}`,
+        sentAt: serverTimestamp,
+        toEmail: toEmailClean,
+        toName: emailModalForm.toName.trim() || 'Destinatario Compras',
+        systemTraceEmail: traceEmailClean,
+        systemTraceName: emailModalForm.systemTraceName.trim() || defaultSstLeader || 'Responsable SG-SST',
+        requesterCopyEmail: emailModalForm.requesterCopyEmail.trim() || undefined,
+        subject: emailModalForm.subject,
+        deliveryChannel: 'SERVIDOR_SMTP' as 'SERVIDOR_SMTP' | 'CLIENTE_CORREO'
+      };
+
+      const existingHistory = selectedReqForEmail.emailTraceLog || [];
+      const traceSummaryNote = `Ticket y PDF (${pdfNombre}) enviados por correo a ${emailModalForm.toName.trim() || 'Compras'} (${toEmailClean}) el ${serverTimestamp}.`;
+
+      updateProcurementRequisition(selectedReqForEmail.id, {
+        requestStatus: nextStatus,
+        sentToPurchasesAt: serverTimestamp,
+        purchasesEmail: toEmailClean,
+        purchasesRecipientName: emailModalForm.toName.trim() || 'Área de Compras',
+        systemTraceEmail: traceEmailClean,
+        systemTraceName: emailModalForm.systemTraceName.trim() || defaultSstLeader || 'Responsable SG-SST',
+        emailTraceLog: [newTraceEntry, ...existingHistory],
+        generalObservations: selectedReqForEmail.generalObservations
+          ? `${selectedReqForEmail.generalObservations} | ${traceSummaryNote}`
+          : traceSummaryNote
+      });
+
+      showNotification(
+        `Ticket ${selectedReqForEmail.consecutive} y su PDF adjunto enviados exitosamente al correo ${toEmailClean}`,
+        'success'
+      );
+      setSelectedReqForEmail(null);
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  // Registrar nuevo Tercero (Proveedor de bienes, Proveedor de servicios, Contratista)
+  const handleCreateThirdParty = (e: React.FormEvent) => {
+    e.preventDefault();
+    const initialCriteria = buildDynamicCriteriaForThirdParty({
+      thirdPartyType: thirdPartyForm.thirdPartyType,
+      entersFacilities: thirdPartyForm.entersFacilities,
+      hasWorkersOnSite: thirdPartyForm.hasWorkersOnSite,
+      performsHighRiskTasks: thirdPartyForm.performsHighRiskTasks,
+      serviceCategory: thirdPartyForm.serviceCategory,
+      activityDescription: thirdPartyForm.activityDescription
+    });
+
+    addContractorCompany({
+      nit: thirdPartyForm.nit,
+      companyName: thirdPartyForm.companyName,
+      legalRepresentative: thirdPartyForm.legalRepresentative,
+      contactEmail: thirdPartyForm.contactEmail,
+      contactPhone: thirdPartyForm.contactPhone,
+      serviceCategory: thirdPartyForm.serviceCategory,
+      activityDescription: thirdPartyForm.activityDescription,
+      arlClass: thirdPartyForm.arlClass,
+      status: 'EN_EVALUACION',
+      inductionDelivered: thirdPartyForm.entersFacilities,
+      manualDeliveredAndSigned: thirdPartyForm.entersFacilities,
+      rcePolicyNumber: thirdPartyForm.thirdPartyType === 'PROVEEDOR_BIENES' ? 'No aplica' : 'Pendiente',
+      rcePolicyExpiration: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
+      workers: [],
+      lastSstAuditScore: 85,
+      lastAuditDate: new Date().toISOString().substring(0, 10),
+      thirdPartyType: thirdPartyForm.thirdPartyType,
+      entersFacilities: thirdPartyForm.entersFacilities,
+      hasWorkersOnSite: thirdPartyForm.hasWorkersOnSite,
+      performsHighRiskTasks: thirdPartyForm.performsHighRiskTasks,
+      evaluationResult: 'APROBADO',
+      evaluatedBy: defaultSstLeader || 'Responsable SG-SST',
+      evaluatedAt: new Date().toISOString().substring(0, 10),
+      nextReevaluationDate: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10),
+      dynamicCriteria: initialCriteria,
+      documents: [],
+      commitments: [],
+      approvalHistory: [
+        {
+          id: `hist-${Date.now()}`,
+          date: new Date().toISOString().substring(0, 10),
+          eventType: 'EVALUACION_INICIAL',
+          result: 'APROBADO',
+          score: 85,
+          evaluator: defaultSstLeader || 'Responsable SG-SST',
+          summary: 'Registro inicial del tercero con matriz de requisitos SST adaptada a su perfil.'
+        }
+      ]
+    });
+
+    setIsThirdPartyModalOpen(false);
+    setThirdPartyForm({
+      companyName: '',
+      nit: '',
+      legalRepresentative: '',
+      contactEmail: '',
+      contactPhone: '',
+      thirdPartyType: 'CONTRATISTA',
+      serviceCategory: '',
+      activityDescription: '',
+      entersFacilities: true,
+      hasWorkersOnSite: true,
+      performsHighRiskTasks: false,
+      arlClass: 'CLASE_III'
+    });
+  };
+
+  // Handlers de catálogos rápidos y funciones existentes
+  const handleAddWorkerSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedContractorForWorker) return;
+    addContractorWorker(selectedContractorForWorker.id, {
+      ...newWorkerForm,
+      inductionDate: new Date().toISOString().substring(0, 10)
+    });
+    setSelectedContractorForWorker(null);
+  };
+
+  const handleAddEppSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    addEppHomologation({
+      code: newEppForm.code || `HOM-EPP-00${procurementState.eppHomologations.length + 1}`,
+      eppName: newEppForm.eppName,
+      protectionArea: newEppForm.protectionArea,
+      technicalNorm: newEppForm.technicalNorm,
+      technicalSpecs: newEppForm.technicalSpecs,
+      approvedBrands: newEppForm.approvedBrandsText
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean),
+      maximumLifespanMonths: Number(newEppForm.maximumLifespanMonths) || 24,
+      inspectionFrequency: newEppForm.inspectionFrequency,
+      hazardTarget: newEppForm.hazardTarget,
+      status: 'HOMOLOGADO',
+      lastReviewDate: new Date().toISOString().substring(0, 10)
+    });
+    setIsNewEppModalOpen(false);
+  };
+
+  const handleAddChemicalSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    addChemicalEvaluation({
+      commercialName: newChemicalForm.commercialName,
+      chemicalName: newChemicalForm.chemicalName,
+      casNumber: newChemicalForm.casNumber,
+      unNumber: newChemicalForm.unNumber,
+      ghsClassification: newChemicalForm.ghsClassification,
+      hazardPictograms: newChemicalForm.hazardPictograms,
+      safetyDataSheetAvailable: newChemicalForm.safetyDataSheetAvailable,
+      sdsIssueDate: newChemicalForm.sdsIssueDate,
+      sdsVersion: newChemicalForm.sdsVersion,
+      storageIncompatibilities: newChemicalForm.storageIncompatibilities,
+      requiredEpp: newChemicalForm.requiredEppText
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean),
+      firstAidKeyMeasure: newChemicalForm.firstAidKeyMeasure,
+      status: 'AUTORIZADO'
+    });
+    setIsNewChemicalModalOpen(false);
+  };
+
+  const handleCreatePermitSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetCtr = procurementState.contractors.find(c => c.id === newPermitForm.contractorId);
+    createWorkPermit({
+      contractorId: newPermitForm.contractorId,
+      contractorName: targetCtr ? targetCtr.companyName : 'Contratista Autorizado',
+      workType: newPermitForm.workType,
+      location: newPermitForm.location,
+      exactArea: newPermitForm.exactArea,
+      startDate: newPermitForm.startDate,
+      endDate: newPermitForm.endDate,
+      executorWorkers: newPermitForm.executorWorkersText
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean),
+      safetyChecklist: [
+        { item: 'Verificación de Planilla PILA vigente y ARL acorde al riesgo.', verified: true },
+        { item: 'Inspección pre-operacional de equipos y EPP certificados.', verified: true },
+        { item: 'Delimitación del área y socialización del ATS.', verified: true }
+      ],
+      rescuePlanAvailable: newPermitForm.rescuePlanAvailable,
+      sstSupervisorName: newPermitForm.sstSupervisorName,
+      status: 'VIGENTE'
+    });
+    setIsNewPermitModalOpen(false);
+  };
+
+  const handleAddPerformanceEvalSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetCtr = procurementState.contractors.find(c => c.id === newEvalForm.contractorId);
+    const totalScore =
+      newEvalForm.c1Score * 0.25 +
+      newEvalForm.c2Score * 0.2 +
+      newEvalForm.c3Score * 0.2 +
+      newEvalForm.c4Score * 0.2 +
+      newEvalForm.c5Score * 0.15;
+
+    const rating =
+      totalScore >= 90
+        ? 'EXCELENTE'
+        : totalScore >= 80
+        ? 'SATISFACTORIO'
+        : totalScore >= 65
+        ? 'CONDICIONADO'
+        : 'NO_CONFORME';
+
+    addContractorEvaluation({
+      contractorId: newEvalForm.contractorId,
+      contractorName: targetCtr ? targetCtr.companyName : 'Tercero Evaluado',
+      evaluationDate: new Date().toISOString().substring(0, 10),
+      evaluatedPeriod: newEvalForm.evaluatedPeriod,
+      evaluatorName: newEvalForm.evaluatorName,
+      evaluatorRole: newEvalForm.evaluatorRole,
+      criteria: [
+        { criteriaId: 'c-1', name: 'Seguridad Social Integral PILA y Requisitos Legales', weight: 25, scoreAchieved: newEvalForm.c1Score, notes: 'Verificado' },
+        { criteriaId: 'c-2', name: 'Dotación y Uso de EPP / Calidad Técnica del Suministro', weight: 20, scoreAchieved: newEvalForm.c2Score, notes: 'Verificado' },
+        { criteriaId: 'c-3', name: 'Controles Operacionales y Permisos de Trabajo', weight: 20, scoreAchieved: newEvalForm.c3Score, notes: 'Verificado' },
+        { criteriaId: 'c-4', name: 'Desempeño sin Accidentes ni Incidentes', weight: 20, scoreAchieved: newEvalForm.c4Score, notes: 'Verificado' },
+        { criteriaId: 'c-5', name: 'Cumplimiento de Compromisos e Inducción SST', weight: 15, scoreAchieved: newEvalForm.c5Score, notes: 'Verificado' }
+      ],
+      totalScore: Math.round(totalScore * 100) / 100,
+      rating,
+      accidentsInPeriod: Number(newEvalForm.accidentsInPeriod) || 0,
+      recommendations: newEvalForm.recommendations || 'Continuar seguimiento periódico SST.',
+      requiresAcpm: totalScore < 80,
+      nextEvaluationDate: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10)
+    });
+    setIsNewEvaluationModalOpen(false);
+  };
 
   return (
     <div className="space-y-6">
-      {/* HEADER SECTION */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-800 border border-teal-200 flex items-center gap-1">
-              <ShoppingBag className="w-3.5 h-3.5" />
-              Estándar 2.6.1 & 2.7.1 • Dec. 1072 Arts. 2.2.4.6.27 y 2.2.4.6.28
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Estado: Cumplimiento Vigente
-            </span>
+      {/* ENCABEZADO PRINCIPAL LIMPIO Y CORPORATIVO */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-12 h-12 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
+            <ShoppingBag className="w-6 h-6" />
           </div>
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight mt-1 flex items-center gap-2">
-            Adquisiciones, Compras & Gestión Integral de Contratistas en SST
-          </h1>
-          <p className="text-xs text-slate-600 max-w-3xl mt-0.5">
-            Módulo integral para evaluación técnica previa de bienes, homologación de EPP, sustancias químicas (SGA),
-            control diario de acceso con filtro de Planilla PILA, permisos de trabajo en alto riesgo y evaluación de desempeño con articulación a ACPM.
-          </p>
+          <div>
+            <h1 className="text-xl md:text-2xl font-black text-slate-900 tracking-tight">
+              Gestión de Compras, Proveedores y Contratistas
+            </h1>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Control de adquisiciones de bienes y servicios con criterios de SST y evaluación de proveedores y contratistas.
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 print:hidden flex-wrap">
-          <button
-            onClick={() => {
-              if (activeTab === 'REQUISITIONS') setIsNewRequisitionModalOpen(true);
-              else if (activeTab === 'HOMOLOGATION') {
-                if (homologationSubTab === 'EPP') setIsNewEppModalOpen(true);
-                else setIsNewChemicalModalOpen(true);
-              } else if (activeTab === 'CONTRACTORS') setIsNewContractorModalOpen(true);
-              else if (activeTab === 'WORK_PERMITS') setIsNewPermitModalOpen(true);
-              else if (activeTab === 'EVALUATIONS') setIsNewEvaluationModalOpen(true);
-              else setIsNewRequisitionModalOpen(true);
-            }}
-            className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-teal-700/20 transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>
-              {activeTab === 'REQUISITIONS' ? 'Nueva Requisición SST' :
-               activeTab === 'HOMOLOGATION' ? (homologationSubTab === 'EPP' ? 'Homologar EPP' : 'Evaluar Químico') :
-               activeTab === 'CONTRACTORS' ? 'Registrar Contratista' :
-               activeTab === 'WORK_PERMITS' ? 'Emitir Permiso PTS' :
-               activeTab === 'EVALUATIONS' ? 'Nueva Evaluación' : 'Nueva Requisición'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => window.print()}
-            className="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-all"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Imprimir</span>
-          </button>
-
-          <button
-            onClick={() => registerProcurementInRepository('PROCEDIMIENTO')}
-            className="px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-all"
-            title="Archivar procedimiento oficial en el Repositorio Documental Central (Estándar 2.2.1)"
-          >
-            <FolderArchive className="w-4 h-4" />
-            <span>Archivar en Repositorio (20 Años)</span>
-          </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            Cumple: Dec. 1072/2015 Arts. 2.2.4.6.27 y 2.2.4.6.28
+          </span>
         </div>
       </div>
 
-      {/* NAVIGATION TABS */}
-      <div className="flex border-b border-slate-200 overflow-x-auto print:hidden gap-1">
+      {/* NAVEGACIÓN PRINCIPAL EN 4 PESTAÑAS (MISMO ESTILO VISUAL COMPACTO DE LOS DEMÁS MÓDULOS) */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">
         <button
-          onClick={() => setActiveTab('DASHBOARD')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-            activeTab === 'DASHBOARD'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+          onClick={() => setActiveTab('PROCEDURE')}
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            activeTab === 'PROCEDURE'
+              ? 'bg-indigo-700 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Activity className="w-4 h-4" />
-          <span>Tablero de Control</span>
+          <FileText className="w-3.5 h-3.5" />
+          <span>1. Procedimiento</span>
         </button>
 
         <button
           onClick={() => setActiveTab('REQUISITIONS')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
             activeTab === 'REQUISITIONS'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+              ? 'bg-indigo-700 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <ShoppingBag className="w-4 h-4" />
-          <span>2.6.1 Compras & Adquisiciones</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 text-slate-800 font-bold">
-            {procurementState.requisitions.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('HOMOLOGATION')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-            activeTab === 'HOMOLOGATION'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-          }`}
-        >
-          <HardHat className="w-4 h-4" />
-          <span>Homologación EPP & Químicos</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-teal-100 text-teal-800 font-bold">
-            {procurementState.eppHomologations.length + procurementState.chemicals.length}
-          </span>
+          <ShoppingBag className="w-3.5 h-3.5" />
+          <span>2. Compras y Adquisiciones ({reqMetrics.total})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('CONTRACTORS')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
             activeTab === 'CONTRACTORS'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+              ? 'bg-indigo-700 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Truck className="w-4 h-4" />
-          <span>2.7.1 Proveedores & Contratistas</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 text-slate-800 font-bold">
-            {procurementState.contractors.length}
-          </span>
+          <Users className="w-3.5 h-3.5" />
+          <span>3. Proveedores y Contratistas ({procurementState.contractors.length})</span>
         </button>
 
         <button
-          onClick={() => setActiveTab('WORK_PERMITS')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-            activeTab === 'WORK_PERMITS'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
+          onClick={() => setActiveTab('FOLLOWUP')}
+          className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+            activeTab === 'FOLLOWUP'
+              ? 'bg-indigo-700 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Flame className="w-4 h-4" />
-          <span>Permisos Trabajo Alto Riesgo</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-orange-100 text-orange-800 font-bold">
-            {procurementState.workPermits.filter(p => p.status === 'VIGENTE').length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('EVALUATIONS')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-            activeTab === 'EVALUATIONS'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-          }`}
-        >
-          <ClipboardCheck className="w-4 h-4" />
-          <span>Evaluación Desempeño SST</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-200 text-slate-800 font-bold">
-            {procurementState.evaluations.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('PROCEDURE')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 flex items-center gap-2 transition-all whitespace-nowrap ${
-            activeTab === 'PROCEDURE'
-              ? 'border-teal-700 text-teal-800 bg-teal-50/50'
-              : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          <span>Procedimiento PR-SGSST-ADQ-001</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-indigo-100 text-indigo-800 font-bold">
-            18 Artículos
-          </span>
+          <BarChart3 className="w-3.5 h-3.5" />
+          <span>4. Seguimiento</span>
         </button>
       </div>
 
-      {/* ============================================================== */}
-      {/* TAB 1: DASHBOARD DE CONTROL */}
-      {/* ============================================================== */}
-      {activeTab === 'DASHBOARD' && (
-        <div className="space-y-6">
-          {/* 4 TOP KPI CARDS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="glass-card p-4 rounded-2xl border border-slate-200 flex flex-col justify-between shadow-sm bg-gradient-to-br from-white to-teal-50/40">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-teal-800">
-                  Conceptos Previos SST (2.6.1)
-                </span>
-                <span className="p-2 rounded-xl bg-teal-100 text-teal-800">
-                  <ShoppingBag className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="mt-3">
-                <div className="text-2xl font-black text-slate-900 font-mono">
-                  {procurementState.metrics.approvedRequisitionsPercent}%
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Requisiciones aprobadas ({procurementState.requisitions.filter(r => r.sstConcept === 'APROBADO' || r.sstConcept === 'APROBADO_CONDICIONADO').length} de {procurementState.requisitions.length})
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">Monto evaluado:</span>
-                <span className="font-bold text-slate-800 font-mono">
-                  ${(totalBudgetAssessed / 1000000).toFixed(1)}M COP
-                </span>
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-2xl border border-slate-200 flex flex-col justify-between shadow-sm bg-gradient-to-br from-white to-blue-50/40">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-blue-800">
-                  Proveedores & Contratistas (2.7.1)
-                </span>
-                <span className="p-2 rounded-xl bg-blue-100 text-blue-800">
-                  <Truck className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="mt-3">
-                <div className="text-2xl font-black text-slate-900 font-mono">
-                  {procurementState.metrics.activeContractors} / {procurementState.metrics.totalContractors}
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Empresas contratistas activas con póliza RCE y manual firmado
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">Riesgo Alto (Clase V):</span>
-                <span className="font-bold text-amber-700">
-                  {procurementState.contractors.filter(c => c.arlClass === 'CLASE_V').length} empresas
-                </span>
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-2xl border border-slate-200 flex flex-col justify-between shadow-sm bg-gradient-to-br from-white to-emerald-50/40">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                  Cumplimiento PILA en Portería
-                </span>
-                <span className="p-2 rounded-xl bg-emerald-100 text-emerald-800">
-                  <ShieldCheck className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="mt-3">
-                <div className="text-2xl font-black text-emerald-700 font-mono">
-                  {procurementState.metrics.compliantPilaWorkersPercent}%
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Trabajadores de contratistas con planilla vigente verificada
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">Filtro de acceso:</span>
-                <span className="font-bold text-emerald-700">100% Blindaje Legal</span>
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-2xl border border-slate-200 flex flex-col justify-between shadow-sm bg-gradient-to-br from-white to-orange-50/40">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-orange-800">
-                  Permisos Alto Riesgo (PTS)
-                </span>
-                <span className="p-2 rounded-xl bg-orange-100 text-orange-800">
-                  <Flame className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="mt-3">
-                <div className="text-2xl font-black text-orange-700 font-mono">
-                  {procurementState.metrics.activeHighRiskPermits}
-                </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  Tareas críticas activas hoy (Alturas, LOTO, Químicos)
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">Nota media auditoría:</span>
-                <span className="font-bold text-slate-800 font-mono">
-                  {procurementState.metrics.averageContractorSstScore}/100
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* TWO COLUMN SUMMARY SECTION */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Left Column: Requisiciones pendientes de concepto o recepción */}
-            <div className="glass-card p-5 rounded-2xl border border-slate-200 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <ShoppingBag className="w-4 h-4 text-teal-700" />
-                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                    Requisiciones Críticas de Adquisiciones
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setActiveTab('REQUISITIONS')}
-                  className="text-xs font-bold text-teal-700 hover:text-teal-600 flex items-center gap-1"
-                >
-                  <span>Ver todas</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {procurementState.requisitions.slice(0, 4).map(req => (
-                  <div
-                    key={req.id}
-                    className="p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-white transition-all flex items-start justify-between gap-3"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] font-bold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded">
-                          {req.consecutive}
-                        </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700">
-                          {req.category}
-                        </span>
-                      </div>
-                      <h4 className="text-xs font-bold text-slate-800 truncate">{req.title}</h4>
-                      <p className="text-[11px] text-slate-500 line-clamp-1">{req.description}</p>
-                    </div>
-
-                    <div className="shrink-0 flex flex-col items-end gap-1.5">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          req.sstConcept === 'APROBADO' ? 'bg-emerald-100 text-emerald-800' :
-                          req.sstConcept === 'APROBADO_CONDICIONADO' ? 'bg-amber-100 text-amber-800' :
-                          req.sstConcept === 'RECHAZADO' ? 'bg-rose-100 text-rose-800' :
-                          'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {req.sstConcept}
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-500">
-                        ${(req.estimatedBudget || 0).toLocaleString()} COP
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Right Column: Desempeño y Estado de Contratistas */}
-            <div className="glass-card p-5 rounded-2xl border border-slate-200 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <Truck className="w-4 h-4 text-blue-700" />
-                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                    Estado de Contratistas & Pólizas RCE
-                  </h3>
-                </div>
-                <button
-                  onClick={() => setActiveTab('CONTRACTORS')}
-                  className="text-xs font-bold text-blue-700 hover:text-blue-600 flex items-center gap-1"
-                >
-                  <span>Gestionar</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {procurementState.contractors.map(c => (
-                  <div
-                    key={c.id}
-                    className="p-3 rounded-xl border border-slate-200 bg-white hover:border-slate-300 transition-all flex items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 truncate">{c.companyName}</span>
-                        <span
-                          className={`text-[9px] font-black px-1.5 py-0.2 rounded ${
-                            c.arlClass === 'CLASE_V' ? 'bg-rose-100 text-rose-800' :
-                            c.arlClass === 'CLASE_IV' ? 'bg-orange-100 text-orange-800' :
-                            'bg-blue-100 text-blue-800'
-                          }`}
-                        >
-                          {c.arlClass}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 truncate">{c.serviceCategory}</p>
-                      <div className="flex items-center gap-3 text-[10px] text-slate-600">
-                        <span>Póliza: {c.rcePolicyExpiration}</span>
-                        <span>•</span>
-                        <span>{c.workers.length} trabajadores registrados</span>
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 text-right">
-                      <div className="text-sm font-black font-mono text-slate-900">
-                        {c.lastSstAuditScore}/100
-                      </div>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full block mt-1 ${
-                          c.lastSstAuditScore >= 90 ? 'bg-emerald-100 text-emerald-800' :
-                          c.lastSstAuditScore >= 80 ? 'bg-blue-100 text-blue-800' :
-                          'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {c.lastSstAuditScore >= 90 ? 'Excelente' : c.lastSstAuditScore >= 80 ? 'Conforme' : 'Condicionado'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* LEGAL BANNER */}
-          <div className="p-4 rounded-2xl bg-gradient-to-r from-teal-900 to-slate-900 text-white shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded text-[10px] font-black bg-teal-500/20 text-teal-300 border border-teal-500/30">
-                  MARCO REGULATORIO OBLIGATORIO
-                </span>
-                <span className="text-xs text-slate-300">Decreto 1072 de 2015 Arts. 2.2.4.6.27 y 2.2.4.6.28</span>
-              </div>
-              <h4 className="text-sm font-bold">
-                Responsabilidad Solidaria en Adquisiciones y Contratación en Seguridad y Salud en el Trabajo
-              </h4>
-              <p className="text-xs text-slate-300 max-w-3xl">
-                La empresa contratante responde solidariamente por las contingencias derivadas del incumplimiento de normas de SST
-                por parte de sus contratistas. El procedimiento PR-SGSST-ADQ-001 y las matrices de homologación garantizan la trazabilidad
-                legal y la custodia por 20 años requerida en auditorías del Ministerio del Trabajo.
-              </p>
-            </div>
-            <button
-              onClick={() => setActiveTab('PROCEDURE')}
-              className="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs shrink-0 transition-all flex items-center gap-1.5 shadow"
-            >
-              <FileText className="w-4 h-4" />
-              <span>Ver Procedimiento Oficial</span>
-            </button>
-          </div>
-        </div>
+      {/* ===================================================================== */}
+      {/* PESTAÑA 1: PROCEDIMIENTO (DOCUMENTO MAESTRO)                          */}
+      {/* ===================================================================== */}
+      {activeTab === 'PROCEDURE' && (
+        <ProcurementProcedureTab
+          procedure={procurementState.procedure}
+          companyInfo={{ name: organization?.name, nit: organization?.nit, logoUrl: organization?.logoUrl }}
+          defaultResponsibleName={defaultSstLeader || 'Responsable SG-SST'}
+          defaultApproverName={defaultLegalRep || 'Representante Legal'}
+          onUpdateSection={updateProcurementProcedureSection}
+          onResetSection={resetProcurementProcedureSectionToDefault}
+          onApproveAndVersion={approveProcurementProcedure}
+          onRegisterInRepository={() => registerProcurementInRepository('PROCEDIMIENTO')}
+        />
       )}
 
-      {/* ============================================================== */}
-      {/* TAB 2: REQUISICIONES Y COMPRAS EN SST (Estándar 2.6.1) */}
-      {/* ============================================================== */}
+      {/* ===================================================================== */}
+      {/* PESTAÑA 2: COMPRAS Y ADQUISICIONES – REQUISICIONES SST                */}
+      {/* ===================================================================== */}
       {activeTab === 'REQUISITIONS' && (
         <div className="space-y-5">
-          {/* Filters & Actions Bar */}
-          <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-1">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar por título, consecutivo, departamento o proveedor..."
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 text-slate-800"
-                />
+          {/* FILA DE INDICADORES + BOTÓN NUEVA REQUISICIÓN DE TAMAÑO MODERADO */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
+              <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-lg font-black text-slate-900 leading-tight">{reqMetrics.total}</div>
+                  <div className="text-[11px] text-slate-500 font-semibold">Requisiciones total</div>
+                </div>
               </div>
 
-              <select
-                value={filterCategory}
-                onChange={e => setFilterCategory(e.target.value)}
-                className="text-xs bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-slate-800"
-              >
-                <option value="ALL">Todas las Categorías</option>
-                <option value="EPP">Equipos Protección (EPP)</option>
-                <option value="MAQUINARIA_EQUIPOS">Maquinaria & Equipos</option>
-                <option value="SUSTANCIAS_QUIMICAS">Sustancias Químicas</option>
-                <option value="INFRAESTRUCTURA">Infraestructura</option>
-                <option value="HERRAMIENTAS">Herramientas</option>
-              </select>
+              <div className="bg-white rounded-xl border border-sky-200 p-3.5 shadow-xs flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-lg font-black text-sky-900 leading-tight">{reqMetrics.solicitadas}</div>
+                  <div className="text-[11px] text-sky-700 font-semibold">Solicitadas</div>
+                </div>
+              </div>
 
-              <select
-                value={filterConcept}
-                onChange={e => setFilterConcept(e.target.value)}
-                className="text-xs bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-slate-800"
-              >
-                <option value="ALL">Todos los Conceptos SST</option>
-                <option value="APROBADO">Aprobado</option>
-                <option value="APROBADO_CONDICIONADO">Aprobado Condicionado</option>
-                <option value="RECHAZADO">Rechazado</option>
-                <option value="PENDIENTE_REVISION">Pendiente Revisión</option>
-              </select>
+              <div className="bg-white rounded-xl border border-amber-200 p-3.5 shadow-xs flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                  <Truck className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-lg font-black text-amber-900 leading-tight">{reqMetrics.enGestion}</div>
+                  <div className="text-[11px] text-amber-700 font-semibold">En gestión (Compras)</div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl border border-emerald-200 p-3.5 shadow-xs flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-lg font-black text-emerald-900 leading-tight">{reqMetrics.entregadas}</div>
+                  <div className="text-[11px] text-emerald-700 font-semibold">Entregadas</div>
+                </div>
+              </div>
             </div>
 
             <button
-              onClick={() => setIsNewRequisitionModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1.5 shadow shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nueva Requisición con Visto Bueno SST</span>
-            </button>
-          </div>
-
-          {/* Requisitions List */}
-          <div className="space-y-3">
-            {filteredRequisitions.map(req => (
-              <div
-                key={req.id}
-                className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition-all space-y-4"
-              >
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-lg">
-                        {req.consecutive}
-                      </span>
-                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                        {req.category}
-                      </span>
-                      <span className="text-xs text-slate-500 font-medium">
-                        Fecha: {req.requestDate} • Solicita: {req.requestedBy} ({req.department})
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-bold text-slate-900 mt-1">{req.title}</h3>
-                    <p className="text-xs text-slate-600 max-w-4xl">{req.description}</p>
-                  </div>
-
-                  <div className="flex flex-col md:items-end gap-2 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 ${
-                          req.sstConcept === 'APROBADO'
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : req.sstConcept === 'APROBADO_CONDICIONADO'
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : req.sstConcept === 'RECHAZADO'
-                            ? 'bg-rose-50 text-rose-800 border-rose-200'
-                            : 'bg-slate-100 text-slate-700 border-slate-300'
-                        }`}
-                      >
-                        {req.sstConcept === 'APROBADO' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                        {req.sstConcept === 'APROBADO_CONDICIONADO' && <AlertTriangle className="w-3.5 h-3.5" />}
-                        {req.sstConcept === 'RECHAZADO' && <X className="w-3.5 h-3.5" />}
-                        <span>Concepto: {req.sstConcept}</span>
-                      </span>
-
-                      <button
-                        onClick={() => {
-                          setSelectedReqForConcept(req);
-                          setConceptForm({
-                            concept: req.sstConcept,
-                            observations: req.sstConceptObservations || '',
-                            evaluatorName: req.sstEvaluatorName || 'Marcela Rincón Ortiz (Líder HSEQ)'
-                          });
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 text-xs font-bold border border-teal-200 transition-all flex items-center gap-1"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Evaluar Concepto</span>
-                      </button>
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-[11px] text-slate-500">Presupuesto estimado:</span>
-                      <span className="text-sm font-bold text-slate-900 font-mono ml-1.5">
-                        ${(req.estimatedBudget || 0).toLocaleString()} COP
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Technical Requirements Checklist & Observations */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                  <div className="font-bold text-slate-800 flex items-center justify-between">
-                    <span>Especificaciones Técnicas de SST Requeridas:</span>
-                    <span className="text-[11px] text-slate-500 font-normal">
-                      Proveedor sugerido: {req.supplierProposed || 'No especificado'}
-                    </span>
-                  </div>
-
-                  <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-slate-700">
-                    {req.sstTechnicalRequirements.map((spec, i) => (
-                      <li key={i} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
-                        <span>{spec}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {req.sstConceptObservations && (
-                    <div className="pt-2 border-t border-slate-200 mt-2 text-[11px]">
-                      <strong className="text-slate-800">Dictamen Técnico SST:</strong>{' '}
-                      <span className="text-slate-700">{req.sstConceptObservations}</span>
-                      <span className="text-slate-500 ml-2">
-                        (Evaluó: {req.sstEvaluatorName} el {req.sstEvaluationDate})
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Physical Reception Section */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="text-slate-600 font-medium">Recepción Física en Almacén:</span>
-                    <span
-                      className={`px-2 py-0.5 rounded font-bold text-[11px] ${
-                        req.physicalVerificationStatus === 'CONFORME'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : req.physicalVerificationStatus === 'NO_CONFORME'
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {req.physicalVerificationStatus}
-                    </span>
-                    {req.physicalVerificationNotes && (
-                      <span className="text-slate-500 text-[11px] italic">
-                        — {req.physicalVerificationNotes}
-                      </span>
-                    )}
-                  </div>
-
-                  <button
-                    onClick={() => {
-                      setSelectedReqForReception(req);
-                      setReceptionForm({
-                        status: req.physicalVerificationStatus === 'PENDIENTE' ? 'CONFORME' : req.physicalVerificationStatus,
-                        notes: req.physicalVerificationNotes || ''
-                      });
-                    }}
-                    className="text-xs font-bold text-indigo-700 hover:text-indigo-600 flex items-center gap-1 shrink-0"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Registrar Inspección de Bodega</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-
-            {filteredRequisitions.length === 0 && (
-              <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-500">
-                <ShoppingBag className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-                <p className="text-xs font-semibold">No se encontraron requisiciones con los filtros seleccionados.</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* TAB 3: HOMOLOGACIÓN EPP & QUÍMICOS (SGA) */}
-      {/* ============================================================== */}
-      {activeTab === 'HOMOLOGATION' && (
-        <div className="space-y-5">
-          {/* Subtab Switcher */}
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setHomologationSubTab('EPP')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  homologationSubTab === 'EPP'
-                    ? 'bg-teal-700 text-white shadow'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <HardHat className="w-4 h-4" />
-                <span>Matriz de EPP Homologados ({procurementState.eppHomologations.length})</span>
-              </button>
-
-              <button
-                onClick={() => setHomologationSubTab('CHEMICALS')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  homologationSubTab === 'CHEMICALS'
-                    ? 'bg-teal-700 text-white shadow'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                <FlaskConical className="w-4 h-4" />
-                <span>Productos Químicos & FDS SGA ({procurementState.chemicals.length})</span>
-              </button>
-            </div>
-
-            <button
-              onClick={() => {
-                if (homologationSubTab === 'EPP') setIsNewEppModalOpen(true);
-                else setIsNewChemicalModalOpen(true);
-              }}
-              className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold flex items-center gap-1 shadow"
+              onClick={handleOpenNewRequisition}
+              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs shadow-xs transition flex items-center justify-center gap-1.5 shrink-0 self-end lg:self-center"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{homologationSubTab === 'EPP' ? 'Homologar Nuevo EPP' : 'Evaluar Producto Químico'}</span>
+              <span>Nueva Requisición SST</span>
             </button>
           </div>
 
-          {/* Subtab EPP */}
-          {homologationSubTab === 'EPP' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {procurementState.eppHomologations.map(epp => (
-                <div
-                  key={epp.id}
-                  className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition-all space-y-3 flex flex-col justify-between"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                        {epp.code}
-                      </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        {epp.status}
-                      </span>
-                    </div>
-
-                    <h4 className="text-xs font-bold text-slate-900">{epp.eppName}</h4>
-                    <p className="text-[11px] text-slate-600">{epp.technicalSpecs}</p>
-
-                    <div className="space-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Norma Técnica:</span>
-                        <span className="font-bold text-slate-800">{epp.technicalNorm}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Parte protegida:</span>
-                        <span className="font-semibold text-slate-800">{epp.protectionArea}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Vida útil máxima:</span>
-                        <span className="font-bold text-slate-800 font-mono">{epp.maximumLifespanMonths} meses</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Frecuencia inspección:</span>
-                        <span className="font-semibold text-teal-700">{epp.inspectionFrequency}</span>
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-[11px]">
-                      <span className="font-bold text-slate-700 block mb-1">Marcas Homologadas:</span>
-                      <div className="flex flex-wrap gap-1">
-                        {epp.approvedBrands.map((brand, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-800 font-medium text-[10px]">
-                            {brand}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>Revisión: {epp.lastReviewDate}</span>
-                    <span className="font-semibold text-slate-700">Protege ante: {epp.hazardTarget}</span>
-                  </div>
+          {/* CONTENIDO PRINCIPAL: TABLA DE REQUISICIONES SST + FLUJO DEL PROCESO */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* TABLA CON HISTORIAL Y FILTROS (8 COLUMNAS) */}
+            <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-black text-slate-900">
+                    Requisiciones de Adquisición con Criterios SST
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Control exclusivo de necesidades de EPP, equipos, elementos o servicios relacionados con SST.
+                  </p>
                 </div>
-              ))}
-            </div>
-          )}
 
-          {/* Subtab Chemicals */}
-          {homologationSubTab === 'CHEMICALS' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {procurementState.chemicals.map(chem => (
-                <div
-                  key={chem.id}
-                  className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition-all space-y-3 flex flex-col justify-between"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-purple-800 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                        {chem.unNumber} • CAS {chem.casNumber}
-                      </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                        {chem.status}
-                      </span>
-                    </div>
-
-                    <h4 className="text-xs font-bold text-slate-900">{chem.commercialName}</h4>
-                    <p className="text-[11px] text-slate-600 font-medium">Sustancia: {chem.chemicalName}</p>
-
-                    {/* Pictograms */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {chem.hazardPictograms.map((pic, i) => (
-                        <span
-                          key={i}
-                          className="px-2 py-0.5 rounded text-[10px] font-black bg-rose-50 text-rose-800 border border-rose-200 flex items-center gap-1"
-                        >
-                          <Flame className="w-3 h-3 text-rose-600" />
-                          <span>{pic}</span>
-                        </span>
-                      ))}
-                    </div>
-
-                    <p className="text-[11px] text-slate-700 bg-slate-50 p-2 rounded-lg border border-slate-100">
-                      <strong>Clasificación SGA:</strong> {chem.ghsClassification}
-                    </p>
-
-                    <div className="space-y-1.5 pt-2 border-t border-slate-100 text-[11px]">
-                      <div>
-                        <strong className="text-slate-800">Incompatibilidad de Almacenamiento:</strong>
-                        <p className="text-slate-600 text-[11px] mt-0.5">{chem.storageIncompatibilities}</p>
-                      </div>
-                      <div>
-                        <strong className="text-slate-800">Primeros Auxilios Clave:</strong>
-                        <p className="text-slate-600 text-[11px] mt-0.5">{chem.firstAidKeyMeasure}</p>
-                      </div>
-                    </div>
-
-                    <div className="p-2.5 rounded-xl bg-teal-50/50 border border-teal-100 text-[11px]">
-                      <span className="font-bold text-teal-900 block mb-1">EPP Obligatorio para Manipulación:</span>
-                      <ul className="list-disc list-inside space-y-0.5 text-slate-700 text-[10px]">
-                        {chem.requiredEpp.map((e, i) => (
-                          <li key={i}>{e}</li>
-                        ))}
-                      </ul>
-                    </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={reqSearch}
+                      onChange={e => setReqSearch(e.target.value)}
+                      placeholder="Buscar consecutivo, área, ítem..."
+                      className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs w-48"
+                    />
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>FDS SGA Versión: {chem.sdsVersion}</span>
-                    <span className="text-emerald-700 font-bold">✓ FDS 16 Secciones Disponible</span>
-                  </div>
+                  <select
+                    value={reqStatusFilter}
+                    onChange={e => setReqStatusFilter(e.target.value as 'ALL' | RequisitionLifecycleStatus)}
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold bg-slate-50"
+                  >
+                    <option value="ALL">Todos los estados</option>
+                    <option value="SOLICITADO">Solicitado</option>
+                    <option value="EN_GESTION">En gestión</option>
+                    <option value="ENTREGADO">Entregado</option>
+                    <option value="CANCELADO">Cancelado</option>
+                  </select>
+
+                  <select
+                    value={reqPriorityFilter}
+                    onChange={e => setReqPriorityFilter(e.target.value as 'ALL' | RequisitionPriority)}
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold bg-slate-50"
+                  >
+                    <option value="ALL">Prioridad: Todas</option>
+                    <option value="URGENTE">Urgente</option>
+                    <option value="ALTA">Alta</option>
+                    <option value="MEDIA">Media</option>
+                    <option value="BAJA">Baja</option>
+                  </select>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* TAB 4: CONTRATISTAS Y TRABAJADORES (Estándar 2.7.1) */}
-      {/* ============================================================== */}
-      {activeTab === 'CONTRACTORS' && (
-        <div className="space-y-5">
-          {/* Top Actions & Filters */}
-          <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-1">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar contratista por razón social, NIT o actividad..."
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500 text-slate-800"
-                />
               </div>
 
-              <select
-                value={filterContractorStatus}
-                onChange={e => setFilterContractorStatus(e.target.value)}
-                className="text-xs bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-slate-800"
-              >
-                <option value="ALL">Todos los Estados</option>
-                <option value="ACTIVO">Activo</option>
-                <option value="EN_EVALUACION">En Evaluación</option>
-                <option value="SUSPENDIDO">Suspendido</option>
-                <option value="BLOQUEADO">Bloqueado</option>
-              </select>
-            </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-extrabold text-slate-500 uppercase">
+                      <th className="py-3 px-4">Consecutivo</th>
+                      <th className="py-3 px-3">Elemento / Equipo / Servicio SST</th>
+                      <th className="py-3 px-3">Área y Solicitante</th>
+                      <th className="py-3 px-3">Prioridad</th>
+                      <th className="py-3 px-3">Estado</th>
+                      <th className="py-3 px-3">Fecha</th>
+                      <th className="py-3 px-4 text-right">Acciones (Ticket y Entrega)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 text-xs">
+                    {filteredRequisitions.map(req => {
+                      const status = getReqLifecycleStatus(req);
+                      const priority = req.priority || 'MEDIA';
+                      return (
+                        <tr key={req.id} className="hover:bg-slate-50/80">
+                          <td className="py-3 px-4 font-black text-slate-900 whitespace-nowrap">
+                            {req.consecutive}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-bold text-slate-900">{req.title}</div>
+                            <div className="text-[11px] text-slate-500">
+                              Cant: <strong>{req.quantity || '1 lote'}</strong> • Resp. SST:{' '}
+                              {req.responsibleSst || req.sstEvaluatorName || defaultSstLeaderNameOnly}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="font-semibold text-slate-800">{req.department}</div>
+                            <div className="text-[11px] text-slate-500">{req.requestedBy}</div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                                priority === 'URGENTE' || priority === 'ALTA'
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : priority === 'MEDIA'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {priority}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            {status === 'SOLICITADO' && (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-200 inline-flex items-center gap-1">
+                                <Clock className="w-3 h-3" /> Solicitado
+                              </span>
+                            )}
+                            {status === 'EN_GESTION' && (
+                              <div>
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
+                                  <Truck className="w-3 h-3" /> En gestión
+                                </span>
+                                {(req.purchasesEmail || req.systemTraceEmail) && (
+                                  <div className="text-[10px] text-indigo-700 font-semibold mt-0.5 leading-tight">
+                                    <div>Para: {req.purchasesEmail}</div>
+                                    {req.systemTraceEmail && (
+                                      <div className="text-slate-500">Trazabilidad: {req.systemTraceEmail}</div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {status === 'ENTREGADO' && (
+                              <div>
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3" /> Entregado
+                                </span>
+                                {req.deliveryDate && (
+                                  <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                                    Recibido: {req.deliveryDate}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {status === 'CANCELADO' && (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
+                                <AlertCircle className="w-3 h-3" /> Cancelado
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{req.requestDate}</td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() =>
+                                  printRequisitionTicketPdf(req, {
+                                    name: organization?.name,
+                                    nit: organization?.nit,
+                                    logoUrl: organization?.logoUrl
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 transition inline-flex items-center gap-1"
+                                title="Descargar Ticket PDF corporativo"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                Ticket PDF
+                              </button>
 
-            <button
-              onClick={() => setIsNewContractorModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1.5 shadow shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Registrar Empresa Contratista</span>
-            </button>
-          </div>
+                              <button
+                                onClick={() => handleOpenEmailModal(req)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200 transition inline-flex items-center gap-1"
+                                title="Enviar Ticket por correo electrónico al área de Compras"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                Compras
+                              </button>
 
-          {/* Contractors Cards */}
-          <div className="space-y-4">
-            {filteredContractors.map(c => (
-              <div
-                key={c.id}
-                className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition-all space-y-4"
-              >
-                {/* Contractor Header */}
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-sm font-bold text-slate-900">{c.companyName}</h3>
-                      <span className="font-mono text-xs text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                        NIT: {c.nit}
-                      </span>
-                      <span
-                        className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                          c.arlClass === 'CLASE_V' ? 'bg-rose-100 text-rose-800' :
-                          c.arlClass === 'CLASE_IV' ? 'bg-orange-100 text-orange-800' :
-                          c.arlClass === 'CLASE_III' ? 'bg-amber-100 text-amber-800' :
-                          'bg-blue-100 text-blue-800'
-                        }`}
-                      >
-                        ARL {c.arlClass}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          c.status === 'ACTIVO' ? 'bg-emerald-100 text-emerald-800' :
-                          c.status === 'EN_EVALUACION' ? 'bg-amber-100 text-amber-800' :
-                          'bg-rose-100 text-rose-800'
-                        }`}
-                      >
-                        {c.status}
-                      </span>
-                    </div>
+                              <button
+                                onClick={() => handleOpenDeliveryModal(req)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 transition"
+                                title="Actualizar estado o registrar entrega"
+                              >
+                                Estado / Entrega
+                              </button>
 
-                    <p className="text-xs text-slate-600">{c.activityDescription}</p>
-
-                    <div className="flex items-center gap-4 text-xs text-slate-500 pt-1 flex-wrap">
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Representante: {c.legalRepresentative}</span>
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Mail className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{c.contactEmail}</span>
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Phone className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{c.contactPhone}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Right Score & Actions */}
-                  <div className="flex flex-col md:items-end gap-2 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <div className="text-right">
-                        <span className="text-[10px] text-slate-500 block">Última Auditoría SST</span>
-                        <span className="text-base font-black font-mono text-slate-900">
-                          {c.lastSstAuditScore}/100
-                        </span>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                          c.lastSstAuditScore >= 90 ? 'bg-emerald-100 text-emerald-800' :
-                          c.lastSstAuditScore >= 80 ? 'bg-blue-100 text-blue-800' :
-                          'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {c.lastSstAuditScore >= 90 ? 'Excelente' : c.lastSstAuditScore >= 80 ? 'Conforme' : 'Alerta'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          setSelectedContractorForWorker(c);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 hover:bg-teal-100 text-xs font-bold border border-teal-200 transition-all flex items-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Registrar Operario</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          setSelectedPermitForClose(null);
-                          setNewPermitForm(prev => ({
-                            ...prev,
-                            contractorId: c.id
-                          }));
-                          setIsNewPermitModalOpen(true);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-800 hover:bg-orange-100 text-xs font-bold border border-orange-200 transition-all flex items-center gap-1"
-                      >
-                        <Flame className="w-3.5 h-3.5" />
-                        <span>Emitir PTS</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Compliance Badges */}
-                <div className="flex items-center gap-3 pt-2 border-t border-slate-100 text-xs flex-wrap">
-                  <span className="flex items-center gap-1 text-emerald-700 font-semibold text-[11px]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Póliza RCE Vigente: {c.rcePolicyNumber} (Vence: {c.rcePolicyExpiration})</span>
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="flex items-center gap-1 text-emerald-700 font-semibold text-[11px]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Manual SST Firmado</span>
-                  </span>
-                  <span className="text-slate-300">•</span>
-                  <span className="flex items-center gap-1 text-emerald-700 font-semibold text-[11px]">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Inducción SST Recibida</span>
-                  </span>
-                </div>
-
-                {/* Workers Table under contractor */}
-                <div className="space-y-2 pt-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-teal-700" />
-                      <span>Cuadrilla Asignada y Filtro de Seguridad Social PILA ({c.workers.length} trabajadores):</span>
-                    </span>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
-                        <tr>
-                          <th className="p-2.5">Trabajador / Documento</th>
-                          <th className="p-2.5">Cargo Operativo</th>
-                          <th className="p-2.5">Planilla PILA</th>
-                          <th className="p-2.5">Trabajo en Alturas</th>
-                          <th className="p-2.5">Examen Ocupacional</th>
-                          <th className="p-2.5 text-right">Acción Portería</th>
+                              <button
+                                onClick={() => handleOpenEditRequisition(req)}
+                                className="px-2 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                title="Ver / Editar detalle de la requisición"
+                              >
+                                Detalle
+                              </button>
+                            </div>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-[11px]">
-                        {c.workers.map(w => (
-                          <tr key={w.id} className="hover:bg-slate-50/60 transition-all">
-                            <td className="p-2.5 font-bold text-slate-900">
-                              <div>{w.fullName}</div>
-                              <span className="text-[10px] font-normal text-slate-500 font-mono">
-                                {w.documentType} {w.documentNumber}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-slate-700">{w.jobTitle}</td>
-                            <td className="p-2.5">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  w.pilaVerificationStatus === 'VIGENTE'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-rose-100 text-rose-800'
-                                }`}
-                              >
-                                {w.pilaVerificationStatus === 'VIGENTE' ? `✓ Al Día (${w.pilaLastPeriod})` : '✕ Pago Pendiente'}
-                              </span>
-                            </td>
-                            <td className="p-2.5">
-                              {w.heightWorkCertified ? (
-                                <span className="text-emerald-700 font-bold flex items-center gap-1">
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>Vigente ({w.heightCertExpiration})</span>
-                                </span>
-                              ) : (
-                                <span className="text-rose-600 font-bold flex items-center gap-1">
-                                  <AlertCircle className="w-3.5 h-3.5" />
-                                  <span>No Apto / Vencido</span>
-                                </span>
-                              )}
-                            </td>
-                            <td className="p-2.5">
-                              <span
-                                className={`font-semibold ${
-                                  w.medicalFitnessStatus === 'APTO' ? 'text-emerald-700' : 'text-amber-700'
-                                }`}
-                              >
-                                {w.medicalFitnessStatus} ({w.medicalExamExpirationDate})
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-right">
-                              {w.pilaVerificationStatus === 'VIGENTE' && (w.heightWorkCertified || !c.serviceCategory.toLowerCase().includes('altura')) ? (
-                                <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px]">
-                                  AUTORIZADO
-                                </span>
-                              ) : (
-                                <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[10px]">
-                                  ACCESO DENEGADO
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-
-                        {c.workers.length === 0 && (
-                          <tr>
-                            <td colSpan={6} className="p-4 text-center text-slate-400 italic">
-                              No hay operarios registrados en este contratista. Haga clic en &quot;Registrar Operario&quot;.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* TAB 5: PERMISOS DE TRABAJO SEGURO (PTS) */}
-      {/* ============================================================== */}
-      {activeTab === 'WORK_PERMITS' && (
-        <div className="space-y-5">
-          <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
-            <div className="space-y-0.5">
-              <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                <Flame className="w-4 h-4 text-orange-600" />
-                <span>Control Operacional de Tareas de Alto Riesgo (Resolución 4272/21 y Res. 0491/20)</span>
-              </h3>
-              <p className="text-xs text-slate-500">
-                Todo permiso debe contar con verificación de pre-uso de EPP, anclajes certificados y plan de rescate alertado.
-              </p>
             </div>
 
-            <button
-              onClick={() => setIsNewPermitModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs flex items-center gap-1.5 shadow"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Emitir Permiso de Trabajo Seguro (PTS)</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {procurementState.workPermits.map(permit => (
-              <div
-                key={permit.id}
-                className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition-all space-y-4 flex flex-col justify-between"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-bold text-orange-800 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">
-                      {permit.consecutive}
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        permit.status === 'VIGENTE'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {permit.status}
-                    </span>
-                  </div>
-
-                  <h4 className="text-xs font-bold text-slate-900">
-                    Tarea: {permit.workType} • {permit.contractorName}
-                  </h4>
-                  <p className="text-[11px] text-slate-600">
-                    <strong>Ubicación:</strong> {permit.location} — {permit.exactArea}
-                  </p>
-
-                  <div className="flex items-center gap-4 text-[11px] text-slate-500 pt-1">
-                    <span>Horario: {permit.startDate} a {permit.endDate}</span>
-                  </div>
-
-                  {/* Checklist Summary */}
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
-                    <span className="font-bold text-slate-800 block text-[11px]">
-                      Lista de Chequeo y Controles de Seguridad ({permit.safetyChecklist.length} puntos verificados):
-                    </span>
-                    <ul className="space-y-1 text-[11px] text-slate-700">
-                      {permit.safetyChecklist.slice(0, 4).map((chk, i) => (
-                        <li key={i} className="flex items-start gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 shrink-0 mt-0.5" />
-                          <span>{chk.item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="text-[11px] text-slate-600 space-y-1 pt-1">
-                    <p><strong>Ejecutores:</strong> {permit.executorWorkers.join(', ')}</p>
-                    <p><strong>Supervisor SST Autorizador:</strong> {permit.sstSupervisorName}</p>
-                    <p className="text-emerald-700 font-bold">✓ Plan de Rescate Validado y Brigada Notificada</p>
-                  </div>
-                </div>
-
-                {/* Footer Actions */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  {permit.status === 'VIGENTE' ? (
-                    <button
-                      onClick={() => {
-                        setSelectedPermitForClose(permit);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 shadow"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Cerrar Permiso de Trabajo</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-slate-500 italic">
-                      Cerrado el {permit.closedAt} ({permit.closingRemarks})
-                    </span>
-                  )}
-
-                  <button
-                    onClick={() => window.print()}
-                    className="text-xs font-bold text-teal-700 hover:text-teal-600 flex items-center gap-1"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Imprimir PTS</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* TAB 6: EVALUACIÓN DE DESEMPEÑO Y ACPM */}
-      {/* ============================================================== */}
-      {activeTab === 'EVALUATIONS' && (
-        <div className="space-y-5">
-          <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm flex items-center justify-between">
-            <div className="space-y-0.5">
-              <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                <ClipboardCheck className="w-4 h-4 text-teal-700" />
-                <span>Auditorías y Evaluaciones de Desempeño en SST a Contratistas</span>
-              </h3>
-              <p className="text-xs text-slate-500">
-                Puntajes inferiores a 80 puntos generan automáticamente una Acción Correctiva (ACPM) vinculada a la Matriz Central.
-              </p>
-            </div>
-
-            <button
-              onClick={() => setIsNewEvaluationModalOpen(true)}
-              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1.5 shadow"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Ejecutar Nueva Auditoría de Contratista</span>
-            </button>
-          </div>
-
-          <div className="space-y-4">
-            {procurementState.evaluations.map(ev => (
-              <div
-                key={ev.id}
-                className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition-all space-y-4"
-              >
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                        {ev.consecutive}
-                      </span>
-                      <h4 className="text-sm font-bold text-slate-900">{ev.contractorName}</h4>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          ev.rating === 'EXCELENTE' ? 'bg-emerald-100 text-emerald-800' :
-                          ev.rating === 'SATISFACTORIO' ? 'bg-blue-100 text-blue-800' :
-                          'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {ev.rating}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Periodo Evaluado: {ev.evaluatedPeriod} • Auditor: {ev.evaluatorName} ({ev.evaluatorRole})
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-500 block">Puntaje Ponderado</span>
-                      <span className="text-xl font-black font-mono text-slate-900">
-                        {ev.totalScore.toFixed(1)} / 100
-                      </span>
-                    </div>
-
-                    {ev.requiresAcpm && !ev.associatedAcpmId && (
-                      <button
-                        onClick={() => {
-                          setSelectedEvalForAcpm(ev);
-                          setAcpmForm({
-                            correctiveAction: ev.recommendations || 'Plan de mejoramiento inmediato en seguridad de alturas y entrega de EPP.',
-                            responsibleName: 'Ing. Marcela Rincón Ortiz',
-                            dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10)
-                          });
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs flex items-center gap-1 shadow"
-                      >
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        <span>Generar ACPM</span>
-                      </button>
-                    )}
-
-                    {ev.associatedAcpmId && (
-                      <span className="px-2.5 py-1 rounded-lg bg-orange-50 text-orange-800 border border-orange-200 text-xs font-bold flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Vinculado a ACPM Central</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Criteria breakdown */}
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-2 pt-2 border-t border-slate-100 text-xs">
-                  {ev.criteria.map((cr, i) => (
-                    <div key={i} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                      <span className="text-[10px] text-slate-500 block truncate" title={cr.name}>
-                        {cr.name} ({cr.weight}%)
-                      </span>
-                      <div className="text-sm font-bold font-mono text-slate-900">
-                        {cr.scoreAchieved} / 100
-                      </div>
-                      <p className="text-[10px] text-slate-600 line-clamp-2">{cr.notes}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                  <strong className="text-slate-800">Conclusiones y Recomendaciones del Auditor:</strong>
-                  <p className="text-slate-700 text-[11px]">{ev.recommendations}</p>
-                  <p className="text-[10px] text-slate-500 pt-1">
-                    Próxima auditoría programada: {ev.nextEvaluationDate}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* TAB 7: PROCEDIMIENTO OFICIAL PR-SGSST-ADQ-001 (18 ARTÍCULOS) */}
-      {/* ============================================================== */}
-      {activeTab === 'PROCEDURE' && (
-        <div className="space-y-6">
-          {/* Procedure Header Card */}
-          <div className="glass-card p-6 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 px-2 py-0.5 rounded">
-                    {procurementState.procedure.code} (Versión {procurementState.procedure.version})
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                      procurementState.procedure.status === 'APROBADO'
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        : 'bg-amber-100 text-amber-800 border border-amber-200'
-                    }`}
-                  >
-                    Estado: {procurementState.procedure.status}
-                  </span>
-                </div>
-                <h2 className="text-base font-bold text-slate-900 mt-1">
-                  {procurementState.procedure.title}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Aprobado formalmente por: {procurementState.procedure.approvedBy || 'Pendiente'} el{' '}
-                  {procurementState.procedure.approvalDate || 'Sin fecha'}.
+            {/* PANEL DERECHO: FLUJO DEL PROCESO – COMPRAS (4 COLUMNAS) */}
+            <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
+              <div>
+                <h3 className="text-base font-black text-slate-900">Flujo del proceso – Compras SST</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Trazabilidad de requisiciones de SST conforme al Artículo 2.2.4.6.27 del Decreto 1072 de 2015.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 print:hidden">
-                <button
-                  onClick={() => approveProcurementProcedure('Fernando Ortiz Salazar (Gerente General)')}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs flex items-center gap-1.5 shadow"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Aprobación Formal Gerencial</span>
-                </button>
-
-                <button
-                  onClick={() => registerProcurementInRepository('PROCEDIMIENTO')}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white font-bold text-xs flex items-center gap-1.5 shadow"
-                >
-                  <FolderArchive className="w-4 h-4" />
-                  <span>Registrar en Repositorio (2.2.1)</span>
-                </button>
+              <div className="space-y-3 relative before:absolute before:left-4 before:top-4 before:bottom-4 before:w-0.5 before:bg-teal-100">
+                {[
+                  {
+                    step: '1',
+                    title: 'Solicitud del Líder de Área',
+                    desc: 'El líder de área comunica por correo electrónico su necesidad de EPP, equipos, elementos o servicios relacionados con SST.'
+                  },
+                  {
+                    step: '2',
+                    title: 'Registro SST en AGAE',
+                    desc: 'El responsable SST registra la solicitud mediante el formulario sencillo definiendo las especificaciones técnicas de SST.'
+                  },
+                  {
+                    step: '3',
+                    title: 'Ticket PDF Automático',
+                    desc: 'La plataforma genera automáticamente un Ticket PDF corporativo descargable con los requisitos técnicos.'
+                  },
+                  {
+                    step: '4',
+                    title: 'Remisión al Área de Compras',
+                    desc: 'El responsable SST envía el ticket por correo electrónico a Compras para su gestión administrativa.'
+                  },
+                  {
+                    step: '5',
+                    title: 'Gestión por Compras',
+                    desc: 'Compras realiza la gestión administrativa por sus propios medios exigiendo al proveedor las especificaciones del ticket.'
+                  },
+                  {
+                    step: '6',
+                    title: 'Actualización de Estado y Entrega',
+                    desc: 'SST actualiza el estado de la requisición y registra la fecha y conformidad de la entrega.'
+                  }
+                ].map(item => (
+                  <div key={item.step} className="flex items-start gap-3 relative z-10">
+                    <div className="w-8 h-8 rounded-full bg-teal-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                      {item.step}
+                    </div>
+                    <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 flex-1">
+                      <div className="text-xs font-black text-slate-900">{item.title}</div>
+                      <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">{item.desc}</p>
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-
-            {/* 18 Sections Accordion / Editor */}
-            <div className="space-y-3">
-              {procurementState.procedure.sections.map(sec => (
-                <div
-                  key={sec.id}
-                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-all space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-xs text-teal-800 font-mono">{sec.numeral}</span>
-                      <h4 className="text-xs font-bold text-slate-900">{sec.title}</h4>
-                      {sec.isEdited && (
-                        <span className="text-[9px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">
-                          Modificado
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 print:hidden">
-                      {editingSectionId === sec.id ? (
-                        <>
-                          <button
-                            onClick={() => {
-                              updateProcurementProcedureSection(sec.id, editedSectionContent);
-                              setEditingSectionId(null);
-                            }}
-                            className="text-xs font-bold text-emerald-700 hover:text-emerald-600 flex items-center gap-1"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Guardar</span>
-                          </button>
-                          <button
-                            onClick={() => setEditingSectionId(null)}
-                            className="text-xs font-bold text-slate-500 hover:text-slate-700"
-                          >
-                            Cancelar
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => {
-                              setEditingSectionId(sec.id);
-                              setEditedSectionContent(sec.content);
-                            }}
-                            className="text-xs font-bold text-teal-700 hover:text-teal-600 flex items-center gap-1"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>Editar</span>
-                          </button>
-
-                          {sec.isEdited && (
-                            <button
-                              onClick={() => resetProcurementProcedureSectionToDefault(sec.id)}
-                              className="text-xs font-bold text-slate-500 hover:text-slate-700 flex items-center gap-1"
-                              title="Restaurar al texto legal estándar"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                              <span>Restaurar</span>
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {editingSectionId === sec.id ? (
-                    <textarea
-                      value={editedSectionContent}
-                      onChange={e => setEditedSectionContent(e.target.value)}
-                      rows={5}
-                      className="w-full text-xs p-3 rounded-lg border border-teal-300 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white text-slate-800"
-                    />
-                  ) : (
-                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                      {sec.content}
-                    </p>
-                  )}
-
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500">
-                    <span>Base Normativa: {sec.legalBasis}</span>
-                    <span>Actualizado: {sec.updatedAt}</span>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: NUEVA REQUISICIÓN DE COMPRA CON SST */}
-      {/* ============================================================== */}
-      {isNewRequisitionModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              const reqs = newReqForm.sstTechnicalRequirementsText
-                .split('\n')
-                .filter(l => l.trim().length > 0);
-              addProcurementRequisition({
-                title: newReqForm.title,
-                category: newReqForm.category,
-                requestDate: new Date().toISOString().substring(0, 10),
-                department: newReqForm.department,
-                requestedBy: newReqForm.requestedBy,
-                supplierProposed: newReqForm.supplierProposed,
-                estimatedBudget: Number(newReqForm.estimatedBudget),
-                description: newReqForm.description,
-                sstTechnicalRequirements: reqs.length > 0 ? reqs : ['Cumplimiento de normas técnicas colombianas aplicables.'],
-                requiresSafetyDataSheet: newReqForm.requiresSafetyDataSheet,
-                requiresEppHomologation: newReqForm.requiresEppHomologation,
-                requiresMachineGuardsCheck: newReqForm.requiresMachineGuardsCheck,
-                requiresNoiseVibrationCheck: newReqForm.requiresNoiseVibrationCheck,
-                requiresSpecialTraining: newReqForm.requiresSpecialTraining,
-                sstConcept: 'PENDIENTE_REVISION',
-                physicalVerificationStatus: 'PENDIENTE'
-              });
-              setIsNewRequisitionModalOpen(false);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-teal-700" />
-                <span>Registrar Nueva Requisición de Compra con Criterios SST (Estándar 2.6.1)</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsNewRequisitionModalOpen(false)}
-                className="text-slate-500 hover:text-slate-800"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Título de la Requisición / Compra</label>
+      {/* ===================================================================== */}
+      {/* PESTAÑA 3: PROVEEDORES Y CONTRATISTAS (REGISTRO ÚNICO + EVAL DINÁMICA)*/}
+      {/* ===================================================================== */}
+      {activeTab === 'CONTRACTORS' && (
+        <div className="space-y-5">
+          {/* BARRA DE BÚSQUEDA, CLASIFICACIÓN Y REGISTRO DE TERCERO */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   type="text"
-                  required
-                  placeholder="Ej: Adquisición de Lote de Arnés Dieléctrico de 4 Puntos..."
-                  value={newReqForm.title}
-                  onChange={e => setNewReqForm({ ...newReqForm, title: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                  value={tpSearch}
+                  onChange={e => setTpSearch(e.target.value)}
+                  placeholder="Buscar por razón social, NIT, contacto o actividad..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs w-64"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Categoría del Bien o Servicio</label>
-                  <select
-                    value={newReqForm.category}
-                    onChange={e => setNewReqForm({ ...newReqForm, category: e.target.value as ProcurementCategory })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  >
-                    <option value="EPP">Equipos Protección (EPP)</option>
-                    <option value="MAQUINARIA_EQUIPOS">Maquinaria & Equipos</option>
-                    <option value="SUSTANCIAS_QUIMICAS">Sustancias Químicas</option>
-                    <option value="HERRAMIENTAS">Herramientas</option>
-                    <option value="INFRAESTRUCTURA">Infraestructura</option>
-                    <option value="SERVICIOS_MANTENIMIENTO">Servicios Mantenimiento</option>
-                    <option value="SERVICIOS_ESPECIALIZADOS">Servicios Especializados</option>
-                  </select>
-                </div>
+              <select
+                value={tpTypeFilter}
+                onChange={e => setTpTypeFilter(e.target.value as 'ALL' | ThirdPartyType)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold bg-slate-50"
+              >
+                <option value="ALL">Todos los tipos de tercero</option>
+                <option value="PROVEEDOR_BIENES">Proveedor de bienes</option>
+                <option value="PROVEEDOR_SERVICIOS">Proveedor de servicios</option>
+                <option value="CONTRATISTA">Contratista</option>
+              </select>
 
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Presupuesto Estimado (COP)</label>
-                  <input
-                    type="number"
-                    value={newReqForm.estimatedBudget}
-                    onChange={e => setNewReqForm({ ...newReqForm, estimatedBudget: Number(e.target.value) })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Área o Departamento Solicitante</label>
-                  <input
-                    type="text"
-                    required
-                    value={newReqForm.department}
-                    onChange={e => setNewReqForm({ ...newReqForm, department: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Nombre del Solicitante</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ej: Ing. Carlos Murillo"
-                    value={newReqForm.requestedBy}
-                    onChange={e => setNewReqForm({ ...newReqForm, requestedBy: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Proveedor Cotizado / Sugerido</label>
-                <input
-                  type="text"
-                  placeholder="Ej: 3M Colombia / MSA Safety Solutions"
-                  value={newReqForm.supplierProposed}
-                  onChange={e => setNewReqForm({ ...newReqForm, supplierProposed: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Justificación Operacional</label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Describa la necesidad y el destino operacional del bien o servicio..."
-                  value={newReqForm.description}
-                  onChange={e => setNewReqForm({ ...newReqForm, description: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Requisitos Técnicos de SST Exigidos (Un requisito por línea)
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Ej: Certificación ANSI Z359.11-2021&#10;FDS en español con 16 secciones SGA&#10;Guarda de seguridad fija"
-                  value={newReqForm.sstTechnicalRequirementsText}
-                  onChange={e => setNewReqForm({ ...newReqForm, sstTechnicalRequirementsText: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono text-[11px]"
-                />
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <span className="font-bold text-slate-800 block">Validaciones Previas Requeridas:</span>
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={newReqForm.requiresEppHomologation}
-                      onChange={e => setNewReqForm({ ...newReqForm, requiresEppHomologation: e.target.checked })}
-                    />
-                    <span>Exige Homologación previa de EPP</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={newReqForm.requiresSafetyDataSheet}
-                      onChange={e => setNewReqForm({ ...newReqForm, requiresSafetyDataSheet: e.target.checked })}
-                    />
-                    <span>Exige FDS SGA de 16 secciones</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={newReqForm.requiresMachineGuardsCheck}
-                      onChange={e => setNewReqForm({ ...newReqForm, requiresMachineGuardsCheck: e.target.checked })}
-                    />
-                    <span>Inspección de guardas y paradas</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={newReqForm.requiresSpecialTraining}
-                      onChange={e => setNewReqForm({ ...newReqForm, requiresSpecialTraining: e.target.checked })}
-                    />
-                    <span>Requiere capacitación a operadores</span>
-                  </label>
-                </div>
-              </div>
+              <select
+                value={tpResultFilter}
+                onChange={e => setTpResultFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold bg-slate-50"
+              >
+                <option value="ALL">Todos los resultados SST</option>
+                <option value="APROBADO">Aprobado</option>
+                <option value="APROBADO_CON_RESTRICCIONES">Aprobado con restricciones</option>
+                <option value="NO_APROBADO">No aprobado</option>
+              </select>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+            <div className="flex items-center gap-2">
               <button
-                type="button"
-                onClick={() => setIsNewRequisitionModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                onClick={() => setIsThirdPartyModalOpen(true)}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-teal-700 text-white hover:bg-teal-800 transition flex items-center gap-1.5 shadow-sm"
               >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow"
-              >
-                Radicar Requisición SST
+                <Plus className="w-4 h-4" />
+                Registrar Proveedor / Contratista
               </button>
             </div>
-          </form>
+          </div>
+
+          {/* LISTADO DEL REGISTRO ÚNICO DE TERCEROS */}
+          <div className="grid grid-cols-1 gap-4">
+            {filteredThirdParties.map(c => {
+              const tType = c.thirdPartyType || 'CONTRATISTA';
+              const evalRes = c.evaluationResult || 'APROBADO';
+              const enters = c.entersFacilities !== undefined ? c.entersFacilities : tType !== 'PROVEEDOR_BIENES';
+              const hasWorkers = c.hasWorkersOnSite !== undefined ? c.hasWorkersOnSite : tType !== 'PROVEEDOR_BIENES';
+              const highRisk = Boolean(c.performsHighRiskTasks);
+              const criteriaList =
+                c.dynamicCriteria && c.dynamicCriteria.length > 0
+                  ? c.dynamicCriteria
+                  : buildDynamicCriteriaForThirdParty({
+                      thirdPartyType: tType,
+                      entersFacilities: enters,
+                      hasWorkersOnSite: hasWorkers,
+                      performsHighRiskTasks: highRisk,
+                      serviceCategory: c.serviceCategory,
+                      activityDescription: c.activityDescription
+                    });
+
+              return (
+                <div
+                  key={c.id}
+                  className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"
+                >
+                  <div className="p-5 flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-slate-200">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {tType === 'PROVEEDOR_BIENES' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-sky-100 text-sky-900 border border-sky-200">
+                            Proveedor de bienes
+                          </span>
+                        )}
+                        {tType === 'PROVEEDOR_SERVICIOS' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-indigo-100 text-indigo-900 border border-indigo-200">
+                            Proveedor de servicios
+                          </span>
+                        )}
+                        {tType === 'CONTRATISTA' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-100 text-purple-900 border border-purple-200">
+                            Contratista
+                          </span>
+                        )}
+
+                        <span className="text-xs font-bold text-slate-500">NIT: {c.nit}</span>
+
+                        {evalRes === 'APROBADO' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Aprobado ({c.lastSstAuditScore}%)
+                          </span>
+                        )}
+                        {evalRes === 'APROBADO_CON_RESTRICCIONES' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5" /> Aprobado con restricciones ({c.lastSstAuditScore}%)
+                          </span>
+                        )}
+                        {evalRes === 'NO_APROBADO' && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5" /> No aprobado ({c.lastSstAuditScore}%)
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-base font-black text-slate-900">{c.companyName}</h3>
+                      <p className="text-xs text-slate-600">
+                        <strong>Actividad / Servicio suministrado:</strong> {c.serviceCategory} —{' '}
+                        {c.activityDescription}
+                      </p>
+                      <div className="text-xs text-slate-500 flex items-center gap-3 flex-wrap">
+                        <span>
+                          <strong>Contacto:</strong> {c.legalRepresentative} ({c.contactEmail} • {c.contactPhone})
+                        </span>
+                        <span>
+                          <strong>Evaluado por:</strong> {c.evaluatedBy || defaultSstLeaderNameOnly} ({c.evaluatedAt || c.lastAuditDate})
+                        </span>
+                      </div>
+
+                      {/* ETIQUETAS DE CONDICIONES DE EJECUCIÓN */}
+                      <div className="flex items-center gap-2 flex-wrap pt-1">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                            enters
+                              ? 'bg-teal-50 text-teal-800 border-teal-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          ¿Ingresa a instalaciones?: {enters ? 'Sí' : 'No'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                            hasWorkers
+                              ? 'bg-teal-50 text-teal-800 border-teal-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          ¿Con trabajadores en sitio?: {hasWorkers ? 'Sí' : 'No'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                            highRisk
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          ¿Actividades de alto riesgo?: {highRisk ? 'Sí' : 'No'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700">
+                          Requisitos SST adaptados: {criteriaList.length} criterios
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap shrink-0">
+                      <button
+                        onClick={() => setSelectedContractorForDynamicEval(c)}
+                        className="px-3.5 py-2 rounded-xl text-xs font-black bg-teal-600 text-white hover:bg-teal-700 transition flex items-center gap-1.5 shadow-sm"
+                      >
+                        <ShieldCheck className="w-4 h-4" />
+                        Evaluar SST Dinámica
+                      </button>
+
+                      {hasWorkers && (
+                        <button
+                          onClick={() => setSelectedContractorForWorker(c)}
+                          className="px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-800 hover:bg-slate-200 border border-slate-300 transition flex items-center gap-1"
+                        >
+                          <Users className="w-3.5 h-3.5" />+ Trabajador PILA ({c.workers.length})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* RESUMEN DE JUSTIFICACIÓN Y CRITERIOS ADAPTADOS + TRABAJADORES PILA SI APLICA */}
+                  <div className="p-4 bg-slate-50/70 space-y-3">
+                    {(c.evaluationJustification || c.observations) && (
+                      <div className="text-xs text-slate-700 bg-white p-3 rounded-xl border border-slate-200">
+                        <strong className="text-slate-900">Concepto y Justificación SST:</strong>{' '}
+                        {c.evaluationJustification || c.observations}
+                      </div>
+                    )}
+
+                    {/* Criterios resumidos */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {criteriaList.slice(0, 6).map(crit => (
+                        <div
+                          key={crit.id}
+                          className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-start justify-between gap-2 text-xs"
+                        >
+                          <span className="text-slate-700 font-medium line-clamp-2">{crit.requirement}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${
+                              crit.compliance === 'CUMPLE'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : crit.compliance === 'NO_CUMPLE'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {crit.compliance === 'CUMPLE'
+                              ? 'Cumple'
+                              : crit.compliance === 'NO_CUMPLE'
+                              ? 'No cumple'
+                              : 'N/A'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Trabajadores afiliados a PILA cuando desarrolla actividades con trabajadores */}
+                    {hasWorkers && c.workers.length > 0 && (
+                      <div className="pt-1">
+                        <div className="text-[11px] font-black text-slate-600 uppercase mb-1.5">
+                          Personal Asignado y Verificación de Seguridad Social (Planilla PILA)
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          {c.workers.map(w => (
+                            <div
+                              key={w.id}
+                              className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs"
+                            >
+                              <div>
+                                <div className="font-bold text-slate-900">
+                                  {w.fullName}{' '}
+                                  <span className="text-[11px] font-normal text-slate-500">
+                                    ({w.documentType} {w.documentNumber})
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  {w.jobTitle} • EPS: {w.epsName} • ARL: {w.arlName} (Riesgo {w.arlRiskLevel})
+                                </div>
+                              </div>
+                              <button
+                                onClick={() =>
+                                  updateContractorWorker(c.id, w.id, {
+                                    pilaVerificationStatus:
+                                      w.pilaVerificationStatus === 'VIGENTE' ? 'PENDIENTE' : 'VIGENTE'
+                                  })
+                                }
+                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                  w.pilaVerificationStatus === 'VIGENTE'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                PILA: {w.pilaVerificationStatus}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: EMITIR CONCEPTO TÉCNICO DE SST */}
-      {/* ============================================================== */}
-      {selectedReqForConcept && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              evaluateProcurementConcept(
-                selectedReqForConcept.id,
-                conceptForm.concept,
-                conceptForm.observations,
-                conceptForm.evaluatorName
-              );
-              setSelectedReqForConcept(null);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
+      {/* ===================================================================== */}
+      {/* PESTAÑA 4: SEGUIMIENTO (CONSOLIDADO EN UNA SOLA VISTA)                */}
+      {/* ===================================================================== */}
+      {activeTab === 'FOLLOWUP' && (
+        <ProcurementFollowUpTab
+          contractors={procurementState.contractors}
+          evaluations={procurementState.evaluations}
+          companyInfo={{ name: organization?.name, nit: organization?.nit, logoUrl: organization?.logoUrl }}
+          onOpenDynamicEval={contractor => setSelectedContractorForDynamicEval(contractor)}
+          onOpenNewPerformanceEval={contractor => {
+            if (contractor) {
+              setNewEvalForm(prev => ({ ...prev, contractorId: contractor.id }));
+            }
+            setIsNewEvaluationModalOpen(true);
+          }}
+          onOpenAcpmModal={evaluation => setSelectedEvalForAcpm(evaluation)}
+          onUpdateContractor={updateContractorCompany}
+          onNavigateToAcpm={onNavigateToTab ? () => onNavigateToTab('acpm') : undefined}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* BARRA INFERIOR DE ACCESOS RÁPIDOS (SIN DUPLICIDADES)                  */}
+      {/* ===================================================================== */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div className="text-xs font-black text-slate-700 uppercase mb-3">Accesos rápidos</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            onClick={() => setActiveQuickPanel('EPP')}
+            className="p-3 rounded-xl border border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 transition flex items-center justify-between text-left"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-teal-700" />
-                <span>Emisión de Concepto Técnico de SST</span>
-              </h3>
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                <HardHat className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-black text-slate-900">Homologación de EPP</div>
+                <div className="text-[11px] text-slate-500">
+                  Catálogo ({procurementState.eppHomologations.length})
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400" />
+          </button>
+
+          <button
+            onClick={() => setActiveQuickPanel('PERMITS')}
+            className="p-3 rounded-xl border border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 transition flex items-center justify-between text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs font-black text-slate-900">Permisos de Trabajo</div>
+                <div className="text-[11px] text-slate-500">
+                  Alto Riesgo PTS ({procurementState.workPermits.length})
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400" />
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* MODAL 1: FORMULARIO DE REQUISICIÓN SST (PESTAÑA 2)                    */}
+      {/* ===================================================================== */}
+      {isRequisitionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-bold text-teal-300 uppercase">
+                  Decreto 1072 de 2015 • Artículo 2.2.4.6.27 (Adquisiciones SST)
+                </div>
+                <h3 className="text-base font-black">
+                  {editingRequisition
+                    ? `Editar Requisición SST (${editingRequisition.consecutive})`
+                    : `Registrar Nueva Requisición SST (${nextRequisitionConsecutive})`}
+                </h3>
+              </div>
               <button
-                type="button"
-                onClick={() => setSelectedReqForConcept(null)}
-                className="text-slate-500 hover:text-slate-800"
+                onClick={() => setIsRequisitionModalOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white"
               >
-                ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="font-mono text-[10px] text-teal-800 font-bold block">
-                  {selectedReqForConcept.consecutive}
+            <form onSubmit={handleSaveRequisition} className="p-6 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Consecutivo Automático
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={editingRequisition ? editingRequisition.consecutive : nextRequisitionConsecutive}
+                    className="w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-xs font-black text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Fecha de Solicitud *</label>
+                  <input
+                    type="date"
+                    required
+                    value={reqForm.requestDate}
+                    onChange={e => setReqForm({ ...reqForm, requestDate: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Prioridad *</label>
+                  <select
+                    value={reqForm.priority}
+                    onChange={e => setReqForm({ ...reqForm, priority: e.target.value as RequisitionPriority })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="BAJA">Baja</option>
+                    <option value="MEDIA">Media</option>
+                    <option value="ALTA">Alta</option>
+                    <option value="URGENTE">Urgente</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Área Solicitante *</label>
+                  <input
+                    type="text"
+                    required
+                    list="agae-req-departments"
+                    value={reqForm.department}
+                    onChange={e => setReqForm({ ...reqForm, department: e.target.value })}
+                    placeholder="Seleccione o escriba el área solicitante"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <datalist id="agae-req-departments">
+                    {companyDepartments.map(dep => (
+                      <option key={dep} value={dep} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nombre del Solicitante (Líder de Área) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={reqForm.requestedBy}
+                    onChange={e => setReqForm({ ...reqForm, requestedBy: e.target.value })}
+                    placeholder="Ej: Ing. Carlos Murillo (Jefe de Mantenimiento)"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Elemento, Equipo o Servicio Requerido *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={reqForm.title}
+                    onChange={e => setReqForm({ ...reqForm, title: e.target.value })}
+                    placeholder="Ej: Arnés dieléctrico de 4 argollas / Recarga de extintores..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tipo / Categoría SST</label>
+                  <select
+                    value={reqForm.category}
+                    onChange={e => applyCategorySpecsPreset(e.target.value as ProcurementCategory)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                  >
+                    <option value="EPP">EPP</option>
+                    <option value="MAQUINARIA_EQUIPOS">Equipos / Herramientas</option>
+                    <option value="SUSTANCIAS_QUIMICAS">Productos Químicos</option>
+                    <option value="SERVICIOS_CRITICOS">Servicio SST</option>
+                    <option value="DOTACION">Dotación</option>
+                    <option value="INFRAESTRUCTURA">Infraestructura / Emergencia</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Cantidad *</label>
+                  <input
+                    type="text"
+                    required
+                    value={reqForm.quantity}
+                    onChange={e => setReqForm({ ...reqForm, quantity: e.target.value })}
+                    placeholder="Ej: 10 pares / 1 servicio"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Justificación de la Necesidad *
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={reqForm.description}
+                  onChange={e => setReqForm({ ...reqForm, description: e.target.value })}
+                  placeholder="Explique la necesidad comunicada por el líder de área para prevención de riesgos laborales..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Especificaciones Técnicas o Requisitos SST (uno por línea) *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={reqForm.sstTechnicalRequirementsText}
+                  onChange={e => setReqForm({ ...reqForm, sstTechnicalRequirementsText: e.target.value })}
+                  placeholder="Normas técnicas (ANSI, NTC, ISO), certificaciones, FDS 16 secciones, guardas..."
+                  className="w-full rounded-lg border border-teal-300 bg-teal-50/30 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Responsable SST *</label>
+                  <input
+                    type="text"
+                    required
+                    value={reqForm.responsibleSst}
+                    onChange={e => setReqForm({ ...reqForm, responsibleSst: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Estado de la Solicitud *
+                  </label>
+                  {editingRequisition ? (
+                    <select
+                      value={reqForm.requestStatus}
+                      onChange={e =>
+                        setReqForm({
+                          ...reqForm,
+                          requestStatus: e.target.value as RequisitionLifecycleStatus
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                    >
+                      <option value="SOLICITADO">Solicitado</option>
+                      <option value="EN_GESTION">En gestión</option>
+                      <option value="ENTREGADO">Entregado</option>
+                      <option value="CANCELADO">Cancelado</option>
+                    </select>
+                  ) : (
+                    <div className="w-full rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-900 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                      <span>Solicitado (Estado inicial al cargar la requisición)</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {reqForm.requestStatus === 'ENTREGADO' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div>
+                    <label className="block text-xs font-bold text-emerald-900 mb-1">
+                      Fecha de Entrega *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={reqForm.deliveryDate || new Date().toISOString().substring(0, 10)}
+                      onChange={e => setReqForm({ ...reqForm, deliveryDate: e.target.value })}
+                      className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-emerald-900 mb-1">
+                      Observaciones de Entrega y Recepción SST *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={reqForm.deliveryNotes}
+                      onChange={e => setReqForm({ ...reqForm, deliveryNotes: e.target.value })}
+                      placeholder="Verificación de fichas técnicas, estado físico y conformidad..."
+                      className="w-full rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Observaciones</label>
+                <input
+                  type="text"
+                  value={reqForm.generalObservations}
+                  onChange={e => setReqForm({ ...reqForm, generalObservations: e.target.value })}
+                  placeholder="Observaciones adicionales sobre la solicitud o envío a Compras..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsRequisitionModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-700 shadow-sm"
+                >
+                  {editingRequisition ? 'Guardar Cambios' : 'Registrar Solicitud y Habilitar Ticket PDF'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL 2: ACTUALIZAR ESTADO / REGISTRAR ENTREGA DE REQUISICIÓN         */}
+      {/* ===================================================================== */}
+      {selectedReqForDelivery && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">
+              Actualizar Estado / Registrar Entrega ({selectedReqForDelivery.consecutive})
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">{selectedReqForDelivery.title}</p>
+            <form onSubmit={handleSaveDeliveryStatus} className="space-y-4 mt-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Estado de la Requisición SST *
+                </label>
+                <select
+                  value={deliveryModalForm.requestStatus}
+                  onChange={e =>
+                    setDeliveryModalForm({
+                      ...deliveryModalForm,
+                      requestStatus: e.target.value as RequisitionLifecycleStatus
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                >
+                  <option value="SOLICITADO">Solicitado</option>
+                  <option value="EN_GESTION">En gestión (Remitido a Compras)</option>
+                  <option value="ENTREGADO">Entregado (Recibido conforme)</option>
+                  <option value="CANCELADO">Cancelado</option>
+                </select>
+              </div>
+
+              {deliveryModalForm.requestStatus === 'ENTREGADO' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Fecha de Entrega *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={deliveryModalForm.deliveryDate}
+                    onChange={e =>
+                      setDeliveryModalForm({ ...deliveryModalForm, deliveryDate: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Observaciones de Entrega / Seguimiento {deliveryModalForm.requestStatus === 'ENTREGADO' ? '*' : '(Opcional)'}
+                </label>
+                <textarea
+                  required={deliveryModalForm.requestStatus === 'ENTREGADO'}
+                  rows={3}
+                  value={deliveryModalForm.deliveryNotes}
+                  onChange={e =>
+                    setDeliveryModalForm({ ...deliveryModalForm, deliveryNotes: e.target.value })
+                  }
+                  placeholder="Registre la verificación de especificaciones técnicas, fichas o motivo del estado..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedReqForDelivery(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-700"
+                >
+                  Guardar Estado
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL 3: ENVIAR TICKET PDF POR CORREO CON TRAZABILIDAD BIDIRECCIONAL  */}
+      {/* ===================================================================== */}
+      {selectedReqForEmail && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-bold text-indigo-300 uppercase">
+                  Trazabilidad de Correo Electrónico • Estándar 2.6.1 (Dec. 1072/2015 Art. 2.2.4.6.27)
+                </div>
+                <h3 className="text-base font-black flex items-center gap-2 mt-0.5">
+                  <Send className="w-4 h-4 text-indigo-400" />
+                  Enviar Ticket {selectedReqForEmail.consecutive} por Correo Electrónico
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedReqForEmail(null)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form id="ticket-email-form" onSubmit={handleSendTicketEmailToPurchasing} className="p-6 overflow-y-auto space-y-4 flex-1">
+              {/* BLOQUE 1: PERSONA A LA QUE SE LE VA A ENVIAR (DESTINATARIO COMPRAS / TERCERO) */}
+              <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-indigo-950">
+                      1. Persona a la que se le va a enviar (Destinatario / Compras)
+                    </div>
+                    <div className="text-[11px] text-indigo-700">
+                      Selecciona un trabajador o proveedor de la base de datos o escribe directamente su correo.
+                    </div>
+                  </div>
+                  <select
+                    value=""
+                    onChange={e => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      if (val.startsWith('worker:')) {
+                        const wId = val.replace('worker:', '');
+                        const w = activeWorkers.find(item => item.id === wId);
+                        if (w) {
+                          const wName = `${w.firstName} ${w.lastName} (${w.position || w.area || 'Compras'})`;
+                          setEmailModalForm(prev => ({
+                            ...prev,
+                            toName: wName,
+                            toEmail: w.email || prev.toEmail
+                          }));
+                        }
+                      } else if (val.startsWith('contractor:')) {
+                        const cId = val.replace('contractor:', '');
+                        const c = procurementState.contractors.find(item => item.id === cId);
+                        if (c) {
+                          const cName = `${c.companyName} — ${c.legalRepresentative}`;
+                          setEmailModalForm(prev => ({
+                            ...prev,
+                            toName: cName,
+                            toEmail: c.contactEmail || prev.toEmail
+                          }));
+                        }
+                      }
+                    }}
+                    className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1.5 text-xs font-bold text-indigo-900 max-w-xs"
+                  >
+                    <option value="">⚡ Vincular desde Trabajadores / Proveedores...</option>
+                    {activeWorkers.length > 0 && (
+                      <optgroup label="Trabajadores de la Organización">
+                        {activeWorkers.map(w => (
+                          <option key={w.id} value={`worker:${w.id}`}>
+                            {w.firstName} {w.lastName} — {w.position} ({w.email || 'sin correo'})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {procurementState.contractors.length > 0 && (
+                      <optgroup label="Proveedores y Contratistas Registrados">
+                        {procurementState.contractors.map(c => (
+                          <option key={c.id} value={`contractor:${c.id}`}>
+                            {c.companyName} — {c.legalRepresentative} ({c.contactEmail || 'sin correo'})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Nombre de la Persona / Área Destinataria *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={emailModalForm.toName}
+                      onChange={e => setEmailModalForm({ ...emailModalForm, toName: e.target.value })}
+                      placeholder="Ej: Encargado de Compras / Proveedor"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Correo Electrónico del Destinatario *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={emailModalForm.toEmail}
+                      onChange={e => setEmailModalForm({ ...emailModalForm, toEmail: e.target.value })}
+                      placeholder="correo.destinatario@empresa.com"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* BLOQUE 2: CORREO DE QUIEN LLEVA EL SISTEMA (COPIA DE TRAZABILIDAD OBLIGATORIA) */}
+              <div className="bg-teal-50/70 border border-teal-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-teal-950">
+                      2. Correo de quien lleva el Sistema SG-SST (Para conservar la Trazabilidad)
+                    </div>
+                    <div className="text-[11px] text-teal-800">
+                      Recibe automáticamente copia certificada del Ticket enviado y las respuestas del destinatario.
+                    </div>
+                  </div>
+                  <select
+                    value=""
+                    onChange={e => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      if (val === 'session_user' && user) {
+                        setEmailModalForm(prev => ({
+                          ...prev,
+                          systemTraceName: `${user.nombre} (${user.cargo || 'Administrador del Sistema'})`,
+                          systemTraceEmail: user.email || prev.systemTraceEmail
+                        }));
+                        return;
+                      }
+                      if (val.startsWith('worker:')) {
+                        const wId = val.replace('worker:', '');
+                        const w = activeWorkers.find(item => item.id === wId);
+                        if (w) {
+                          setEmailModalForm(prev => ({
+                            ...prev,
+                            systemTraceName: `${w.firstName} ${w.lastName} (${w.sstRoleTitle || w.position || 'Responsable SG-SST'})`,
+                            systemTraceEmail: w.email || prev.systemTraceEmail
+                          }));
+                        }
+                      }
+                    }}
+                    className="rounded-lg border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-bold text-teal-900 max-w-xs"
+                  >
+                    <option value="">⚡ Vincular Responsable del Sistema...</option>
+                    {user?.email && (
+                      <option value="session_user">
+                        Usuario actual: {user.nombre} ({user.email})
+                      </option>
+                    )}
+                    {activeWorkers.map(w => (
+                      <option key={w.id} value={`worker:${w.id}`}>
+                        {w.firstName} {w.lastName} — {w.sstRoleTitle || w.position} ({w.email || 'sin correo'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Responsable del Sistema / SG-SST *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={emailModalForm.systemTraceName}
+                      onChange={e => setEmailModalForm({ ...emailModalForm, systemTraceName: e.target.value })}
+                      placeholder="Nombre de quien lleva el sistema"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Correo de Trazabilidad del Sistema (Opcional)
+                    </label>
+                    <input
+                      type="email"
+                      value={emailModalForm.systemTraceEmail}
+                      onChange={e => setEmailModalForm({ ...emailModalForm, systemTraceEmail: e.target.value })}
+                      placeholder="Opcional: correo para copia de trazabilidad"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <label className="block text-[11px] font-bold text-slate-700">
+                      Copia adicional al Solicitante ({selectedReqForEmail.requestedBy})
+                    </label>
+                    <select
+                      value=""
+                      onChange={e => {
+                        const val = e.target.value;
+                        if (!val) return;
+                        if (val === 'session_user' && user?.email) {
+                          setEmailModalForm(prev => ({ ...prev, requesterCopyEmail: user.email || '' }));
+                          return;
+                        }
+                        if (val.startsWith('worker:')) {
+                          const wId = val.replace('worker:', '');
+                          const w = activeWorkers.find(item => item.id === wId);
+                          if (w?.email) {
+                            setEmailModalForm(prev => ({ ...prev, requesterCopyEmail: w.email || '' }));
+                          }
+                        }
+                      }}
+                      className="rounded-lg border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-bold text-teal-900 max-w-xs"
+                    >
+                      <option value="">⚡ Vincular Solicitante desde Trabajadores...</option>
+                      {user?.email && (
+                        <option value="session_user">
+                          Usuario actual: {user.nombre} ({user.email})
+                        </option>
+                      )}
+                      {activeWorkers
+                        .filter(w => Boolean(w.email && w.email.includes('@')))
+                        .map(w => (
+                          <option key={w.id} value={`worker:${w.id}`}>
+                            {w.firstName} {w.lastName} — {w.position} ({w.email})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                  <input
+                    type="email"
+                    value={emailModalForm.requesterCopyEmail}
+                    onChange={e => setEmailModalForm({ ...emailModalForm, requesterCopyEmail: e.target.value })}
+                    placeholder="Correo del solicitante (se envía copia automática para trazabilidad)"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-900">
+                <div className="flex items-center gap-2 font-semibold">
+                  <FileCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    Documento PDF Adjunto Automático:{' '}
+                    <strong>Ticket_{selectedReqForEmail.consecutive}.pdf</strong> (se envía adjunto directamente al correo ingresado).
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase shrink-0">
+                  PDF Incluido
                 </span>
-                <h4 className="font-bold text-slate-900 mt-0.5">{selectedReqForConcept.title}</h4>
-                <p className="text-[11px] text-slate-600 mt-1">{selectedReqForConcept.description}</p>
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Decisión de Concepto Técnico SST</label>
-                <select
-                  value={conceptForm.concept}
-                  onChange={e => setConceptForm({ ...conceptForm, concept: e.target.value as SstConceptStatus })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
-                >
-                  <option value="APROBADO">APROBADO (Cumple especificaciones técnicas de SST)</option>
-                  <option value="APROBADO_CONDICIONADO">APROBADO CONDICIONADO (Requiere ajuste o capacitación previa)</option>
-                  <option value="RECHAZADO">RECHAZADO (Introduce peligro grave / No cumple normas)</option>
-                </select>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Asunto del Correo *</label>
+                <input
+                  type="text"
+                  required
+                  value={emailModalForm.subject}
+                  onChange={e => setEmailModalForm({ ...emailModalForm, subject: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
+                />
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Dictamen Técnico y Observaciones Vinculantes
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Contenido del Ticket y Especificaciones SST
                 </label>
                 <textarea
-                  rows={4}
-                  required
-                  placeholder="Detalle el análisis técnico: verificación de normas ANSI/NTC, FDS SGA revisada, condiciones de entrega..."
-                  value={conceptForm.observations}
-                  onChange={e => setConceptForm({ ...conceptForm, observations: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 text-xs"
+                  rows={5}
+                  value={emailModalForm.message}
+                  onChange={e => setEmailModalForm({ ...emailModalForm, message: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
 
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Evaluador Responsable de SST</label>
-                <input
-                  type="text"
-                  required
-                  value={conceptForm.evaluatorName}
-                  onChange={e => setConceptForm({ ...conceptForm, evaluatorName: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-            </div>
+              {/* HISTORIAL DE TRAZABILIDAD DE ENVÍOS PREVIOS */}
+              {selectedReqForEmail.emailTraceLog && selectedReqForEmail.emailTraceLog.length > 0 && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+                  <div className="text-[11px] font-black text-slate-700 uppercase">
+                    Historial de Trazabilidad de Correos Enviados ({selectedReqForEmail.emailTraceLog.length})
+                  </div>
+                  <div className="space-y-1 max-h-28 overflow-y-auto">
+                    {selectedReqForEmail.emailTraceLog.map(log => (
+                      <div
+                        key={log.id}
+                        className="text-[11px] bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-bold text-slate-800">Para:</span> {log.toName || 'Compras'} (
+                          <span className="text-indigo-700 font-semibold">{log.toEmail}</span>) •{' '}
+                          <span className="font-bold text-slate-800">Trazabilidad:</span>{' '}
+                          <span className="text-teal-700 font-semibold">{log.systemTraceEmail}</span>
+                        </div>
+                        <span className="text-[10px] font-bold text-slate-500">{log.sentAt}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setSelectedReqForConcept(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow"
-              >
-                Firmar y Emitir Concepto
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+            </form>
 
-      {/* ============================================================== */}
-      {/* MODAL: REGISTRAR INSPECCIÓN FÍSICA EN RECEPCIÓN DE BODEGA */}
-      {/* ============================================================== */}
-      {selectedReqForReception && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              verifyPhysicalReception(
-                selectedReqForReception.id,
-                receptionForm.status,
-                receptionForm.notes
-              );
-              setSelectedReqForReception(null);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-indigo-700" />
-                <span>Inspección Física en Recepción de Bodega</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSelectedReqForReception(null)}
-                className="text-slate-500 hover:text-slate-800"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <p className="text-slate-600">
-                Verifique que los bienes físicos recibidos correspondan exactamente con la ficha técnica y orden de compra aprobada.
-              </p>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Resultado de Inspección Física</label>
-                <select
-                  value={receptionForm.status}
-                  onChange={e => setReceptionForm({ ...receptionForm, status: e.target.value as 'CONFORME' | 'NO_CONFORME' })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 border-t border-slate-200 bg-slate-50/90 shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printRequisitionTicketPdf(selectedReqForEmail, {
+                      name: organization?.name,
+                      nit: organization?.nit,
+                      logoUrl: organization?.logoUrl
+                    })
+                  }
+                  className="px-3 py-2 rounded-lg text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 flex items-center gap-1 cursor-pointer"
                 >
-                  <option value="CONFORME">CONFORME (Lote completo, etiquetas intactas, manuales y certificados)</option>
-                  <option value="NO_CONFORME">NO CONFORME (Defectos, falta de certificados o etiqueta SGA ilegible)</option>
-                </select>
+                  <Download className="w-3.5 h-3.5" /> Ver / Descargar Ticket PDF
+                </button>
               </div>
 
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Notas de Recepción / Número de Lote</label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="Ej: Recibidas 6 unidades con serial verificado, fecha fabricación 2026..."
-                  value={receptionForm.notes}
-                  onChange={e => setReceptionForm({ ...receptionForm, notes: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedReqForEmail(null)}
+                  className="px-3.5 py-2 rounded-lg text-xs font-bold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  form="ticket-email-form"
+                  disabled={isSendingEmail}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60 flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {isSendingEmail
+                    ? 'Enviando correo con PDF adjunto...'
+                    : 'Enviar Correo con PDF y Guardar Trazabilidad'}
+                </button>
               </div>
             </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setSelectedReqForReception(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white text-xs font-bold shadow"
-              >
-                Guardar Inspección
-              </button>
-            </div>
-          </form>
+          </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: HOMOLOGAR NUEVO EPP */}
-      {/* ============================================================== */}
-      {isNewEppModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              addEppHomologation({
-                code: newEppForm.code || `HOM-EPP-${String(procurementState.eppHomologations.length + 1).padStart(3, '0')}`,
-                eppName: newEppForm.eppName,
-                protectionArea: newEppForm.protectionArea,
-                technicalNorm: newEppForm.technicalNorm,
-                technicalSpecs: newEppForm.technicalSpecs,
-                approvedBrands: newEppForm.approvedBrandsText.split(',').map(b => b.trim()).filter(b => b.length > 0),
-                maximumLifespanMonths: Number(newEppForm.maximumLifespanMonths),
-                inspectionFrequency: newEppForm.inspectionFrequency,
-                hazardTarget: newEppForm.hazardTarget,
-                status: 'HOMOLOGADO',
-                lastReviewDate: new Date().toISOString().substring(0, 10)
-              });
-              setIsNewEppModalOpen(false);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <HardHat className="w-4 h-4 text-teal-700" />
-                <span>Agregar EPP a la Matriz de Homologación</span>
-              </h3>
-              <button type="button" onClick={() => setIsNewEppModalOpen(false)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs">
+      {/* ===================================================================== */}
+      {/* MODAL 4: REGISTRO ÚNICO DE TERCERO (PESTAÑA 3)                        */}
+      {/* ===================================================================== */}
+      {isThirdPartyModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Nombre Técnico del Elemento</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Guantes de Nitrilo Químico de Alta Resistencia..."
-                  value={newEppForm.eppName}
-                  onChange={e => setNewEppForm({ ...newEppForm, eppName: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Zona Anatómica</label>
-                  <select
-                    value={newEppForm.protectionArea}
-                    onChange={e => setNewEppForm({ ...newEppForm, protectionArea: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  >
-                    <option value="CABEZA">Cabeza</option>
-                    <option value="OJOS_ROSTRO">Ojos y Rostro</option>
-                    <option value="AUDITIVA">Auditiva</option>
-                    <option value="RESPIRATORIA">Respiratoria</option>
-                    <option value="MANOS">Manos y Brazos</option>
-                    <option value="PIES">Pies y Piernas</option>
-                    <option value="ALTURAS_ANTICAIDAS">Alturas / Anticaídas</option>
-                  </select>
+                <div className="text-[11px] font-bold text-teal-300 uppercase">
+                  Decreto 1072 de 2015 • Artículo 2.2.4.6.28 (Proveedores y Contratistas)
                 </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Norma Técnica Certificada</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ej: ANSI Z87.1-2020 / EN 388"
-                    value={newEppForm.technicalNorm}
-                    onChange={e => setNewEppForm({ ...newEppForm, technicalNorm: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
+                <h3 className="text-base font-black">
+                  Registro Único de Tercero (Proveedor de Bienes, Servicios o Contratista)
+                </h3>
               </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Especificaciones de Fabricación y Materiales</label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Materiales, calibre, ensayos de laboratorio..."
-                  value={newEppForm.technicalSpecs}
-                  onChange={e => setNewEppForm({ ...newEppForm, technicalSpecs: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Marcas Homologadas (Separadas por coma)</label>
-                  <input
-                    type="text"
-                    placeholder="Ej: 3M, Steelpro, MSA"
-                    value={newEppForm.approvedBrandsText}
-                    onChange={e => setNewEppForm({ ...newEppForm, approvedBrandsText: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Vida Útil Máxima (Meses)</label>
-                  <input
-                    type="number"
-                    value={newEppForm.maximumLifespanMonths}
-                    onChange={e => setNewEppForm({ ...newEppForm, maximumLifespanMonths: Number(e.target.value) })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Peligro que Mitiga</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Contacto con sustancias corrosivas y salpicaduras químicas"
-                  value={newEppForm.hazardTarget}
-                  onChange={e => setNewEppForm({ ...newEppForm, hazardTarget: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
               <button
-                type="button"
-                onClick={() => setIsNewEppModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                onClick={() => setIsThirdPartyModalOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white"
               >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow"
-              >
-                Guardar en Homologación
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </form>
-        </div>
-      )}
 
-      {/* ============================================================== */}
-      {/* MODAL: REGISTRAR EMPRESA CONTRATISTA */}
-      {/* ============================================================== */}
-      {isNewContractorModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              addContractorCompany({
-                nit: newContractorForm.nit,
-                companyName: newContractorForm.companyName,
-                legalRepresentative: newContractorForm.legalRepresentative,
-                contactEmail: newContractorForm.contactEmail,
-                contactPhone: newContractorForm.contactPhone,
-                serviceCategory: newContractorForm.serviceCategory,
-                activityDescription: newContractorForm.activityDescription,
-                arlClass: newContractorForm.arlClass,
-                status: 'ACTIVO',
-                inductionDelivered: true,
-                manualDeliveredAndSigned: true,
-                rcePolicyNumber: newContractorForm.rcePolicyNumber || 'POL-PENDIENTE',
-                rcePolicyExpiration: newContractorForm.rcePolicyExpiration || '2026-12-31',
-                workers: [],
-                lastSstAuditScore: 90,
-                lastAuditDate: new Date().toISOString().substring(0, 10)
-              });
-              setIsNewContractorModalOpen(false);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Truck className="w-4 h-4 text-teal-700" />
-                <span>Registrar Empresa Contratista (Estándar 2.7.1)</span>
-              </h3>
-              <button type="button" onClick={() => setIsNewContractorModalOpen(false)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Razón Social</label>
+            <form onSubmit={handleCreateThirdParty} className="p-6 overflow-y-auto space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Razón Social *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Ej: Montajes Industriales del Valle S.A.S."
-                    value={newContractorForm.companyName}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, companyName: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    value={thirdPartyForm.companyName}
+                    onChange={e => setThirdPartyForm({ ...thirdPartyForm, companyName: e.target.value })}
+                    placeholder="Nombre o Razón Social del Proveedor / Contratista"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold"
                   />
                 </div>
-
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">NIT</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">NIT / Identificación *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Ej: 900.123.456-7"
-                    value={newContractorForm.nit}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, nit: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
+                    value={thirdPartyForm.nit}
+                    onChange={e => setThirdPartyForm({ ...thirdPartyForm, nit: e.target.value })}
+                    placeholder="900.123.456-7"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Categoría del Servicio</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nombre de Contacto / Rep. Legal *
+                  </label>
                   <input
                     type="text"
                     required
-                    placeholder="Ej: Mantenimiento Eléctrico y Redes"
-                    value={newContractorForm.serviceCategory}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, serviceCategory: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    value={thirdPartyForm.legalRepresentative}
+                    onChange={e =>
+                      setThirdPartyForm({ ...thirdPartyForm, legalRepresentative: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
-
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Clase de Riesgo ARL</label>
-                  <select
-                    value={newContractorForm.arlClass}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, arlClass: e.target.value as ContractorRiskClass })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
-                  >
-                    <option value="CLASE_I">Clase I (Riesgo Mínimo)</option>
-                    <option value="CLASE_II">Clase II (Riesgo Bajo)</option>
-                    <option value="CLASE_III">Clase III (Riesgo Medio)</option>
-                    <option value="CLASE_IV">Clase IV (Riesgo Alto)</option>
-                    <option value="CLASE_V">Clase V (Riesgo Máximo / Obras, Alturas, Eléctrico)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Representante Legal</label>
-                  <input
-                    type="text"
-                    required
-                    value={newContractorForm.legalRepresentative}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, legalRepresentative: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Correo Electrónico</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Correo Electrónico *</label>
                   <input
                     type="email"
                     required
-                    value={newContractorForm.contactEmail}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, contactEmail: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    value={thirdPartyForm.contactEmail}
+                    onChange={e => setThirdPartyForm({ ...thirdPartyForm, contactEmail: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
-
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Teléfono</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Teléfono *</label>
                   <input
                     type="text"
                     required
-                    value={newContractorForm.contactPhone}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, contactPhone: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    value={thirdPartyForm.contactPhone}
+                    onChange={e => setThirdPartyForm({ ...thirdPartyForm, contactPhone: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Número de Póliza RCE</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Tipo de Tercero *</label>
+                  <select
+                    value={thirdPartyForm.thirdPartyType}
+                    onChange={e => {
+                      const nextType = e.target.value as ThirdPartyType;
+                      const isGoods = nextType === 'PROVEEDOR_BIENES';
+                      setThirdPartyForm({
+                        ...thirdPartyForm,
+                        thirdPartyType: nextType,
+                        entersFacilities: !isGoods,
+                        hasWorkersOnSite: !isGoods,
+                        performsHighRiskTasks: isGoods ? false : thirdPartyForm.performsHighRiskTasks
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                  >
+                    <option value="PROVEEDOR_BIENES">Proveedor de bienes</option>
+                    <option value="PROVEEDOR_SERVICIOS">Proveedor de servicios</option>
+                    <option value="CONTRATISTA">Contratista</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Actividad o Servicio Suministrado *
+                  </label>
                   <input
                     type="text"
-                    placeholder="Ej: POL-SURA-99210"
-                    value={newContractorForm.rcePolicyNumber}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, rcePolicyNumber: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Vencimiento Póliza RCE</label>
-                  <input
-                    type="date"
-                    value={newContractorForm.rcePolicyExpiration}
-                    onChange={e => setNewContractorForm({ ...newContractorForm, rcePolicyExpiration: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
+                    required
+                    value={thirdPartyForm.serviceCategory}
+                    onChange={e =>
+                      setThirdPartyForm({ ...thirdPartyForm, serviceCategory: e.target.value })
+                    }
+                    placeholder="Ej: Suministro de EPP / Mantenimiento Eléctrico / Aseo"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Descripción de Actividades Contratadas</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Descripción de la Actividad *
+                </label>
                 <textarea
-                  rows={2}
                   required
-                  placeholder="Detalle de tareas a realizar en instalaciones..."
-                  value={newContractorForm.activityDescription}
-                  onChange={e => setNewContractorForm({ ...newContractorForm, activityDescription: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                  rows={2}
+                  value={thirdPartyForm.activityDescription}
+                  onChange={e =>
+                    setThirdPartyForm({ ...thirdPartyForm, activityDescription: e.target.value })
+                  }
+                  placeholder="Describa el alcance del bien suministrado o servicio a ejecutar..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
-            </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setIsNewContractorModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow"
-              >
-                Guardar Contratista
-              </button>
-            </div>
-          </form>
+              {/* PREGUNTAS QUE DETERMINAN LOS REQUISITOS SST DINÁMICOS */}
+              <div className="bg-teal-50/70 border border-teal-200 rounded-xl p-4 space-y-2.5">
+                <div className="text-xs font-black text-teal-950 flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-teal-600" />
+                  Condiciones de Ejecución (Adaptan automáticamente la Evaluación SST Dinámica)
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <label className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                    <span className="text-xs font-bold text-slate-800">¿Ingresa a las instalaciones?</span>
+                    <input
+                      type="checkbox"
+                      checked={thirdPartyForm.entersFacilities}
+                      onChange={e =>
+                        setThirdPartyForm({ ...thirdPartyForm, entersFacilities: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-teal-600"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                    <span className="text-xs font-bold text-slate-800">¿Actividades con trabajadores?</span>
+                    <input
+                      type="checkbox"
+                      checked={thirdPartyForm.hasWorkersOnSite}
+                      onChange={e =>
+                        setThirdPartyForm({ ...thirdPartyForm, hasWorkersOnSite: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-teal-600"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between p-2.5 rounded-lg bg-white border border-slate-200 cursor-pointer">
+                    <span className="text-xs font-bold text-slate-800">¿Actividades de alto riesgo?</span>
+                    <input
+                      type="checkbox"
+                      checked={thirdPartyForm.performsHighRiskTasks}
+                      onChange={e =>
+                        setThirdPartyForm({ ...thirdPartyForm, performsHighRiskTasks: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-teal-600"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsThirdPartyModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white hover:bg-teal-700"
+                >
+                  Registrar Tercero y Generar Matriz SST
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: REGISTRAR TRABAJADOR DE CONTRATISTA */}
-      {/* ============================================================== */}
-      {selectedContractorForWorker && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              addContractorWorker(selectedContractorForWorker.id, {
-                fullName: newWorkerForm.fullName,
-                documentType: newWorkerForm.documentType,
-                documentNumber: newWorkerForm.documentNumber,
-                jobTitle: newWorkerForm.jobTitle,
-                epsName: newWorkerForm.epsName,
-                afpName: newWorkerForm.afpName,
-                arlName: newWorkerForm.arlName,
-                arlRiskLevel: Number(newWorkerForm.arlRiskLevel),
-                pilaVerificationStatus: newWorkerForm.pilaVerificationStatus,
-                pilaLastPeriod: newWorkerForm.pilaLastPeriod,
-                heightWorkCertified: newWorkerForm.heightWorkCertified,
-                heightCertExpiration: newWorkerForm.heightWorkCertified ? newWorkerForm.heightCertExpiration : undefined,
-                confinedSpaceCertified: newWorkerForm.confinedSpaceCertified,
-                medicalFitnessStatus: newWorkerForm.medicalFitnessStatus,
-                medicalExamExpirationDate: newWorkerForm.medicalExamExpirationDate,
-                inductionDate: new Date().toISOString().substring(0, 10)
-              });
-              setSelectedContractorForWorker(null);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-4 h-4 text-teal-700" />
-                <span>Registrar Operario para {selectedContractorForWorker.companyName}</span>
-              </h3>
-              <button type="button" onClick={() => setSelectedContractorForWorker(null)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
+      {/* ===================================================================== */}
+      {/* MODAL 5: EVALUACIÓN SST DINÁMICA DEL TERCERO                          */}
+      {/* ===================================================================== */}
+      <ThirdPartyDynamicEvalModal
+        contractor={selectedContractorForDynamicEval}
+        defaultEvaluatorName={defaultSstLeader || 'Responsable SG-SST'}
+        onClose={() => setSelectedContractorForDynamicEval(null)}
+        onSaveEvaluation={(id, updates) => {
+          updateContractorCompany(id, updates);
+          showNotification('Evaluación SST dinámica guardada y actualizada en Seguimiento', 'success');
+        }}
+      />
 
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <label className="font-bold text-slate-700 block mb-1">Nombre Completo del Trabajador</label>
+      {/* ===================================================================== */}
+      {/* DRAWERS DE ACCESOS RÁPIDOS (EPP, QUÍMICOS SGA, PERMISOS PTS)          */}
+      {/* ===================================================================== */}
+      <ProcurementQuickCatalogDrawers
+        activeQuickPanel={activeQuickPanel}
+        onClose={() => setActiveQuickPanel('NONE')}
+        eppHomologations={procurementState.eppHomologations}
+        chemicals={procurementState.chemicals}
+        workPermits={procurementState.workPermits}
+        onOpenNewEpp={() => setIsNewEppModalOpen(true)}
+        onOpenNewChemical={() => setIsNewChemicalModalOpen(true)}
+        onOpenNewPermit={() => setIsNewPermitModalOpen(true)}
+        onClosePermit={pts => setSelectedPermitForClose(pts)}
+      />
+
+      {/* MODAL AGREGAR TRABAJADOR PILA */}
+      {selectedContractorForWorker && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">
+              Registrar Trabajador y Verificación PILA — {selectedContractorForWorker.companyName}
+            </h3>
+            <form onSubmit={handleAddWorkerSubmit} className="space-y-3 mt-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Nombre Completo *</label>
                   <input
                     type="text"
                     required
                     value={newWorkerForm.fullName}
                     onChange={e => setNewWorkerForm({ ...newWorkerForm, fullName: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
-
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Número Documento</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Documento (CC/CE) *</label>
                   <input
                     type="text"
                     required
                     value={newWorkerForm.documentNumber}
                     onChange={e => setNewWorkerForm({ ...newWorkerForm, documentNumber: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Cargo u Oficio</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Cargo *</label>
                   <input
                     type="text"
                     required
-                    placeholder="Ej: Técnico Electricista / Soldador"
                     value={newWorkerForm.jobTitle}
                     onChange={e => setNewWorkerForm({ ...newWorkerForm, jobTitle: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
-
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Estado Planilla PILA en Portería</label>
-                  <select
-                    value={newWorkerForm.pilaVerificationStatus}
-                    onChange={e => setNewWorkerForm({ ...newWorkerForm, pilaVerificationStatus: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
-                  >
-                    <option value="VIGENTE">VIGENTE (Pago verificado)</option>
-                    <option value="PENDIENTE">PENDIENTE (En validación)</option>
-                    <option value="VENCIDO">VENCIDO (No permitir ingreso)</option>
-                  </select>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">EPS</label>
+                  <input
+                    type="text"
+                    value={newWorkerForm.epsName}
+                    onChange={e => setNewWorkerForm({ ...newWorkerForm, epsName: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">ARL</label>
+                  <input
+                    type="text"
+                    value={newWorkerForm.arlName}
+                    onChange={e => setNewWorkerForm({ ...newWorkerForm, arlName: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
                 </div>
               </div>
-
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <span className="font-bold text-slate-800 block">Certificaciones de Seguridad Crítica:</span>
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={newWorkerForm.heightWorkCertified}
-                      onChange={e => setNewWorkerForm({ ...newWorkerForm, heightWorkCertified: e.target.checked })}
-                    />
-                    <span>Certificado Alturas Vigente (Res. 4272/21)</span>
-                  </label>
-
-                  {newWorkerForm.heightWorkCertified && (
-                    <div>
-                      <label className="text-[10px] text-slate-600 block mb-0.5">Vencimiento Curso Alturas</label>
-                      <input
-                        type="date"
-                        value={newWorkerForm.heightCertExpiration}
-                        onChange={e => setNewWorkerForm({ ...newWorkerForm, heightCertExpiration: e.target.value })}
-                        className="w-full bg-white border border-slate-300 rounded p-1 font-mono text-[11px]"
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Concepto Médico Ocupacional</label>
-                  <select
-                    value={newWorkerForm.medicalFitnessStatus}
-                    onChange={e => setNewWorkerForm({ ...newWorkerForm, medicalFitnessStatus: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  >
-                    <option value="APTO">APTO sin restricciones</option>
-                    <option value="APTO_CON_RESTRICCIONES">APTO con restricciones</option>
-                    <option value="PENDIENTE">PENDIENTE</option>
-                  </select>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Vencimiento Curso Alturas</label>
+                  <input
+                    type="date"
+                    value={newWorkerForm.heightCertExpiration}
+                    onChange={e =>
+                      setNewWorkerForm({ ...newWorkerForm, heightCertExpiration: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                  />
                 </div>
-
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Vencimiento Examen Ocupacional</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Vencimiento Examen Médico</label>
                   <input
                     type="date"
                     value={newWorkerForm.medicalExamExpirationDate}
-                    onChange={e => setNewWorkerForm({ ...newWorkerForm, medicalExamExpirationDate: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
+                    onChange={e =>
+                      setNewWorkerForm({ ...newWorkerForm, medicalExamExpirationDate: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setSelectedContractorForWorker(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow"
-              >
-                Guardar Operario
-              </button>
-            </div>
-          </form>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedContractorForWorker(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white"
+                >
+                  Guardar Trabajador
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: EMITIR PERMISO DE TRABAJO SEGURO (PTS) */}
-      {/* ============================================================== */}
+      {/* MODAL HOMOLOGAR EPP */}
+      {isNewEppModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">Homologar Nuevo EPP en Catálogo</h3>
+            <form onSubmit={handleAddEppSubmit} className="space-y-3 mt-4">
+              <input
+                type="text"
+                required
+                placeholder="Nombre técnico del EPP *"
+                value={newEppForm.eppName}
+                onChange={e => setNewEppForm({ ...newEppForm, eppName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Norma técnica (ej: ANSI Z87.1 / NTC ISO 20345) *"
+                value={newEppForm.technicalNorm}
+                onChange={e => setNewEppForm({ ...newEppForm, technicalNorm: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <textarea
+                rows={2}
+                required
+                placeholder="Especificaciones técnicas *"
+                value={newEppForm.technicalSpecs}
+                onChange={e => setNewEppForm({ ...newEppForm, technicalSpecs: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewEppModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white"
+                >
+                  Guardar EPP
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL REGISTRAR QUÍMICO SGA */}
+      {isNewChemicalModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">Registrar Producto Químico y FDS (SGA)</h3>
+            <form onSubmit={handleAddChemicalSubmit} className="space-y-3 mt-4">
+              <input
+                type="text"
+                required
+                placeholder="Nombre comercial *"
+                value={newChemicalForm.commercialName}
+                onChange={e => setNewChemicalForm({ ...newChemicalForm, commercialName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Componente químico y CAS *"
+                value={newChemicalForm.chemicalName}
+                onChange={e => setNewChemicalForm({ ...newChemicalForm, chemicalName: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Clasificación SGA y Peligros *"
+                value={newChemicalForm.ghsClassification}
+                onChange={e => setNewChemicalForm({ ...newChemicalForm, ghsClassification: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewChemicalModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white"
+                >
+                  Guardar FDS
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EMITIR PERMISO PTS */}
       {isNewPermitModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              const ctr = procurementState.contractors.find(c => c.id === newPermitForm.contractorId);
-              createWorkPermit({
-                contractorId: newPermitForm.contractorId,
-                contractorName: ctr ? ctr.companyName : 'Contratista General',
-                workType: newPermitForm.workType,
-                location: newPermitForm.location,
-                exactArea: newPermitForm.exactArea,
-                startDate: newPermitForm.startDate || `${new Date().toISOString().substring(0, 10)} 08:00`,
-                endDate: newPermitForm.endDate || `${new Date().toISOString().substring(0, 10)} 17:00`,
-                executorWorkers: newPermitForm.executorWorkersText.split('\n').filter(w => w.trim().length > 0),
-                safetyChecklist: [
-                  { item: 'Inspección de pre-uso de EPP y equipos anticaídas sin cortes.', verified: true },
-                  { item: 'Puntos de anclaje certificados con resistencia > 5.000 lbf verificados.', verified: true },
-                  { item: 'Delimitación y señalización perimetral de la zona de caída inferior.', verified: true },
-                  { item: 'Condiciones climáticas favorables (ausencia de lluvias o vientos fuertes).', verified: true },
-                  { item: 'Plan de rescate disponible con personal brigadista alertado.', verified: true }
-                ],
-                rescuePlanAvailable: newPermitForm.rescuePlanAvailable,
-                sstSupervisorName: newPermitForm.sstSupervisorName,
-                status: 'VIGENTE'
-              });
-              setIsNewPermitModalOpen(false);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Flame className="w-4 h-4 text-orange-600" />
-                <span>Emitir Permiso de Trabajo Seguro (PTS)</span>
-              </h3>
-              <button type="button" onClick={() => setIsNewPermitModalOpen(false)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Empresa Contratista Ejecutora</label>
-                  <select
-                    value={newPermitForm.contractorId}
-                    onChange={e => setNewPermitForm({ ...newPermitForm, contractorId: e.target.value })}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
-                  >
-                    <option value="">Seleccione Contratista...</option>
-                    {procurementState.contractors.map(c => (
-                      <option key={c.id} value={c.id}>{c.companyName} ({c.arlClass})</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Tipo de Tarea Crítica</label>
-                  <select
-                    value={newPermitForm.workType}
-                    onChange={e => setNewPermitForm({ ...newPermitForm, workType: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
-                  >
-                    <option value="ALTURAS">Trabajo en Alturas (&gt; 2.0 m)</option>
-                    <option value="ENERGIA_PELIGROSA">Energías Peligrosas / RETIE / LOTO</option>
-                    <option value="TRABAJO_EN_CALIENTE">Trabajo en Caliente (Soldadura/Corte)</option>
-                    <option value="ESPACIOS_CONFINADOS">Espacios Confinados</option>
-                    <option value="EXCAVACIONES">Excavaciones</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Área Específica de Trabajo</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Cubierta de Bodega Central / Subestación eléctrica"
-                  value={newPermitForm.exactArea}
-                  onChange={e => setNewPermitForm({ ...newPermitForm, exactArea: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">
-                  Trabajadores Ejecutores Autorizados (Uno por línea)
-                </label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Ej: Alexander Morales Ospina (CC 94.512.809)"
-                  value={newPermitForm.executorWorkersText}
-                  onChange={e => setNewPermitForm({ ...newPermitForm, executorWorkersText: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Supervisor SST Autorizador</label>
-                <input
-                  type="text"
-                  required
-                  value={newPermitForm.sstSupervisorName}
-                  onChange={e => setNewPermitForm({ ...newPermitForm, sstSupervisorName: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setIsNewPermitModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">
+              Emitir Permiso de Trabajo de Alto Riesgo (PTS)
+            </h3>
+            <form onSubmit={handleCreatePermitSubmit} className="space-y-3 mt-4">
+              <select
+                value={newPermitForm.contractorId}
+                onChange={e => setNewPermitForm({ ...newPermitForm, contractorId: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
               >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold shadow"
+                {procurementState.contractors.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.companyName}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={newPermitForm.workType}
+                onChange={e =>
+                  setNewPermitForm({
+                    ...newPermitForm,
+                    workType: e.target.value as HighRiskWorkPermit['workType']
+                  })
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
               >
-                Autorizar Permiso PTS
-              </button>
-            </div>
-          </form>
+                <option value="ALTURAS">Trabajo en Alturas (Res. 4272/2021)</option>
+                <option value="ESPACIOS_CONFINADOS">Espacios Confinados (Res. 0491/2020)</option>
+                <option value="ENERGIA_PELIGROSA">Energías Peligrosas / Eléctrico RETIE</option>
+                <option value="TRABAJO_EN_CALIENTE">Trabajo en Caliente</option>
+              </select>
+              <input
+                type="text"
+                required
+                placeholder="Área exacta de intervención *"
+                value={newPermitForm.exactArea}
+                onChange={e => setNewPermitForm({ ...newPermitForm, exactArea: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Trabajadores ejecutores (separados por coma) *"
+                value={newPermitForm.executorWorkersText}
+                onChange={e => setNewPermitForm({ ...newPermitForm, executorWorkersText: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewPermitModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-amber-500 text-slate-950"
+                >
+                  Autorizar Permiso PTS
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: CERRAR PERMISO DE TRABAJO SEGURO */}
-      {/* ============================================================== */}
+      {/* MODAL CERRAR PERMISO PTS */}
       {selectedPermitForClose && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-300 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                <span>Cierre y Entrega de Área PTS</span>
-              </h3>
-              <button type="button" onClick={() => setSelectedPermitForClose(null)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <p className="text-slate-600">
-                Al cerrar el permiso <strong>{selectedPermitForClose.consecutive}</strong> se certifica que el área quedó limpia, ordenada y libre de riesgos residuales.
-              </p>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Observaciones de Cierre y Entrega de Área</label>
-                <textarea
-                  id="closing-remarks-textarea"
-                  rows={3}
-                  defaultValue="Labores culminadas satisfactoriamente. Zona despejada y limpia, sin herramientas pendientes."
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">
+              Cerrar Permiso {selectedPermitForClose.consecutive}
+            </h3>
+            <textarea
+              rows={3}
+              value={permitCloseRemarks}
+              onChange={e => setPermitCloseRemarks(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs mt-3"
+            />
+            <div className="flex justify-end gap-2 mt-4">
               <button
-                type="button"
                 onClick={() => setSelectedPermitForClose(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
               >
                 Cancelar
               </button>
               <button
-                type="button"
                 onClick={() => {
-                  const el = document.getElementById('closing-remarks-textarea') as HTMLTextAreaElement;
-                  closeWorkPermit(selectedPermitForClose.id, el ? el.value : 'Área entregada conforme.');
+                  closeWorkPermit(selectedPermitForClose.id, permitCloseRemarks);
                   setSelectedPermitForClose(null);
                 }}
-                className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow"
+                className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 text-white"
               >
-                Confirmar Cierre de Permiso
+                Confirmar Cierre PTS
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* MODAL: NUEVA EVALUACIÓN DE DESEMPEÑO SST */}
-      {/* ============================================================== */}
+      {/* MODAL REGISTRAR EVALUACIÓN PERIÓDICA DE DESEMPEÑO (DESDE PESTAÑA 4) */}
       {isNewEvaluationModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              const ctr = procurementState.contractors.find(c => c.id === newEvalForm.contractorId);
-              const c1 = Number(newEvalForm.c1Score);
-              const c2 = Number(newEvalForm.c2Score);
-              const c3 = Number(newEvalForm.c3Score);
-              const c4 = Number(newEvalForm.c4Score);
-              const c5 = Number(newEvalForm.c5Score);
-              const total = (c1 * 0.25) + (c2 * 0.20) + (c3 * 0.20) + (c4 * 0.20) + (c5 * 0.15);
-              const rating = total >= 90 ? 'EXCELENTE' : total >= 80 ? 'SATISFACTORIO' : total >= 60 ? 'CONDICIONADO' : 'NO_CONFORME';
-
-              addContractorEvaluation({
-                contractorId: newEvalForm.contractorId,
-                contractorName: ctr ? ctr.companyName : 'Contratista',
-                evaluationDate: new Date().toISOString().substring(0, 10),
-                evaluatedPeriod: newEvalForm.evaluatedPeriod,
-                evaluatorName: newEvalForm.evaluatorName,
-                evaluatorRole: newEvalForm.evaluatorRole,
-                criteria: [
-                  { criteriaId: 'c1', name: 'Afiliación y Pago PILA Oportuno', weight: 25, scoreAchieved: c1, notes: 'Cumplimiento de planillas' },
-                  { criteriaId: 'c2', name: 'Dotación y Calidad de EPP Homologados', weight: 20, scoreAchieved: c2, notes: 'Uso de EPP certificados' },
-                  { criteriaId: 'c3', name: 'Permisos de Trabajo y Reglas de Oro', weight: 20, scoreAchieved: c3, notes: 'Gestión de PTS' },
-                  { criteriaId: 'c4', name: 'Índice de Accidentalidad', weight: 20, scoreAchieved: c4, notes: 'Cero accidentes' },
-                  { criteriaId: 'c5', name: 'Inducción y Coordinación SST', weight: 15, scoreAchieved: c5, notes: 'Asistencia y soporte' }
-                ],
-                totalScore: total,
-                rating,
-                accidentsInPeriod: Number(newEvalForm.accidentsInPeriod),
-                recommendations: newEvalForm.recommendations,
-                requiresAcpm: total < 80,
-                nextEvaluationDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().substring(0, 10)
-              });
-              setIsNewEvaluationModalOpen(false);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ClipboardCheck className="w-4 h-4 text-teal-700" />
-                <span>Auditoría de Desempeño en SST a Contratista</span>
-              </h3>
-              <button type="button" onClick={() => setIsNewEvaluationModalOpen(false)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">
+              Registrar Evaluación Periódica de Desempeño del Tercero
+            </h3>
+            <form onSubmit={handleAddPerformanceEvalSubmit} className="space-y-3 mt-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Tercero Evaluado *</label>
+                <select
+                  value={newEvalForm.contractorId}
+                  onChange={e => setNewEvalForm({ ...newEvalForm, contractorId: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                >
+                  {procurementState.contractors.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.companyName}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Empresa Contratista</label>
-                  <select
-                    value={newEvalForm.contractorId}
-                    onChange={e => setNewEvalForm({ ...newEvalForm, contractorId: e.target.value })}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-bold"
-                  >
-                    <option value="">Seleccionar Contratista...</option>
-                    {procurementState.contractors.map(c => (
-                      <option key={c.id} value={c.id}>{c.companyName}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Periodo Evaluado</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Periodo Evaluado *</label>
                   <input
                     type="text"
                     required
                     value={newEvalForm.evaluatedPeriod}
                     onChange={e => setNewEvalForm({ ...newEvalForm, evaluatedPeriod: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
-              </div>
-
-              {/* 5 Criterios */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <span className="font-bold text-slate-800 block">Calificación de Criterios (0 a 100):</span>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-700 flex-1">1. Afiliación y Pago PILA (25%):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={newEvalForm.c1Score}
-                      onChange={e => setNewEvalForm({ ...newEvalForm, c1Score: Number(e.target.value) })}
-                      className="w-20 bg-white border border-slate-300 rounded p-1 font-mono text-center font-bold"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-700 flex-1">2. Dotación y EPP Homologados (20%):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={newEvalForm.c2Score}
-                      onChange={e => setNewEvalForm({ ...newEvalForm, c2Score: Number(e.target.value) })}
-                      className="w-20 bg-white border border-slate-300 rounded p-1 font-mono text-center font-bold"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-700 flex-1">3. Permisos de Alto Riesgo PTS (20%):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={newEvalForm.c3Score}
-                      onChange={e => setNewEvalForm({ ...newEvalForm, c3Score: Number(e.target.value) })}
-                      className="w-20 bg-white border border-slate-300 rounded p-1 font-mono text-center font-bold"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-700 flex-1">4. Accidentalidad e Incidentes (20%):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={newEvalForm.c4Score}
-                      onChange={e => setNewEvalForm({ ...newEvalForm, c4Score: Number(e.target.value) })}
-                      className="w-20 bg-white border border-slate-300 rounded p-1 font-mono text-center font-bold"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-700 flex-1">5. Inducción y Coordinación (15%):</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={newEvalForm.c5Score}
-                      onChange={e => setNewEvalForm({ ...newEvalForm, c5Score: Number(e.target.value) })}
-                      className="w-20 bg-white border border-slate-300 rounded p-1 font-mono text-center font-bold"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Recomendaciones y Plan de Mejora</label>
-                <textarea
-                  rows={2}
-                  required
-                  placeholder="Detalle los hallazgos y compromisos..."
-                  value={newEvalForm.recommendations}
-                  onChange={e => setNewEvalForm({ ...newEvalForm, recommendations: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setIsNewEvaluationModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold shadow"
-              >
-                Registrar Auditoría
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* ============================================================== */}
-      {/* MODAL: GENERAR ACPM DESDE EVALUACIÓN */}
-      {/* ============================================================== */}
-      {selectedEvalForAcpm && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <form
-            onSubmit={e => {
-              e.preventDefault();
-              generateAcpmFromContractorEvaluation(
-                selectedEvalForAcpm.id,
-                acpmForm.correctiveAction,
-                acpmForm.responsibleName,
-                acpmForm.dueDate
-              );
-              setSelectedEvalForAcpm(null);
-            }}
-            className="bg-white border border-slate-300 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-orange-600" />
-                <span>Generar Acción Correctiva (ACPM) para {selectedEvalForAcpm.contractorName}</span>
-              </h3>
-              <button type="button" onClick={() => setSelectedEvalForAcpm(null)} className="text-slate-500 hover:text-slate-800">✕</button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <p className="text-slate-600">
-                La auditoría obtuvo <strong>{selectedEvalForAcpm.totalScore.toFixed(1)}/100 ({selectedEvalForAcpm.rating})</strong>.
-                Se requiere formular un plan de acción correctivo articulado con la Matriz Central de ACPM.
-              </p>
-
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Acción Correctiva Obligatoria</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={acpmForm.correctiveAction}
-                  onChange={e => setAcpmForm({ ...acpmForm, correctiveAction: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-700 block mb-1">Responsable del Seguimiento</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Evaluador SST *</label>
                   <input
                     type="text"
                     required
-                    value={acpmForm.responsibleName}
-                    onChange={e => setAcpmForm({ ...acpmForm, responsibleName: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Fecha Límite de Cierre</label>
-                  <input
-                    type="date"
-                    required
-                    value={acpmForm.dueDate}
-                    onChange={e => setAcpmForm({ ...acpmForm, dueDate: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-mono"
+                    value={newEvalForm.evaluatorName}
+                    onChange={e => setNewEvalForm({ ...newEvalForm, evaluatorName: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                   />
                 </div>
               </div>
-            </div>
+              <div className="grid grid-cols-5 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600">PILA (25%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newEvalForm.c1Score}
+                    onChange={e => setNewEvalForm({ ...newEvalForm, c1Score: Number(e.target.value) })}
+                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600">EPP/Calidad (20%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newEvalForm.c2Score}
+                    onChange={e => setNewEvalForm({ ...newEvalForm, c2Score: Number(e.target.value) })}
+                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600">Controles (20%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newEvalForm.c3Score}
+                    onChange={e => setNewEvalForm({ ...newEvalForm, c3Score: Number(e.target.value) })}
+                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600">0 Accid. (20%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newEvalForm.c4Score}
+                    onChange={e => setNewEvalForm({ ...newEvalForm, c4Score: Number(e.target.value) })}
+                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600">Comprom. (15%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={newEvalForm.c5Score}
+                    onChange={e => setNewEvalForm({ ...newEvalForm, c5Score: Number(e.target.value) })}
+                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-bold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Conclusiones y Recomendaciones de Desempeño *
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={newEvalForm.recommendations}
+                  onChange={e => setNewEvalForm({ ...newEvalForm, recommendations: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewEvaluationModalOpen(false)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white"
+                >
+                  Guardar Evaluación
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setSelectedEvalForAcpm(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold shadow"
-              >
-                Crear y Vincular ACPM
-              </button>
+      {/* MODAL GENERAR ACPM DESDE EVALUACIÓN */}
+      {selectedEvalForAcpm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <h3 className="text-base font-black text-slate-900">
+              Articular Hallazgo a Matriz de ACPM ({selectedEvalForAcpm.contractorName})
+            </h3>
+            <div className="space-y-3 mt-4">
+              <textarea
+                rows={3}
+                placeholder="Acción correctiva o de mejora requerida *"
+                value={acpmForm.correctiveAction}
+                onChange={e => setAcpmForm({ ...acpmForm, correctiveAction: e.target.value })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => setSelectedEvalForAcpm(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={() => {
+                    generateAcpmFromContractorEvaluation(
+                      selectedEvalForAcpm.id,
+                      acpmForm.correctiveAction || selectedEvalForAcpm.recommendations,
+                      acpmForm.responsibleName,
+                      acpmForm.dueDate
+                    );
+                    setSelectedEvalForAcpm(null);
+                  }}
+                  className="px-4 py-2 rounded-lg text-xs font-bold bg-teal-600 text-white"
+                >
+                  Crear Acción ACPM
+                </button>
+              </div>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </div>

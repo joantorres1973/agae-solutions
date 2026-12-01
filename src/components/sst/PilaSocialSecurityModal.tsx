@@ -171,9 +171,9 @@ export const PilaSocialSecurityModal: React.FC<PilaSocialSecurityModalProps> = (
       // Filtro por texto (PIN, periodo, notas)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchesPin = rec.pinNumber.toLowerCase().includes(q);
-        const matchesPeriod = rec.period.toLowerCase().includes(q);
-        const matchesOperator = rec.operator.toLowerCase().includes(q);
+        const matchesPin = (rec.pinNumber || '').toLowerCase().includes(q);
+        const matchesPeriod = (rec.period || '').toLowerCase().includes(q);
+        const matchesOperator = (rec.operator || '').toLowerCase().includes(q);
         const matchesWorkers = rec.coveredWorkerIds.some(wId => {
           const w = workers.find(wrk => wrk.id === wId);
           return w ? `${w.firstName} ${w.lastName} ${w.docNumber}`.toLowerCase().includes(q) : false;

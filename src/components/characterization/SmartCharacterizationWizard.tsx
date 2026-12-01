@@ -1,134 +1,100 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/lib/store';
 import {
-  ShieldCheck,
   Building2,
   Users,
-  MapPin,
   Flame,
   HardHat,
   Leaf,
   Car,
   Award,
-  Cpu,
-  ShoppingBag,
   CheckCircle2,
   AlertTriangle,
   ArrowRight,
   ArrowLeft,
+  ShoppingBag,
+  Sparkles,
+  Eye,
+  Zap,
+  CloudCheck,
+  HelpCircle,
+  ShieldCheck,
+  Check,
+  Layers,
+  FileCheck2,
+  Clock,
+  MessageSquare,
+  Search,
   Plus,
   Trash2,
-  HelpCircle,
-  Zap,
-  Info,
-  Sliders,
-  Sparkles,
-  RefreshCw,
-  Play,
-  Eye,
-  X,
-  XCircle,
-  CloudCheck,
-  History
+  ExternalLink,
+  ShieldAlert,
+  PhoneCall,
+  CheckSquare,
+  CreditCard,
+  Briefcase,
+  Mail
 } from 'lucide-react';
 import {
-  CharacterizationSite,
   EconomicSector,
-  HighRiskActivities,
-  OrganizationType,
-  SiteType
+  CompanyCharacterization,
+  ActivationEmailData,
+  ModuleType
 } from '@/types/characterization';
-import { ModuleType } from '@/types';
-import { characterizationArchetypes } from '@/lib/characterization-mock';
-import { classifyCiiu, ECONOMIC_SECTORS, sectorLabel } from '@/lib/ciiu';
-import { evaluarAltura, formatoAltura, parseAltura } from '@/lib/alturas';
-import { chargeableModules, HUELLA_CARBONO_PRECIO_MES, huellaCarbonoEnPlan, MODULE_LABELS, planName } from '@/lib/plan-rules';
-import { formatSavedAt, loadDraft } from '@/lib/characterization-draft';
-import { ProfessionalDisclaimer } from '@/components/public/ProfessionalDisclaimer';
-import { explainPesvLevel, explainSstStandards, PESV_STEPS, PESV_TIERS, withDerivedValues } from '@/lib/applicability-engine';
-
-type AlturasDetails = NonNullable<HighRiskActivities['detallesAlturas']>;
-
-const HUELLA_OPTIONS: { value: 'EXIGIDA' | 'VOLUNTARIA' | 'NO' | 'NO_SABE'; label: string; hint: string }[] = [
-  { value: 'EXIGIDA', label: 'Sí, nos la exigen', hint: 'Clientes, licitaciones o casa matriz' },
-  { value: 'VOLUNTARIA', label: 'Sí, por iniciativa propia', hint: 'Sostenibilidad o reputación' },
-  { value: 'NO', label: 'No por ahora', hint: 'No la necesitamos' },
-  { value: 'NO_SABE', label: 'No estoy seguro', hint: 'Lo validamos con un asesor' },
-];
-
-const PLAN_ITEMS: { key: string; label: string; modules: ModuleType[] }[] = [
-  { key: 'SST', label: 'SG-SST (Dec. 1072 / Res. 0312)', modules: ['SST'] },
-  { key: 'ENV', label: 'Gestión Ambiental', modules: ['ENVIRONMENTAL', 'ISO_14001'] },
-  { key: 'HUELLA', label: 'Calculadora de huella de carbono + informe PDF', modules: [] },
-  { key: 'PESV', label: 'Seguridad Vial (PESV)', modules: ['PESV'] },
-  { key: 'ISO', label: 'Sistemas ISO', modules: ['ISO_9001', 'ISO_14001', 'ISO_45001'] },
-];
-
-const HOT_WORK_TYPES = [
-  'Soldadura eléctrica',
-  'Soldadura oxiacetilénica',
-  'Oxicorte / corte con soplete',
-  'Esmerilado y pulido',
-  'Llama abierta / calentamiento',
-  'Otro',
-];
-
-const SITE_TYPES: { value: SiteType; label: string }[] = [
-  { value: 'PRINCIPAL', label: 'Sede Principal' },
-  { value: 'OFICINA_ADMIN', label: 'Oficina Administrativa' },
-  { value: 'PLANTA', label: 'Planta de Producción' },
-  { value: 'BODEGA', label: 'Bodega / Almacén' },
-  { value: 'HUB_LOGISTICO', label: 'Hub Logístico / Centro de Distribución' },
-  { value: 'TALLER', label: 'Taller Mecánico / Patio' },
-  { value: 'PUNTO_VENTA', label: 'Punto de Venta / Atención al Público' },
-  { value: 'CAMPAMENTO', label: 'Campamento / Frente de Obra' },
-];
-
-const WORK_SHIFTS: { value: string; label: string; hint: string; askHours: boolean }[] = [
-  { value: 'LV_DIURNA', label: 'Lunes a viernes', hint: 'Jornada diurna', askHours: true },
-  { value: 'LS_DIURNA', label: 'Lunes a sábado', hint: 'Jornada diurna', askHours: true },
-  { value: 'NOCTURNA', label: 'Jornada nocturna', hint: 'Trabajo de noche', askHours: true },
-  { value: 'TURNOS', label: 'Turnos rotativos', hint: '2 o 3 turnos', askHours: false },
-  { value: 'CONTINUA', label: 'Operación 24/7', hint: 'Continua, incluye domingos y festivos', askHours: false },
-  { value: 'FINES_SEMANA', label: 'Fines de semana', hint: 'Sábados, domingos y festivos', askHours: true },
-  { value: 'FLEXIBLE', label: 'Flexible / por proyecto', hint: 'Varía según la operación', askHours: false },
-  { value: 'OTRO', label: 'Otro horario', hint: 'Lo describes tú', askHours: false },
-];
-
-interface NewSiteForm {
-  nombre: string;
-  tipoSede: SiteType;
-  trabajadores: number;
-  ciudad: string;
-  departamento: string;
-  direccion: string;
-  jornada: string;
-  horaInicio: string;
-  horaFin: string;
-  jornadaOtra: string;
-  particularidades: string;
-}
-
-const EMPTY_SITE_FORM: NewSiteForm = {
-  nombre: '', tipoSede: 'BODEGA', trabajadores: 0, ciudad: '', departamento: '', direccion: '',
-  jornada: '', horaInicio: '', horaFin: '', jornadaOtra: '', particularidades: '',
-};
-
-const siteInputCls =
-  'w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-800 focus:border-emerald-400 focus:outline-none';
+import { characterizationArchetypes, blankCompanyCharacterization } from '@/lib/characterization-mock';
+import { ECONOMIC_SECTORS, sectorLabel } from '@/lib/ciiu';
+import {
+  OFFICIAL_CIIU_CATALOG,
+  searchOfficialCiiu,
+  getOfficialCiiuByCode,
+  OfficialCiiuItem
+} from '@/lib/ciiu-official-data';
+import {
+  formatSavedAt,
+  loadDraft,
+  loadDraftForNewCompanyWizard,
+  saveDraft,
+  archiveCompletedCompanyDraft,
+  loadTenantCharacterization,
+  normalizeNitKey
+} from '@/lib/characterization-draft';
+import {
+  explainPesvLevel,
+  explainSstStandards,
+  withDerivedValues,
+  calculateSstStandardsCount,
+  determineSstCategory
+} from '@/lib/applicability-engine';
+import { WhatsAppIcon, whatsappLink } from '@/components/public/whatsapp-shared';
+import {
+  useAuth,
+  saveProvisionedAccount,
+  normalizeNitBase,
+  checkLocalEmailConflict,
+  verifyAccountAvailability
+} from '@/lib/auth';
+import { sendCredentialsByEmail } from '@/lib/auth-email-service';
+import { calculateQuotePricing } from '@/lib/pricing-calculator';
 
 interface SmartCharacterizationWizardProps {
   onClose?: () => void;
   onFinish?: () => void;
 }
 
+export type MaturityLevel = 'DESDE_CERO' | 'BASICO' | 'IMPLEMENTADO' | 'CERTIFICADO';
+export type ServiceModality = 'SOLO_SOFTWARE' | 'SOFTWARE_TERCERIZACION';
+
+// Tipos de servicio que se seleccionan en el paso 2
+export type ServiceOptionId = 'SST' | 'AMBIENTAL' | 'PESV' | 'ISO';
+
 export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardProps> = ({
   onClose,
   onFinish
 }) => {
   const {
+    organization,
     characterization,
     updateCharacterization,
     applicabilityProfile,
@@ -136,2211 +102,3497 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
     loadCharacterizationArchetype,
     activeWizardStep,
     setActiveWizardStep,
+    portalView,
     setPortalView,
     setIsCheckoutModalOpen,
+    sendActivationEmail,
     draftSavedAt,
     draftVersion,
-    restoredDraftStep,
-    saveWizardModules,
-    resetCharacterizationDraft
+    resetCharacterizationDraft,
+    quoteState,
+    updateQuoteState,
+    showNotification
   } = useApp();
+  const { user, logout } = useAuth();
 
-  const [localChar, setLocalChar] = useState(characterization);
-  const [selectedModulesToBuy, setSelectedModulesToBuy] = useState<ModuleType[]>(
-    () => loadDraft()?.selectedModules ?? applicabilityProfile.proposal.selectedModules
-  );
-  const [confirmReset, setConfirmReset] = useState(false);
-  const [dismissedRestore, setDismissedRestore] = useState(false);
+  const [localChar, setLocalChar] = useState<CompanyCharacterization>(() => {
+    const cleanBlank: CompanyCharacterization = {
+      ...blankCompanyCharacterization,
+      identification: {
+        ...blankCompanyCharacterization.identification,
+        razonSocial: ''
+      }
+    };
 
-  const [alturaTexto, setAlturaTexto] = useState(() => {
-    const h = characterization.highRisk.detallesAlturas?.alturaMaximaMetros;
-    return h ? String(h).replace('.', ',') : '';
+    if (portalView === 'wizard') {
+      const draft = loadDraftForNewCompanyWizard();
+      if (draft?.characterization?.identification) {
+        return withDerivedValues({
+          ...cleanBlank,
+          ...draft.characterization,
+          identification: {
+            ...cleanBlank.identification,
+            ...draft.characterization.identification,
+          },
+        });
+      }
+      return withDerivedValues(cleanBlank);
+    }
+
+    const tenantChar = loadTenantCharacterization(organization.nit || characterization.identification?.nit);
+    if (tenantChar?.identification) {
+      return withDerivedValues({
+        ...cleanBlank,
+        ...tenantChar,
+        identification: {
+          ...cleanBlank.identification,
+          ...tenantChar.identification,
+        },
+      });
+    }
+
+    return characterization;
   });
 
-  // When a saved draft is restored (or reset), resync this screen with it.
-  const [syncedDraftVersion, setSyncedDraftVersion] = useState(draftVersion);
-  if (syncedDraftVersion !== draftVersion) {
-    setSyncedDraftVersion(draftVersion);
-    setLocalChar(characterization);
-    const h = characterization.highRisk.detallesAlturas?.alturaMaximaMetros;
-    setAlturaTexto(h ? String(h).replace('.', ',') : '');
-    setSelectedModulesToBuy(loadDraft()?.selectedModules ?? applicabilityProfile.proposal.selectedModules);
-  }
-  const [newSite, setNewSite] = useState<NewSiteForm>(EMPTY_SITE_FORM);
-  const [newSiteError, setNewSiteError] = useState('');
-  const editSite = (update: (f: NewSiteForm) => NewSiteForm) => {
-    setNewSite(update);
-    setNewSiteError('');
-  };
+  // Servicios seleccionados en el Paso 2 (por defecto SST está activo)
+  const [selectedServices, setSelectedServices] = useState<ServiceOptionId[]>(() => {
+    const list: ServiceOptionId[] = ['SST'];
+    if (characterization.pesv.utilizaVehiculosParaActividades) list.push('PESV');
+    if (characterization.environmental.generaResiduosPeligrosos) list.push('AMBIENTAL');
+    if (characterization.iso.tieneIso9001 || characterization.iso.deseaCertificarse) list.push('ISO');
+    return list;
+  });
 
-  const steps = [
-    { num: 1, title: 'Identificación', icon: Building2 },
-    { num: 2, title: 'Tamaño & Personal', icon: Users },
-    { num: 3, title: 'Sedes & Centros', icon: MapPin },
-    { num: 4, title: 'Operación & Riesgos', icon: Flame },
-    { num: 5, title: 'SG-SST (Dec 1072)', icon: HardHat },
-    { num: 6, title: 'Gestión Ambiental', icon: Leaf },
-    { num: 7, title: 'Seguridad Vial (PESV)', icon: Car },
-    { num: 8, title: 'Sistemas ISO', icon: Award },
-    { num: 9, title: 'Motor de Aplicabilidad', icon: Cpu },
-    { num: 10, title: 'Propuesta Comercial', icon: ShoppingBag },
-    { num: 11, title: 'Configuración & Gestión', icon: CheckCircle2 }
-  ];
-
-  // Helper to update local state and propagate to engine
-  const handleUpdate = (updater: (prev: typeof localChar) => typeof localChar) => {
-    // Recalculate derived values (SST standards, PESV level) so this screen never shows stale results.
-    const updated = withDerivedValues(updater(localChar));
-    setLocalChar(updated);
-    updateCharacterization(updated);
-  };
-
-  // Sector suggested by the CIIU code (CIIU Rev. 4 A.C.); the user can still change it.
-  const ciiuMatch = classifyCiiu(localChar.identification.codigoCiiu);
-  const sectorIsAuto = !!ciiuMatch && !localChar.identification.sectorEditadoManualmente
-    && localChar.identification.sectorEconomico === ciiuMatch.sector;
-
-  // Res. 0312/2019: which group of minimum SST standards applies, and why.
-  const sstExplicacion = explainSstStandards(localChar.size.totalTrabajadores, localChar.sst.claseRiesgoArl);
-  const copasstRequerido = localChar.size.totalTrabajadores >= 10 ? 'COPASST' : 'VIGIA';
-
-  // Commercial rules: carbon calculator included with Environmental + another module or ISO 14001; also sold alone.
-  const huellaPlan = huellaCarbonoEnPlan(selectedModulesToBuy);
-  const monthlyTotal = chargeableModules(selectedModulesToBuy).reduce((sum, m) => {
-    const found = applicabilityProfile.evaluations.find(e => e.module === m);
-    return sum + (found?.monthlyPriceCop || 0);
-  }, 0);
-  const huellaRecomendada = ['EXIGIDA', 'VOLUNTARIA'].includes(localChar.environmental.necesitaHuellaCarbono ?? '');
-
-  // Res. 40595/2022: PESV level depends on the organization's mission and on vehicles/drivers.
-  const esMision1 = (localChar.pesv.detallesPesv?.misionOrganizacional ?? 'TRANSPORTE_BIENES_PERSONAS') === 'TRANSPORTE_BIENES_PERSONAS';
-  const pesvExplicacion = explainPesvLevel(
-    localChar.pesv.utilizaVehiculosParaActividades,
-    esMision1,
-    localChar.pesv.detallesPesv?.numeroVehiculosTotal || 0,
-    localChar.pesv.detallesPesv?.numeroConductoresTotal || 0
-  );
-
-  // Trabajo en alturas: Res. 4272/2021 applies from 2,0 m (requires a heights coordinator).
-  const alturaEval = evaluarAltura(localChar.highRisk.detallesAlturas?.alturaMaximaMetros);
-  const updateAlturas = (changes: Partial<AlturasDetails>) => handleUpdate(prev => ({
-    ...prev,
-    highRisk: {
-      ...prev.highRisk,
-      detallesAlturas: {
-        frecuencia: 'SEMANAL',
-        alturaMaximaMetros: 0,
-        personalCertificado: false,
-        sistemasProteccionCaidas: false,
-        ...prev.highRisk.detallesAlturas,
-        ...changes,
-      }
+  // Módulos que el cliente contrata en el Paso 3
+  const [selectedModulesToBuy, setSelectedModulesToBuy] = useState<ModuleType[]>(() => {
+    const draft = loadDraft();
+    if (draft?.selectedModules && draft.selectedModules.length > 0) {
+      return draft.selectedModules;
     }
-  }));
+    return applicabilityProfile?.proposal?.selectedModules?.length > 0
+      ? applicabilityProfile.proposal.selectedModules
+      : ['SST'];
+  });
 
+  // Modalidad: Solo Software vs Software + Tercerización
+  const [serviceModality, setServiceModality] = useState<ServiceModality>(() => {
+    const draft = loadDraft();
+    return (draft?.serviceModality as ServiceModality) || quoteState?.serviceModality || 'SOFTWARE_TERCERIZACION';
+  });
+  // Sistemas específicos tercerizados cuando elige Software + Tercerización
+  const [outsourcedSystems, setOutsourcedSystems] = useState<ServiceOptionId[]>(() => {
+    const draft = loadDraft();
+    return (draft?.outsourcedSystems as ServiceOptionId[]) || quoteState?.outsourcedSystems || ['SST'];
+  });
+
+  // Búsqueda y autocompletado CIIU
+  const [ciiuSearchQuery, setCiiuSearchQuery] = useState('');
+  const [isCiiuDropdownOpen, setIsCiiuDropdownOpen] = useState(false);
+  const [isAddingSecondaryCiiu, setIsAddingSecondaryCiiu] = useState(false);
+  const [secondarySearchQuery, setSecondarySearchQuery] = useState('');
+
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [isSavedPulsing, setIsSavedPulsing] = useState(false);
+  const [showPricingDetails, setShowPricingDetails] = useState(false);
+  const [emailConflictError, setEmailConflictError] = useState<string | null>(null);
+
+  // Verificar en tiempo real si el correo ingresado ya está siendo utilizado por otra empresa / otro usuario
+  useEffect(() => {
+    const email = (localChar.identification.emailContacto || '').trim();
+    const nit = localChar.identification.nit || '';
+    const razonSocial = localChar.identification.razonSocial || '';
+
+    if (!email || !email.includes('@')) {
+      setEmailConflictError(null);
+      return;
+    }
+
+    const localErr = checkLocalEmailConflict(email, nit, razonSocial);
+    if (localErr) {
+      setEmailConflictError(localErr);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const check = await verifyAccountAvailability(email, nit, razonSocial);
+      if (!cancelled) {
+        setEmailConflictError(check.available ? null : (check.error || 'Este correo ya está utilizado por otro usuario.'));
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [localChar.identification.emailContacto, localChar.identification.nit, localChar.identification.razonSocial]);
+
+  // Asegurar que activeWizardStep esté en rango 1..3
+  const currentStep = Math.min(3, Math.max(1, activeWizardStep || 1));
+
+  // Sincronizar si cambia el draft externamente o se reinicia a ceros
+  useEffect(() => {
+    const draft = loadDraft();
+    if (draft?.characterization) {
+      setLocalChar(draft.characterization);
+      if (draft.selectedModules) setSelectedModulesToBuy(draft.selectedModules);
+      if (draft.serviceModality) setServiceModality(draft.serviceModality as ServiceModality);
+      if (draft.outsourcedSystems) setOutsourcedSystems(draft.outsourcedSystems as ServiceOptionId[]);
+    } else if (draftVersion > 0) {
+      setLocalChar(
+        withDerivedValues({
+          ...blankCompanyCharacterization,
+          identification: {
+            ...blankCompanyCharacterization.identification,
+            razonSocial: ''
+          }
+        })
+      );
+      setSelectedModulesToBuy(['SST']);
+      setServiceModality('SOFTWARE_TERCERIZACION');
+      setOutsourcedSystems(['SST']);
+    }
+  }, [draftVersion]);
+
+  // Guardado automático continuo en localStorage y en el estado global de cotización
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      saveDraft({
+        characterization: localChar,
+        step: currentStep,
+        selectedModules: selectedModulesToBuy,
+        serviceModality,
+        outsourcedSystems,
+        billingCycle: 'MENSUAL'
+      });
+      updateQuoteState({
+        serviceModality,
+        selectedModules: selectedModulesToBuy,
+        outsourcedSystems,
+        billingCycle: 'MENSUAL',
+        characterizationSnapshot: localChar
+      });
+      setIsSavedPulsing(true);
+      setTimeout(() => setIsSavedPulsing(false), 800);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [localChar, currentStep, selectedModulesToBuy, serviceModality, outsourcedSystems, updateQuoteState]);
+
+  // Actualizador genérico de la caracterización con cálculo automático de valores derivados
+  const handleUpdate = (updater: (prev: CompanyCharacterization) => CompanyCharacterization) => {
+    setLocalChar(prev => {
+      const next = updater(prev);
+      const withDerived = withDerivedValues(next);
+      return withDerived;
+    });
+  };
+
+  // Alternar servicio en Paso 2
+  const toggleService = (srv: ServiceOptionId) => {
+    setSelectedServices(prev => {
+      const next = prev.includes(srv)
+        ? (prev.length <= 1 ? prev : prev.filter(s => s !== srv))
+        : [...prev, srv];
+      
+      // Sincronizar sugerencia de compra
+      if (!prev.includes(srv)) {
+        if (srv === 'SST' && !selectedModulesToBuy.includes('SST')) setSelectedModulesToBuy(m => [...m, 'SST']);
+        if (srv === 'AMBIENTAL' && !selectedModulesToBuy.includes('ENVIRONMENTAL')) setSelectedModulesToBuy(m => [...m, 'ENVIRONMENTAL']);
+        if (srv === 'PESV' && !selectedModulesToBuy.includes('PESV')) setSelectedModulesToBuy(m => [...m, 'PESV']);
+        if (srv === 'ISO' && !selectedModulesToBuy.some(m => ['ISO_9001', 'ISO_14001', 'ISO_45001'].includes(m))) {
+          setSelectedModulesToBuy(m => [...m, 'ISO_9001']);
+        }
+      }
+      return next;
+    });
+  };
+
+  // Alternar módulo a comprar en Paso 3
+  const toggleModule = (mod: ModuleType) => {
+    setSelectedModulesToBuy(prev => {
+      if (prev.includes(mod)) {
+        if (prev.length <= 1) return prev; // Mantener al menos 1
+        return prev.filter(m => m !== mod);
+      } else {
+        return [...prev, mod];
+      }
+    });
+  };
+
+  // Alternar sistema tercerizado
+  const toggleOutsourcedSystem = (sys: ServiceOptionId) => {
+    setOutsourcedSystems(prev => {
+      if (prev.includes(sys)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter(s => s !== sys);
+      }
+      return [...prev, sys];
+    });
+  };
+
+  // Seleccionar actividad CIIU principal desde catálogo oficial
+  const handleSelectPrincipalCiiu = (item: OfficialCiiuItem) => {
+    handleUpdate(prev => ({
+      ...prev,
+      identification: {
+        ...prev.identification,
+        codigoCiiu: item.code,
+        actividadEconomicaPrincipal: item.description,
+        sectorEconomico: item.sector
+      },
+      sst: {
+        ...prev.sst,
+        // Sugerir clase de riesgo por defecto según actividad si no la ha modificado
+        claseRiesgoArl: prev.sst.claseRiesgoArl || item.defaultRisk
+      }
+    }));
+    setCiiuSearchQuery('');
+    setIsCiiuDropdownOpen(false);
+  };
+
+  // Agregar actividad secundaria oficial
+  const handleAddSecondaryCiiu = (item: OfficialCiiuItem) => {
+    handleUpdate(prev => {
+      const currentList = prev.identification.actividadesCiiu || [];
+      if (currentList.some(a => a.code === item.code)) return prev;
+
+      const updated = [
+        ...currentList,
+        {
+          code: item.code,
+          description: item.description,
+          isPrincipal: false,
+          sector: item.sector
+        }
+      ];
+
+      return {
+        ...prev,
+        identification: {
+          ...prev.identification,
+          actividadesCiiu: updated,
+          actividadesSecundarias: updated.filter(a => !a.isPrincipal).map(a => `${a.code} - ${a.description}`).join('; ')
+        }
+      };
+    });
+    setSecondarySearchQuery('');
+    setIsAddingSecondaryCiiu(false);
+  };
+
+  // Remover actividad secundaria
+  const handleRemoveSecondaryCiiu = (code: string) => {
+    handleUpdate(prev => {
+      const currentList = prev.identification.actividadesCiiu || [];
+      const updated = currentList.filter(a => a.code !== code);
+      return {
+        ...prev,
+        identification: {
+          ...prev.identification,
+          actividadesCiiu: updated,
+          actividadesSecundarias: updated.filter(a => !a.isPrincipal).map(a => `${a.code} - ${a.description}`).join('; ')
+        }
+      };
+    });
+  };
+
+  // Cargar arquetipo de prueba rápida en 1 clic
   const handleArchetypeSelect = (archetypeId: string) => {
     loadCharacterizationArchetype(archetypeId);
     const found = characterizationArchetypes.find(a => a.id === archetypeId);
     if (found?.template) {
-      setLocalChar(prev => withDerivedValues({ ...prev, ...found.template } as typeof prev));
-      const h = found.template.highRisk?.detallesAlturas?.alturaMaximaMetros;
-      setAlturaTexto(h ? String(h).replace('.', ',') : '');
-      // refresh selected modules based on necessary
-      if (applicabilityProfile.evaluations) {
-        const nec = applicabilityProfile.evaluations
-          .filter(e => e.tier === 'NECESARIO')
-          .map(e => e.module);
-        setSelectedModulesToBuy(nec.length > 0 ? nec : ['SST']);
+      const merged = withDerivedValues({ ...localChar, ...found.template } as CompanyCharacterization);
+      setLocalChar(merged);
+
+      const services: ServiceOptionId[] = ['SST'];
+      if (merged.pesv.utilizaVehiculosParaActividades) services.push('PESV');
+      if (merged.environmental.generaResiduosPeligrosos || merged.highRisk.manejoSustanciasQuimicas) {
+        services.push('AMBIENTAL');
       }
+      if (merged.iso.tieneIso9001 || merged.iso.deseaCertificarse) {
+        services.push('ISO');
+      }
+      setSelectedServices(services);
+
+      const suggested: ModuleType[] = ['SST'];
+      if (merged.pesv.utilizaVehiculosParaActividades) suggested.push('PESV');
+      if (merged.environmental.generaResiduosPeligrosos) suggested.push('ENVIRONMENTAL');
+      if (merged.iso.tieneIso9001) suggested.push('ISO_9001');
+      setSelectedModulesToBuy(suggested);
     }
   };
 
-  const handleAddSite = () => {
-    const shift = WORK_SHIFTS.find(w => w.value === newSite.jornada);
-    const missing = [
-      !newSite.nombre.trim() && 'el nombre',
-      !newSite.ciudad.trim() && 'la ciudad',
-      !(newSite.trabajadores > 0) && 'el número de trabajadores',
-      !shift && 'la jornada de trabajo',
-      newSite.jornada === 'OTRO' && !newSite.jornadaOtra.trim() && 'la descripción del horario',
-    ].filter(Boolean);
-    if (missing.length) {
-      setNewSiteError(`Completa ${missing.join(', ')}.`);
+  // ==============================================================
+  // CÁLCULOS NORMATIVOS Y COMERCIALES ESTIMADOS
+  // ==============================================================
+  const sstClassification = useMemo(() => {
+    return determineSstCategory(localChar);
+  }, [localChar]);
+
+  const sstExplanation = useMemo(() => {
+    const risk = Number(localChar.sst.claseRiesgoArl) || 1;
+    const isUpa = Boolean(localChar.identification.esUnidadProduccionAgropecuaria || localChar.size.esUnidadProduccionAgropecuaria);
+    const permUpa = localChar.size.trabajadoresPermanentesUpa ?? localChar.identification.trabajadoresPermanentesUpa;
+    return explainSstStandards(localChar.size.totalTrabajadores, risk, isUpa, permUpa);
+  }, [
+    localChar.size.totalTrabajadores,
+    localChar.sst.claseRiesgoArl,
+    localChar.identification.esUnidadProduccionAgropecuaria,
+    localChar.size.esUnidadProduccionAgropecuaria,
+    localChar.size.trabajadoresPermanentesUpa,
+    localChar.identification.trabajadoresPermanentesUpa
+  ]);
+
+  const pesvExplanation = useMemo(() => {
+    const isTransport = localChar.pesv.esActividadPrincipalTransporte ??
+      (localChar.pesv.detallesPesv?.misionOrganizacional === 'TRANSPORTE_BIENES_PERSONAS');
+    const veh = localChar.pesv.numeroVehiculosTotal ?? (localChar.pesv.detallesPesv?.numeroVehiculosTotal || 0);
+    const dri = localChar.pesv.numeroConductoresTotal ?? (localChar.pesv.detallesPesv?.numeroConductoresTotal || 0);
+
+    return explainPesvLevel(
+      localChar.pesv.utilizaVehiculosParaActividades,
+      isTransport,
+      veh,
+      dri
+    );
+  }, [localChar.pesv]);
+
+  // Cotización calculada estricta según reglas de negocio AGAE:
+  // - Riesgo IV y V con más de 50 trabajadores: DEBE remitirse a un asesor HSEQ para propuesta técnica a la medida.
+  // - Riesgo IV y V (1 a 50 trabajadores): 48 horas presenciales a $85.000/h ($4.080.000) + $380.000 software = $4.460.000 + IVA
+  // - Riesgo I, II, III (11 a 50 trabajadores): 32 horas presenciales a $75.000/h ($2.400.000) + $250.000 software = $2.650.000 + IVA
+  // - Riesgo I, II (≤ 10 trabajadores, y microempresas): 24 horas presenciales a $55.000/h ($1.320.000) + $200.000 software = $1.520.000 + IVA
+  // En modalidad Solo Software:
+  // - Valor mínimo base inicia desde $250.000 + IVA por módulo para microempresa (1 a 10 trab.), escalando según tamaño (11-50: $380k, 51-200: $550k, >200: $750k).
+  // - Entre más módulos contrate más económico (1 mod: 0%, 2 mod: 10%, 3 mod: 20%, 4+ mod: 30% OFF).
+  // En todos los casos: Este valor es un estimado y puede variar si la organización cuenta con un riesgo adicional no identificado.
+  const pricingEstimate = useMemo(() => {
+    return calculateQuotePricing({
+      workers: localChar.size.totalTrabajadores || 10,
+      riskClass: Number(localChar.sst.claseRiesgoArl) || 1,
+      serviceModality,
+      selectedModules: selectedModulesToBuy,
+      outsourcedSystems,
+      billingCycle: 'MENSUAL'
+    });
+  }, [localChar.size.totalTrabajadores, localChar.sst.claseRiesgoArl, selectedModulesToBuy, serviceModality, outsourcedSystems]);
+
+  // Confirmar y aplicar automáticamente la caracterización a la plataforma
+  const handleFinalizeAndActivate = async () => {
+    const check = await verifyAccountAvailability(
+      localChar.identification.emailContacto,
+      localChar.identification.nit,
+      localChar.identification.razonSocial
+    );
+    if (!check.available) {
+      const msg = check.error || 'Este correo electrónico ya está siendo utilizado por otro usuario o empresa.';
+      setEmailConflictError(msg);
+      showNotification(msg, 'warning');
       return;
     }
+    // Asegurar que no se transmitan sedes de muestra / al azar (Fontibón o Guayabal)
+    const isMockSite = (s: any) =>
+      s.id === 'site-bogota' ||
+      s.id === 'site-medellin' ||
+      s.nombre?.includes('Fontibón') ||
+      s.nombre?.includes('Guayabal');
+    const sanitizedSites = (localChar.sites || []).filter(s => !isMockSite(s));
+    const effectiveSites = sanitizedSites.length > 0 ? sanitizedSites : [{
+      id: 'site-principal',
+      nombre: 'Sede Principal',
+      ubicacion: '',
+      ciudad: localChar.identification.ciudad || 'Colombia',
+      departamento: localChar.identification.departamento || '',
+      tipoSede: 'PRINCIPAL' as any,
+      actividadRealizada: 'Operaciones principales',
+      numeroTrabajadores: localChar.size.totalTrabajadores || 1,
+      horario: 'Lunes a Viernes',
+      tipoOperacion: 'Principal',
+      caracteristicasParticulares: '',
+      tieneRiesgoEspecifico: ''
+    }];
 
-    const shiftLabel = newSite.jornada === 'OTRO' ? newSite.jornadaOtra.trim() : shift!.label;
-    const hours = shift?.askHours && newSite.horaInicio && newSite.horaFin ? ` · ${newSite.horaInicio} a ${newSite.horaFin}` : '';
-    const site: CharacterizationSite = {
-      id: `site-${Date.now()}`,
-      nombre: newSite.nombre.trim(),
-      ciudad: newSite.ciudad.trim(),
-      departamento: newSite.departamento.trim(),
-      ubicacion: newSite.direccion.trim(),
-      tipoSede: newSite.tipoSede,
-      actividadRealizada: '',
-      numeroTrabajadores: newSite.trabajadores,
-      horario: shiftLabel + hours,
-      tipoOperacion: shiftLabel,
-      caracteristicasParticulares: newSite.particularidades.trim(),
+    const cleanNit = normalizeNitBase(localChar.identification.nit || '901695240') || '901695240';
+    if (user && normalizeNitKey(user.nit || user.usuario) !== normalizeNitKey(cleanNit)) {
+      await logout();
+    }
+
+    const updatedChar = withDerivedValues({ ...localChar, sites: effectiveSites });
+    archiveCompletedCompanyDraft(updatedChar);
+    setActiveWizardStep(1);
+    updateCharacterization(updatedChar, 'Empresario / Prospección Web', 'Caracterización Ágil 3 Pasos AGAE');
+    applyCharacterizationToPlatform(selectedModulesToBuy, updatedChar);
+
+    const companyName = localChar.identification.razonSocial || 'Mi Empresa SAS';
+    const contactName = localChar.identification.representanteLegal || 'Gerente General';
+    const contactEmail = localChar.identification.emailContacto || 'gerencia@empresa.com';
+    const slug = companyName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '')
+      .substring(0, 15) || 'miempresa';
+
+    const randomPasswordCode = Math.floor(1000 + Math.random() * 9000);
+    const randomTokenCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const currentYear = new Date().getFullYear();
+
+    const accessUsername = `admin.${cleanNit}`;
+    const temporaryPassword = `Agae${currentYear}*${randomPasswordCode}`;
+
+    const emailData: ActivationEmailData = {
+      companyName: companyName,
+      nit: localChar.identification.nit || cleanNit,
+      contactName: contactName,
+      email: contactEmail,
+      planName: selectedModulesToBuy.length >= 4 ? 'Plan Empresarial Full Suite' : 'Plan Especializado a Medida',
+      billingCycle: 'MENSUAL',
+      totalCop: pricingEstimate.totalMonthly,
+      assignedSubdomain: `https://${slug}.agaesolutions.com`,
+      accessUsername: accessUsername,
+      temporaryPassword: temporaryPassword,
+      activationToken: `AGAE-ACT-${currentYear}-${randomTokenCode}`,
+      activeModules: selectedModulesToBuy,
+      sentAt: new Date().toISOString()
     };
 
-    handleUpdate(prev => ({
-      ...prev,
-      sites: [...prev.sites, site],
-      size: { ...prev.size, numeroSedes: prev.sites.length + 1 }
-    }));
+    saveProvisionedAccount({
+      usuario: accessUsername,
+      clave: temporaryPassword,
+      nombre: contactName,
+      empresa: companyName,
+      cargo: 'Gerente General / Administrador',
+      rol: 'cliente',
+      nit: cleanNit,
+      email: contactEmail
+    });
 
-    setNewSite(EMPTY_SITE_FORM);
-    setNewSiteError('');
+    // Enviar credenciales completas de acceso al correo registrado
+    if (contactEmail && contactEmail.includes('@')) {
+      sendCredentialsByEmail({
+        toEmail: contactEmail,
+        recipientName: contactName,
+        companyName: companyName,
+        nit: cleanNit,
+        username: accessUsername,
+        temporaryPassword: temporaryPassword,
+        jobTitle: 'Gerente General / Administrador',
+        role: 'Administrador Principal de Empresa',
+        modules: selectedModulesToBuy
+      }).catch(e => console.warn('Nota sobre envío de credenciales al caracterizar:', e));
+    }
+
+    if (onFinish) {
+      onFinish();
+    }
+    sendActivationEmail(emailData);
   };
 
-  const handleRemoveSite = (id: string) => {
-    if (localChar.sites.length <= 1) return;
-    handleUpdate(prev => ({
-      ...prev,
-      sites: prev.sites.filter(s => s.id !== id),
-      size: { ...prev.size, numeroSedes: Math.max(1, prev.sites.length - 1) }
-    }));
-  };
+  const stepsList = [
+    { num: 1, label: 'Datos de la Empresa', icon: Building2 },
+    { num: 2, label: 'Operación y Necesidades', icon: Flame },
+    { num: 3, label: 'Gestión Actual y Cotización', icon: ShoppingBag }
+  ];
 
-  const toggleModuleSelection = (mod: ModuleType) => {
-    const next = selectedModulesToBuy.includes(mod)
-      ? selectedModulesToBuy.filter(m => m !== mod)
-      : [...selectedModulesToBuy, mod];
-    setSelectedModulesToBuy(next);
-    saveWizardModules(next);
-  };
+  const currentCiiuItem = useMemo(() => {
+    return getOfficialCiiuByCode(localChar.identification.codigoCiiu);
+  }, [localChar.identification.codigoCiiu]);
 
-  const handleConfirmAndActivate = () => {
-    applyCharacterizationToPlatform(selectedModulesToBuy);
-    if (onFinish) onFinish();
-    if (onClose) onClose();
-  };
+  const filteredCiiuList = useMemo(() => {
+    return searchOfficialCiiu(ciiuSearchQuery, 10);
+  }, [ciiuSearchQuery]);
+
+  const filteredSecondaryList = useMemo(() => {
+    return searchOfficialCiiu(secondarySearchQuery, 10);
+  }, [secondarySearchQuery]);
 
   return (
-    <div className="space-y-5 animate-in fade-in duration-300">
-      {/* Top Banner & Fast Archetype Switcher */}
-      <div className="rounded-2xl p-4 sm:p-5 border border-emerald-100 bg-gradient-to-r from-white via-white to-emerald-50 shadow-[0_10px_40px_-18px_rgba(15,90,60,0.25)]">
+    <div className="space-y-6 animate-in fade-in duration-300">
+      
+      {/* 1. Encabezado Ejecutivo & Barra Superior del Asistente */}
+      <div className="rounded-2xl p-4 sm:p-6 border border-emerald-100 bg-gradient-to-r from-white via-white to-emerald-50 shadow-[0_10px_40px_-18px_rgba(15,90,60,0.20)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-emerald-100 text-emerald-700 border border-emerald-200">
-                Caracterización Inteligente & Dinámica
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 text-[10px] font-black rounded-md bg-emerald-600 text-white uppercase tracking-wider">
+                Caracterización Oficial · 3 Pasos
               </span>
-              <span className="text-[10px] text-slate-500">
-                Cuestionario Condicional Multi-Propósito (Preventa & Post-Compra)
+              <span className="text-xs text-slate-500 font-medium">
+                AGAE SOLUTIONS · Marco Normativo Res. DIAN 000114, Res. 0312/19 y Res. 40595/22
               </span>
             </div>
-            <h2 className="text-lg font-black text-slate-900 tracking-tight mt-1">
-              Perfilamiento Integral de la Organización
+            <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight mt-1">
+              Perfilamiento Normativo y Propuesta de Cotización
             </h2>
-            <p className="text-xs text-slate-500">
-              Las preguntas se habilitan condicionalmente según las respuestas. Los datos ingresados configurarán automáticamente la plataforma AGAE.
+            <p className="text-xs text-slate-500 max-w-2xl leading-relaxed">
+              Completa la información oficial de tu empresa y responde el cuestionario por sistema para identificar requisitos legales exactos y cotizar de inmediato.
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-              <span className="inline-flex items-center gap-1.5 text-emerald-700 font-semibold">
+            
+            {/* Auto-guardado y reseteo */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <span className={`inline-flex items-center gap-1.5 text-emerald-700 font-semibold transition-all ${isSavedPulsing ? 'scale-105 text-emerald-800' : ''}`}>
                 <CloudCheck className="w-3.5 h-3.5" />
-                {draftSavedAt ? `Guardado automáticamente · ${formatSavedAt(draftSavedAt)}` : 'Tu avance se guarda automáticamente'}
+                <span>{draftSavedAt ? `Guardado automáticamente (${formatSavedAt(draftSavedAt)})` : 'Tu avance se guarda en tiempo real'}</span>
               </span>
               {confirmReset ? (
-                <span className="inline-flex items-center gap-2 text-slate-600">
-                  ¿Borrar lo diligenciado y empezar de nuevo?
-                  <button type="button" onClick={() => { resetCharacterizationDraft(); setConfirmReset(false); }} className="font-bold text-rose-700 hover:underline">Sí, borrar</button>
-                  <button type="button" onClick={() => setConfirmReset(false)} className="font-semibold text-slate-500 hover:underline">Cancelar</button>
+                <span className="inline-flex items-center gap-2 text-slate-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                  <span>¿Deseas reiniciar el formulario?</span>
+                  <button type="button" onClick={() => { resetCharacterizationDraft(); setConfirmReset(false); }} className="font-bold text-rose-700 hover:underline cursor-pointer">Sí, borrar</button>
+                  <button type="button" onClick={() => setConfirmReset(false)} className="font-semibold text-slate-500 hover:underline cursor-pointer">Cancelar</button>
                 </span>
               ) : (
-                <button type="button" onClick={() => setConfirmReset(true)} className="text-slate-500 hover:text-rose-700 hover:underline">
-                  Comenzar de nuevo
+                <button type="button" onClick={() => setConfirmReset(true)} className="text-slate-400 hover:text-rose-700 hover:underline cursor-pointer">
+                  Reiniciar datos
                 </button>
               )}
             </div>
           </div>
 
-          {/* Archetype Quick Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] text-slate-500 font-semibold block w-full sm:w-auto">
-              Probar Arquetipo:
+          {/* Arquetipos de Ejemplo Rápido + Botón de Volver */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="text-[11px] text-slate-500 font-bold block w-full sm:w-auto">
+              Cargar Muestra:
             </span>
-            {characterizationArchetypes.map(arc => (
+            {characterizationArchetypes.slice(0, 3).map(arc => (
               <button
                 key={arc.id}
+                type="button"
                 onClick={() => handleArchetypeSelect(arc.id)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 border border-slate-300 hover:border-emerald-300 text-[11px] font-semibold text-slate-800 transition-all flex items-center gap-1.5 shadow-sm"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold text-slate-700 transition-all flex items-center gap-1 shadow-2xs cursor-pointer"
                 title={arc.description}
               >
-                <Sparkles className="w-3 h-3 text-emerald-700" />
-                <span>{arc.name}</span>
+                <Sparkles className="w-3 h-3 text-emerald-600" />
+                <span>{arc.name.split(' ')[0]}</span>
               </button>
             ))}
+
             {onClose && (
               <button
+                type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-lg bg-slate-100 text-slate-500 hover:text-emerald-800 ml-auto"
-                title="Cerrar Asistente"
+                className="ml-auto px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-300 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
+                title="Volver a la página principal"
               >
-                <X className="w-4 h-4" />
+                <ArrowLeft className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Volver al Inicio</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Step Navigation Bar */}
-        <div className="mt-4 pt-3 border-t border-slate-200 flex items-center gap-1 overflow-x-auto pb-1 scrollbar-thin">
-          {steps.map(s => {
-            const Icon = s.icon;
-            const isCurrent = activeWizardStep === s.num;
-            const isCompleted = activeWizardStep > s.num;
-            return (
-              <button
-                key={s.num}
-                onClick={() => setActiveWizardStep(s.num)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                  isCurrent
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                    : isCompleted
-                    ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    : 'bg-slate-50 text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{s.title}</span>
-                <span className="sm:hidden">{s.num}</span>
-              </button>
-            );
-          })}
+        {/* 2. Barra de Progreso de 3 Pasos */}
+        <div className="mt-5 pt-4 border-t border-slate-200">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            {stepsList.map(step => {
+              const Icon = step.icon;
+              const isCurrent = currentStep === step.num;
+              const isCompleted = currentStep > step.num;
+              return (
+                <button
+                  key={step.num}
+                  type="button"
+                  onClick={() => setActiveWizardStep(step.num)}
+                  className={`p-2.5 sm:p-3.5 rounded-xl border text-left transition-all flex items-center gap-3 cursor-pointer ${
+                    isCurrent
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-md shadow-emerald-600/25 ring-2 ring-emerald-500/20'
+                      : isCompleted
+                      ? 'bg-emerald-50/80 text-emerald-900 border-emerald-300 hover:bg-emerald-100/60'
+                      : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center font-black text-xs shrink-0 ${
+                    isCurrent ? 'bg-white/20 text-white' : isCompleted ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}>
+                    {isCompleted ? <Check className="w-4 h-4 stroke-[3]" /> : step.num}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider block opacity-75">
+                      Paso 0{step.num}
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold truncate block">
+                      {step.label}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Main Dynamic Wizard Container */}
-      {restoredDraftStep && !dismissedRestore && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-900">
-          <span className="flex items-center gap-2">
-            <History className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>
-              <strong>Continuamos donde lo dejaste.</strong> Recuperamos tu caracterización
-              {draftSavedAt && <> guardada el {formatSavedAt(draftSavedAt)}</>} (paso {restoredDraftStep} de 11).
+      {/* ==============================================================
+          PASO 1: DATOS DE LA EMPRESA (Conservar campos + CIIU oficial DANE/DIAN + Riesgo ARL)
+      ============================================================== */}
+      {currentStep === 1 && (
+        <div className="space-y-6 bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-xs animate-in fade-in duration-200">
+          <div className="border-b border-slate-100 pb-4">
+            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 inline-block mb-1.5">
+              Paso 1 de 3 · Datos de la Empresa
             </span>
-          </span>
-          <button type="button" onClick={() => setDismissedRestore(true)} className="self-start sm:self-center font-semibold text-emerald-700 hover:underline">
-            Entendido
-          </button>
-        </div>
-      )}
+            <h3 className="text-lg font-black text-slate-900">
+              Identificación Oficial de la Organización
+            </h3>
+            <p className="text-xs text-slate-500">
+              Conserva los campos fundamentales y selecciona tu código CIIU oficial conforme a la Resolución DIAN 000114 del 21 de diciembre de 2020 y DANE.
+            </p>
+          </div>
 
-      <div className="rounded-2xl p-5 sm:p-6 bg-white border border-emerald-100 shadow-[0_10px_40px_-18px_rgba(15,90,60,0.25)] space-y-6">
-        {/* ==============================================================
-            PASO 1: IDENTIFICACIÓN DE LA ORGANIZACIÓN
-        ============================================================== */}
-        {activeWizardStep === 1 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-emerald-700" />
-                Paso 1: Identificación Legal y Comercial
-              </h3>
-              <p className="text-xs text-slate-500">
-                Información corporativa y código de actividad económica que incidirá en la aplicabilidad legal.
-              </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Razón Social */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <span>Razón Social o Nombre de la Empresa</span>
+                <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. Servicios Industriales & Comerciales S.A.S."
+                value={localChar.identification.razonSocial}
+                onChange={e => handleUpdate(prev => ({
+                  ...prev,
+                  identification: { ...prev.identification, razonSocial: e.target.value }
+                }))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Razón Social *</label>
-                <input
-                  type="text"
-                  value={localChar.identification.razonSocial}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: { ...prev.identification, razonSocial: e.target.value }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                  placeholder="Ej: Logística & Manufactura Andina S.A.S."
-                />
-              </div>
+            {/* NIT */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                <span>NIT / Identificación Tributaria</span>
+                <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. 901.000.000-1"
+                value={localChar.identification.nit}
+                onChange={e => handleUpdate(prev => ({
+                  ...prev,
+                  identification: { ...prev.identification, nit: e.target.value }
+                }))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+              />
+            </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Nombre Comercial</label>
-                <input
-                  type="text"
-                  value={localChar.identification.nombreComercial}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: { ...prev.identification, nombreComercial: e.target.value }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                  placeholder="Ej: Andina Logistics"
-                />
-              </div>
+            {/* Representante Legal / Gerente General (Quien contrata) */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                <span>Nombre del Gerente General / Representante Legal</span>
+                <span className="text-[10px] text-slate-500 font-normal">Quien adquiere el servicio</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. Juan Carlos Silva Rincón"
+                value={localChar.identification.representanteLegal || ''}
+                onChange={e => handleUpdate(prev => ({
+                  ...prev,
+                  identification: { ...prev.identification, representanteLegal: e.target.value }
+                }))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+              />
+            </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">NIT *</label>
-                <input
-                  type="text"
-                  value={localChar.identification.nit}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: { ...prev.identification, nit: e.target.value }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 font-mono focus:border-emerald-400 focus:outline-none"
-                  placeholder="Ej: 901.458.923-4"
-                />
-              </div>
+            {/* Correo Electrónico para Remitir Credenciales de Acceso */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                <span>Correo Electrónico para Remisión de Credenciales</span>
+                <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <input
+                type="email"
+                placeholder="Ej. gerencia@miempresa.com"
+                value={localChar.identification.emailContacto || ''}
+                onChange={e => handleUpdate(prev => ({
+                  ...prev,
+                  identification: { ...prev.identification, emailContacto: e.target.value }
+                }))}
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-medium focus:ring-2 outline-none transition-all ${
+                  emailConflictError
+                    ? 'border-rose-500 bg-rose-50/40 text-rose-900 focus:ring-rose-500/20 focus:border-rose-600'
+                    : 'border-slate-300 focus:ring-emerald-500/20 focus:border-emerald-600'
+                }`}
+              />
+              {emailConflictError ? (
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-start gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{emailConflictError}</span>
+                </div>
+              ) : (
+                <span className="text-[10px] text-slate-500 block">
+                  A este correo se remitirá el enlace seguro de activación y creación de contraseña (debe ser único por empresa).
+                </span>
+              )}
+            </div>
 
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Tipo de Organización</label>
-                <select
-                  value={localChar.identification.tipoOrganizacion}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: { ...prev.identification, tipoOrganizacion: e.target.value as OrganizationType }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                >
-                  <option value="SAS">Sociedad por Acciones Simplificada (S.A.S.)</option>
-                  <option value="SA">Sociedad Anónima (S.A.)</option>
-                  <option value="LTDA">Sociedad Limitada (Ltda.)</option>
-                  <option value="ESAL">Entidad Sin Ánimo de Lucro (ESAL / ONG)</option>
-                  <option value="PERSONA_NATURAL">Persona Natural con Negocio</option>
-                  <option value="SUCURSAL_EXTRANJERA">Sucursal de Sociedad Extranjera</option>
-                  <option value="COOPERATIVA">Cooperativa o Empresa Asociativa</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Código CIIU Principal *</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={localChar.identification.codigoCiiu}
-                  onChange={(e) => {
-                    const codigoCiiu = e.target.value.replace(/\D/g, '').slice(0, 4);
-                    const match = classifyCiiu(codigoCiiu);
-                    handleUpdate(prev => ({
-                      ...prev,
-                      identification: {
-                        ...prev.identification,
-                        codigoCiiu,
-                        // The sector follows the CIIU code until the user picks one by hand.
-                        ...(match && !prev.identification.sectorEditadoManualmente ? { sectorEconomico: match.sector } : {}),
-                      }
-                    }));
-                  }}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 font-mono focus:border-emerald-400 focus:outline-none"
-                  placeholder="Ej: 4923"
-                />
-                {ciiuMatch ? (
-                  <p className="mt-1.5 text-[11px] text-emerald-700 flex items-start gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-px" />
-                    <span>Sección {ciiuMatch.section} · {ciiuMatch.name}</span>
+            {/* Actividad Económica CIIU Principal (Búsqueda Oficial DIAN / DANE) */}
+            <div className="space-y-2 md:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <label className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <span>Actividad Económica Principal (Código CIIU Oficial)</span>
+                    <span className="text-rose-500">*</span>
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Fuente oficial: Resolución DIAN 000114 de 2020 y DANE. Escribe el código de 4 dígitos o palabra clave para buscar.
                   </p>
-                ) : localChar.identification.codigoCiiu.length >= 2 ? (
-                  <p className="mt-1.5 text-[11px] text-amber-700">Código no reconocido en la CIIU Rev. 4 A.C. Selecciona el sector manualmente.</p>
-                ) : (
-                  <p className="mt-1.5 text-[11px] text-slate-500">El sector económico se asigna automáticamente según este código.</p>
+                </div>
+                {localChar.identification.codigoCiiu && (
+                  <span className="text-xs font-mono font-black text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-md border border-emerald-300 self-start sm:self-auto">
+                    CIIU: {localChar.identification.codigoCiiu}
+                  </span>
                 )}
               </div>
 
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="font-semibold text-slate-700">Sector Económico</label>
-                  {sectorIsAuto ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
-                      <Sparkles className="w-3 h-3" /> Automático según CIIU
-                    </span>
-                  ) : ciiuMatch ? (
+              {/* Selector / Buscador CIIU Oficial */}
+              <div className="relative">
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Buscar por código (ej. 4923, 4111, 8610) o palabra (ej. transporte, construcción, salud)..."
+                      value={ciiuSearchQuery}
+                      onChange={e => {
+                        setCiiuSearchQuery(e.target.value);
+                        setIsCiiuDropdownOpen(true);
+                      }}
+                      onFocus={() => setIsCiiuDropdownOpen(true)}
+                      className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-300 text-xs font-medium bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                    />
+                  </div>
+                  {isCiiuDropdownOpen && (
                     <button
                       type="button"
-                      onClick={() => handleUpdate(prev => ({
-                        ...prev,
-                        identification: { ...prev.identification, sectorEconomico: ciiuMatch.sector, sectorEditadoManualmente: false }
-                      }))}
-                      className="text-[10px] font-bold text-emerald-700 hover:underline"
+                      onClick={() => setIsCiiuDropdownOpen(false)}
+                      className="px-3 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 bg-white border border-slate-200 rounded-xl"
                     >
-                      ↺ Usar el sugerido por el CIIU
+                      Cerrar
                     </button>
-                  ) : null}
-                </div>
-                <select
-                  value={localChar.identification.sectorEconomico}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: {
-                      ...prev.identification,
-                      sectorEconomico: e.target.value as EconomicSector,
-                      sectorEditadoManualmente: e.target.value !== ciiuMatch?.sector,
-                    }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                >
-                  {ECONOMIC_SECTORS.map(s => (
-                    <option key={s.value} value={s.value}>{s.label}</option>
-                  ))}
-                </select>
-                {localChar.identification.sectorEconomico === 'OTRO' && (
-                  <input
-                    type="text"
-                    value={localChar.identification.sectorOtro ?? ''}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      identification: { ...prev.identification, sectorOtro: e.target.value }
-                    }))}
-                    className="mt-2 w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                    placeholder="Especifica el sector económico"
-                  />
-                )}
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">
-                  Sectores Adicionales <span className="font-normal text-slate-500">(opcional, si la organización también opera en otros sectores)</span>
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(localChar.identification.sectoresAdicionales ?? []).map(sec => (
-                    <span key={sec} className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
-                      {sectorLabel(sec)}
-                      <button
-                        type="button"
-                        onClick={() => handleUpdate(prev => ({
-                          ...prev,
-                          identification: {
-                            ...prev.identification,
-                            sectoresAdicionales: (prev.identification.sectoresAdicionales ?? []).filter(x => x !== sec)
-                          }
-                        }))}
-                        className="w-5 h-5 rounded-full hover:bg-emerald-200 flex items-center justify-center"
-                        aria-label={`Quitar ${sectorLabel(sec)}`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const sec = e.target.value as EconomicSector;
-                      if (!sec) return;
-                      handleUpdate(prev => ({
-                        ...prev,
-                        identification: {
-                          ...prev.identification,
-                          sectoresAdicionales: [...(prev.identification.sectoresAdicionales ?? []), sec]
-                        }
-                      }));
-                    }}
-                    className="bg-white border border-dashed border-emerald-300 rounded-full px-3 py-1.5 text-xs text-emerald-700 font-semibold focus:border-emerald-400 focus:outline-none"
-                  >
-                    <option value="">+ Agregar sector</option>
-                    {ECONOMIC_SECTORS.filter(s =>
-                      s.value !== 'OTRO' &&
-                      s.value !== localChar.identification.sectorEconomico &&
-                      !(localChar.identification.sectoresAdicionales ?? []).includes(s.value)
-                    ).map(s => (
-                      <option key={s.value} value={s.value}>{s.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Actividad Económica Principal</label>
-                <input
-                  type="text"
-                  value={localChar.identification.actividadEconomicaPrincipal}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: { ...prev.identification, actividadEconomicaPrincipal: e.target.value }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                  placeholder="Ej: Transporte terrestre de carga por carretera y almacenamiento"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Representante Legal</label>
-                <input
-                  type="text"
-                  value={localChar.identification.representanteLegal}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    identification: { ...prev.identification, representanteLegal: e.target.value }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                  placeholder="Nombre y apellido"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Ciudad</label>
-                  <input
-                    type="text"
-                    value={localChar.identification.ciudad}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      identification: { ...prev.identification, ciudad: e.target.value }
-                    }))}
-                    className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                    placeholder="Bogotá"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Departamento</label>
-                  <input
-                    type="text"
-                    value={localChar.identification.departamento}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      identification: { ...prev.identification, departamento: e.target.value }
-                    }))}
-                    className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                    placeholder="Cundinamarca"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 2: TAMAÑO DE LA ORGANIZACIÓN Y FUERZA LABORAL
-        ============================================================== */}
-        {activeWizardStep === 2 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-4 h-4 text-emerald-700" />
-                Paso 2: Tamaño y Modalidades de Trabajo
-              </h3>
-              <p className="text-xs text-slate-500">
-                La cantidad de trabajadores y su modalidad de vinculación determinan la escala del SG-SST y responsabilidades legales.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-white border border-slate-200">
-                <label className="font-semibold text-slate-700 block mb-1">Total Trabajadores *</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={localChar.size.totalTrabajadores}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    size: { ...prev.size, totalTrabajadores: Math.max(1, Number(e.target.value)) }
-                  }))}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-900 font-bold text-base focus:border-emerald-400 focus:outline-none"
-                />
-                <span className="text-[10px] text-slate-500 mt-1 block">Plantilla global activa</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-white border border-slate-200">
-                <label className="font-semibold text-slate-700 block mb-1">Trabajadores Directos</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={localChar.size.trabajadoresDirectos}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    size: { ...prev.size, trabajadoresDirectos: Number(e.target.value) }
-                  }))}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-semibold focus:border-emerald-400 focus:outline-none"
-                />
-                <span className="text-[10px] text-slate-500 mt-1 block">Nómina directa</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-white border border-slate-200">
-                <label className="font-semibold text-slate-700 block mb-1">Contratistas / Terceros</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={localChar.size.contratistas}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    size: { ...prev.size, contratistas: Number(e.target.value) }
-                  }))}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-semibold focus:border-emerald-400 focus:outline-none"
-                />
-                <span className="text-[10px] text-slate-500 mt-1 block">Prestación de servicios</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-white border border-slate-200">
-                <label className="font-semibold text-slate-700 block mb-1">Aprendices / SENA</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={localChar.size.aprendicesPracticantes}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    size: { ...prev.size, aprendicesPracticantes: Number(e.target.value) }
-                  }))}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-slate-800 font-semibold focus:border-emerald-400 focus:outline-none"
-                />
-                <span className="text-[10px] text-slate-500 mt-1 block">Practicantes formativos</span>
-              </div>
-            </div>
-
-            {/* Work Modality Switches */}
-            <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
-              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-                Características de la Jornada y Modalidades
-              </span>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localChar.size.tieneTurnos}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      size: { ...prev.size, tieneTurnos: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-600 rounded"
-                  />
-                  <div>
-                    <span className="font-semibold text-slate-800 block">¿Opera por Turnos?</span>
-                    <span className="text-[10px] text-slate-500">Rotativos o continuos</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localChar.size.tieneTrabajoNocturno}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      size: { ...prev.size, tieneTrabajoNocturno: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-600 rounded"
-                  />
-                  <div>
-                    <span className="font-semibold text-slate-800 block">¿Tiene Trabajo Nocturno?</span>
-                    <span className="text-[10px] text-slate-500">Entre 21:00 y 06:00</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localChar.size.tieneTrabajadoresRemotos}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      size: { ...prev.size, tieneTrabajadoresRemotos: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-600 rounded"
-                  />
-                  <div>
-                    <span className="font-semibold text-slate-800 block">¿Trabajadores Remotos?</span>
-                    <span className="text-[10px] text-slate-500">Home office / Teletrabajo</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localChar.size.tieneTrabajadoresHibridos}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      size: { ...prev.size, tieneTrabajadoresHibridos: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-600 rounded"
-                  />
-                  <div>
-                    <span className="font-semibold text-slate-800 block">¿Personal Híbrido?</span>
-                    <span className="text-[10px] text-slate-500">Alternancia sede/casa</span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localChar.size.tieneTrabajadoresEnCampo}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      size: { ...prev.size, tieneTrabajadoresEnCampo: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-600 rounded"
-                  />
-                  <div>
-                    <span className="font-semibold text-slate-800 block">¿Personal en Campo?</span>
-                    <span className="text-[10px] text-slate-500">Obras, clientes, vías</span>
-                  </div>
-                </label>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 3: SEDES Y CENTROS DE TRABAJO (Multi-Sede Dinámica)
-        ============================================================== */}
-        {activeWizardStep === 3 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-emerald-700" />
-                  Paso 3: Caracterización Multi-Sede y Centros de Trabajo
-                </h3>
-                <p className="text-xs text-slate-500">
-                  No se asume que todas las sedes tienen las mismas condiciones. Cada sede tiene características individuales.
-                </p>
-              </div>
-              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded border border-emerald-200">
-                {localChar.sites.length} Sede(s) Activas
-              </span>
-            </div>
-
-            {/* Sites List */}
-            <div className="space-y-3">
-              {localChar.sites.map((site, index) => (
-                <div key={site.id} className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 font-bold flex items-center justify-center text-[10px] border border-emerald-200">
-                        {index + 1}
-                      </span>
-                      <span className="font-bold text-slate-900 text-xs">{site.nombre}</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
-                        {SITE_TYPES.find(t => t.value === site.tipoSede)?.label ?? site.tipoSede}
-                      </span>
-                    </div>
-                    {localChar.sites.length > 1 && (
-                      <button
-                        onClick={() => handleRemoveSite(site.id)}
-                        className="text-rose-700 hover:text-rose-700 p-1 rounded hover:bg-rose-50"
-                        title="Eliminar sede"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-slate-500 text-[11px]">
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Ubicación & Ciudad</span>
-                      <span className="text-slate-800">
-                        {[site.ubicacion, [site.ciudad, site.departamento].filter(Boolean).join(', ')].filter(Boolean).join(' • ')}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Trabajadores Asignados</span>
-                      <span className="text-slate-800 font-bold">{site.numeroTrabajadores} Colaboradores</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px]">Jornada & Horario</span>
-                      <span className="text-slate-800">{site.horario}</span>
-                    </div>
-                  </div>
-
-                  {site.caracteristicasParticulares && (
-                    <div className="p-2 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-700">
-                      <span className="text-[10px] text-emerald-700 font-semibold block">Particularidades de esta sede:</span>
-                      {site.caracteristicasParticulares}
-                    </div>
                   )}
                 </div>
-              ))}
-            </div>
 
-            {/* Add Site Panel */}
-            <div className="p-4 sm:p-5 rounded-xl bg-emerald-50/40 border border-emerald-100 space-y-4 text-xs">
-              <span className="text-sm font-bold text-emerald-700 flex items-center gap-1.5">
-                <Plus className="w-4 h-4" />
-                Agregar Nueva Sede o Centro de Trabajo
-              </span>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <label className="block">
-                  <span className="font-semibold text-slate-700 block mb-1">Nombre de la sede *</span>
-                  <input
-                    type="text"
-                    value={newSite.nombre}
-                    onChange={(e) => editSite(f => ({ ...f, nombre: e.target.value }))}
-                    className={siteInputCls}
-                    placeholder="Ej: Bodega Funza"
-                  />
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700 block mb-1">Tipo de sede</span>
-                  <select
-                    value={newSite.tipoSede}
-                    onChange={(e) => editSite(f => ({ ...f, tipoSede: e.target.value as SiteType }))}
-                    className={siteInputCls}
-                  >
-                    {SITE_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700 block mb-1">Número de trabajadores *</span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={newSite.trabajadores || ''}
-                    onChange={(e) => editSite(f => ({ ...f, trabajadores: Number(e.target.value) }))}
-                    className={`${siteInputCls} font-bold`}
-                    placeholder="Ej: 25"
-                  />
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700 block mb-1">Ciudad / Municipio *</span>
-                  <input
-                    type="text"
-                    value={newSite.ciudad}
-                    onChange={(e) => editSite(f => ({ ...f, ciudad: e.target.value }))}
-                    className={siteInputCls}
-                    placeholder="Ej: Funza"
-                  />
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700 block mb-1">Departamento</span>
-                  <input
-                    type="text"
-                    value={newSite.departamento}
-                    onChange={(e) => editSite(f => ({ ...f, departamento: e.target.value }))}
-                    className={siteInputCls}
-                    placeholder="Ej: Cundinamarca"
-                  />
-                </label>
-                <label className="block">
-                  <span className="font-semibold text-slate-700 block mb-1">Dirección</span>
-                  <input
-                    type="text"
-                    value={newSite.direccion}
-                    onChange={(e) => editSite(f => ({ ...f, direccion: e.target.value }))}
-                    className={siteInputCls}
-                    placeholder="Ej: Km 2 vía Siberia"
-                  />
-                </label>
-              </div>
-
-              <div>
-                <span className="font-semibold text-slate-700 block mb-1.5">¿En qué jornada trabaja esta sede? *</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                  {WORK_SHIFTS.map(w => {
-                    const selected = newSite.jornada === w.value;
-                    return (
-                      <button
-                        key={w.value}
-                        type="button"
-                        onClick={() => editSite(f => ({ ...f, jornada: w.value }))}
-                        className={`text-left p-2.5 rounded-lg border transition-all ${
-                          selected
-                            ? 'bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                            : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-300'
-                        }`}
-                      >
-                        <span className="block font-bold">{w.label}</span>
-                        <span className={`block text-[10px] mt-0.5 ${selected ? 'text-emerald-50' : 'text-slate-500'}`}>{w.hint}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {WORK_SHIFTS.find(w => w.value === newSite.jornada)?.askHours && (
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <span className="text-slate-600">Horario (opcional):</span>
-                    <input
-                      type="time"
-                      value={newSite.horaInicio}
-                      onChange={(e) => editSite(f => ({ ...f, horaInicio: e.target.value }))}
-                      className="bg-white border border-slate-300 rounded-lg p-2 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                    />
-                    <span className="text-slate-500">a</span>
-                    <input
-                      type="time"
-                      value={newSite.horaFin}
-                      onChange={(e) => editSite(f => ({ ...f, horaFin: e.target.value }))}
-                      className="bg-white border border-slate-300 rounded-lg p-2 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                    />
-                  </div>
-                )}
-                {newSite.jornada === 'OTRO' && (
-                  <input
-                    type="text"
-                    value={newSite.jornadaOtra}
-                    onChange={(e) => editSite(f => ({ ...f, jornadaOtra: e.target.value }))}
-                    className={`${siteInputCls} mt-2.5`}
-                    placeholder="Describe el horario. Ej: Martes a domingo de 10:00 a 19:00"
-                  />
-                )}
-              </div>
-
-              <label className="block">
-                <span className="font-semibold text-slate-700 block mb-1">Particularidades de la sede (opcional)</span>
-                <input
-                  type="text"
-                  value={newSite.particularidades}
-                  onChange={(e) => editSite(f => ({ ...f, particularidades: e.target.value }))}
-                  className={siteInputCls}
-                  placeholder="Ej: trabajo en alturas, montacargas, almacenamiento de químicos, atención al público…"
-                />
-              </label>
-
-              {newSiteError && (
-                <p className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-rose-700">{newSiteError}</p>
-              )}
-
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleAddSite}
-                  className="flex items-center gap-1.5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-xs shadow-md shadow-emerald-600/20"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Agregar sede
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 4: CARACTERÍSTICAS OPERATIVAS & ACTIVIDADES CRÍTICAS
-        ============================================================== */}
-        {activeWizardStep === 4 && (
-          <div className="space-y-5 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Flame className="w-4 h-4 text-orange-700" />
-                Paso 4: Operación y Actividades de Alto Riesgo
-              </h3>
-              <p className="text-xs text-slate-500">
-                Las actividades de alto riesgo habilitan preguntas y módulos complementarios de seguridad industrial.
-              </p>
-            </div>
-
-            {/* Operational Types */}
-            <div>
-              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block mb-2">
-                Tipos de Operación Desarrollada
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                {[
-                  { key: 'actividadesAdministrativas', label: 'Administrativas' },
-                  { key: 'actividadesOperativas', label: 'Operativas' },
-                  { key: 'actividadesProductivas', label: 'Productivas / Fabriles' },
-                  { key: 'actividadesLogisticas', label: 'Logística / Almacén' },
-                  { key: 'actividadesMantenimiento', label: 'Mantenimiento' },
-                  { key: 'trabajoEnCampo', label: 'Trabajo en Campo' },
-                  { key: 'trabajoViaPublica', label: 'Trabajo en Vía Pública' },
-                  { key: 'transporte', label: 'Transporte / Carga' }
-                ].map(({ key, label }) => (
-                  <label key={key} className="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={(localChar.operational as any)[key]}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        operational: { ...prev.operational, [key]: e.target.checked }
-                      }))}
-                      className="w-3.5 h-3.5 accent-emerald-600 rounded"
-                    />
-                    <span className="text-slate-700 font-medium text-[11px]">{label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* High Risk Conditional Blocks */}
-            <div className="space-y-3 pt-2 border-t border-slate-200">
-              <span className="text-xs font-bold text-rose-700 uppercase tracking-wider block">
-                Actividades Críticas / Alto Riesgo (Condicionales)
-              </span>
-
-              {/* Alturas */}
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      id="chk-alturas"
-                      checked={localChar.highRisk.trabajoAlturas}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        highRisk: { ...prev.highRisk, trabajoAlturas: e.target.checked }
-                      }))}
-                      className="w-4 h-4 accent-rose-500 rounded"
-                    />
-                    <label htmlFor="chk-alturas" className="font-bold text-slate-900 text-xs cursor-pointer">
-                      ¿La organización realiza Trabajo en Alturas (≥ 2.0 metros)?
-                    </label>
-                  </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                    localChar.highRisk.trabajoAlturas && alturaEval.estado !== 'NO_APLICA' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {!localChar.highRisk.trabajoAlturas ? 'No Aplica' : alturaEval.estado === 'NO_APLICA' ? 'No aplica Res. 4272/21 (< 2,0 m)' : 'Habilita Res. 4272/21'}
-                  </span>
-                </div>
-
-                {/* Conditional Alturas Form */}
-                {localChar.highRisk.trabajoAlturas && (
-                  <div className="p-3 rounded-lg bg-slate-50 border border-rose-200 space-y-3 text-xs animate-in slide-in-from-top-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-slate-500 block text-[10px]">Frecuencia de Labor</label>
-                        <select
-                          value={localChar.highRisk.detallesAlturas?.frecuencia || 'SEMANAL'}
-                          onChange={(e) => updateAlturas({ frecuencia: e.target.value as AlturasDetails['frecuencia'] })}
-                          className="w-full bg-white border border-slate-300 rounded p-1.5 text-slate-800 mt-0.5"
+                {/* Dropdown de Resultados Oficiales */}
+                {isCiiuDropdownOpen && (
+                  <div className="absolute z-20 left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-white border border-slate-300 rounded-xl shadow-xl divide-y divide-slate-100 animate-in fade-in">
+                    {filteredCiiuList.length === 0 ? (
+                      <div className="p-3 text-xs text-slate-500 text-center">
+                        No se encontraron códigos CIIU para "{ciiuSearchQuery}". Prueba con otra palabra clave.
+                      </div>
+                    ) : (
+                      filteredCiiuList.map(item => (
+                        <div
+                          key={item.code}
+                          onClick={() => handleSelectPrincipalCiiu(item)}
+                          className={`p-3 hover:bg-emerald-50 cursor-pointer transition-colors flex items-start justify-between gap-3 text-xs ${
+                            localChar.identification.codigoCiiu === item.code ? 'bg-emerald-50/80 font-bold' : ''
+                          }`}
                         >
-                          <option value="DIARIA">Diaria</option>
-                          <option value="SEMANAL">Semanal</option>
-                          <option value="MENSUAL">Mensual</option>
-                          <option value="OCASIONAL">Ocasional / Mantenimiento</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="text-slate-500 block text-[10px]">Altura máxima a la que se trabaja (metros)</label>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={alturaTexto}
-                          onChange={(e) => {
-                            setAlturaTexto(e.target.value);
-                            updateAlturas({ alturaMaximaMetros: parseAltura(e.target.value) });
-                          }}
-                          className="w-full bg-white border border-slate-300 rounded p-1.5 text-slate-800 mt-0.5 font-bold"
-                          placeholder="Ej: 8,5"
-                        />
-                      </div>
-                    </div>
-
-                    {alturaEval.estado === 'SIN_DATO' && (
-                      <p className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-slate-600">
-                        Indica la altura máxima para validar si aplica la Resolución 4272 de 2021 y si se requiere coordinador de trabajo en alturas.
-                      </p>
-                    )}
-                    {alturaEval.estado === 'APLICA' && (
-                      <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2.5 text-amber-900">
-                        <p className="font-bold flex items-center gap-1.5">
-                          <CheckCircle2 className="w-4 h-4 text-amber-600" />
-                          Sí requiere Coordinador de Trabajo en Alturas
-                        </p>
-                        <p className="mt-1">
-                          La altura declarada ({formatoAltura(alturaEval.altura)}) es igual o mayor a 2,0 m, por lo que aplica la Resolución 4272 de 2021.
-                          Además se requiere: trabajadores con certificado de competencia en alturas, programa de prevención y protección contra caídas,
-                          permisos de trabajo e inspección periódica de equipos y puntos de anclaje.
-                        </p>
-                      </div>
-                    )}
-                    {alturaEval.estado === 'NO_APLICA' && (
-                      <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-emerald-900">
-                        <p className="font-bold flex items-center gap-1.5">
-                          <XCircle className="w-4 h-4 text-emerald-600" />
-                          No requiere Coordinador de Trabajo en Alturas
-                        </p>
-                        <p className="mt-1">
-                          La altura declarada ({formatoAltura(alturaEval.altura)}) es menor a 2,0 m: no se considera trabajo en alturas según la
-                          Resolución 4272 de 2021. El riesgo de caída se gestiona en la matriz de peligros con medidas de prevención generales.
-                        </p>
-                      </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-black text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded text-[11px]">
+                                {item.code}
+                              </span>
+                              <span className="font-bold text-slate-900">{item.description}</span>
+                            </div>
+                            <span className="text-[10px] text-slate-500 block mt-0.5">
+                              Sección {item.section}: {item.sectionName}
+                            </span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 shrink-0">
+                            Riesgo sugerido: {item.defaultRisk}
+                          </span>
+                        </div>
+                      ))
                     )}
                   </div>
                 )}
               </div>
 
-              {/* Trabajo en Caliente */}
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      id="chk-caliente"
-                      checked={!!localChar.highRisk.trabajoCaliente}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        highRisk: { ...prev.highRisk, trabajoCaliente: e.target.checked }
-                      }))}
-                      className="w-4 h-4 accent-orange-500 rounded"
-                    />
-                    <label htmlFor="chk-caliente" className="font-bold text-slate-900 text-xs cursor-pointer">
-                      ¿Realiza trabajos en caliente (soldadura, corte, esmerilado o llama abierta)?
-                    </label>
-                  </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                    localChar.highRisk.trabajoCaliente ? 'bg-orange-50 text-orange-700 border border-orange-200' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {localChar.highRisk.trabajoCaliente ? 'Habilita Permiso de Trabajo en Caliente' : 'No Aplica'}
+              {/* Actividad Principal Actual */}
+              <div className="p-3 rounded-lg bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    Actividad Principal Registrada:
                   </span>
-                </div>
-
-                {localChar.highRisk.trabajoCaliente && (
-                  <div className="p-3 rounded-lg bg-slate-50 border border-orange-200 space-y-2 text-xs animate-in slide-in-from-top-2">
-                    <span className="text-slate-500 block text-[10px]">¿Qué tipo de trabajos en caliente realiza? (puedes marcar varios)</span>
-                    <div className="flex flex-wrap gap-2">
-                      {HOT_WORK_TYPES.map(tipo => {
-                        const tipos = localChar.highRisk.detallesCaliente?.tipos ?? [];
-                        const selected = tipos.includes(tipo);
-                        return (
-                          <button
-                            key={tipo}
-                            type="button"
-                            onClick={() => handleUpdate(prev => {
-                              const actuales = prev.highRisk.detallesCaliente?.tipos ?? [];
-                              return {
-                                ...prev,
-                                highRisk: {
-                                  ...prev.highRisk,
-                                  detallesCaliente: { tipos: selected ? actuales.filter(t => t !== tipo) : [...actuales, tipo] }
-                                }
-                              };
-                            })}
-                            className={`px-3 py-1.5 rounded-full border font-semibold transition-all ${
-                              selected ? 'bg-orange-500 border-orange-500 text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-orange-300'
-                            }`}
-                          >
-                            {tipo}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[11px] text-orange-800">
-                      Requiere permiso de trabajo en caliente, vigía de fuego, retiro o protección de materiales combustibles, extintores
-                      disponibles y EPP específico (careta, guantes y ropa ignífuga).
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Espacios Confinados */}
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      id="chk-confinados"
-                      checked={localChar.highRisk.espaciosConfinados}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        highRisk: { ...prev.highRisk, espaciosConfinados: e.target.checked }
-                      }))}
-                      className="w-4 h-4 accent-rose-500 rounded"
-                    />
-                    <label htmlFor="chk-confinados" className="font-bold text-slate-900 text-xs cursor-pointer">
-                      ¿Realiza Trabajo en Espacios Confinados (Tanques, silos, cámaras)?
-                    </label>
-                  </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                    localChar.highRisk.espaciosConfinados ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {localChar.highRisk.espaciosConfinados ? 'Habilita Res. 0491/20' : 'No Aplica'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Sustancias Químicas (SGA) */}
-              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      id="chk-quimicos"
-                      checked={localChar.highRisk.manejoSustanciasQuimicas}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        highRisk: { ...prev.highRisk, manejoSustanciasQuimicas: e.target.checked }
-                      }))}
-                      className="w-4 h-4 accent-amber-500 rounded"
-                    />
-                    <label htmlFor="chk-quimicos" className="font-bold text-slate-900 text-xs cursor-pointer">
-                      ¿Manipula o almacena sustancias químicas en la operación?
-                    </label>
-                  </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                    localChar.highRisk.manejoSustanciasQuimicas ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-slate-100 text-slate-500'
-                  }`}>
-                    {localChar.highRisk.manejoSustanciasQuimicas ? 'Habilita SGA Dec. 1496' : 'No Aplica'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 5: SEGURIDAD Y SALUD EN EL TRABAJO (SG-SST)
-        ============================================================== */}
-        {activeWizardStep === 5 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <HardHat className="w-4 h-4 text-orange-700" />
-                Paso 5: Variables de Seguridad y Salud en el Trabajo
-              </h3>
-              <p className="text-xs text-slate-500">
-                Cruce de variables normativas según Decreto 1072 de 2015 y Resolución 0312 de 2019.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Clase de Riesgo ARL Principal *</label>
-                <select
-                  value={localChar.sst.claseRiesgoArl}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    sst: { ...prev.sst, claseRiesgoArl: Number(e.target.value) as any }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 font-bold focus:border-emerald-400 focus:outline-none"
-                >
-                  <option value={1}>Clase I (Riesgo Mínimo - Oficinas, Consultoría, Educación)</option>
-                  <option value={2}>Clase II (Riesgo Bajo - Comercio, Almacenes, Confecciones)</option>
-                  <option value={3}>Clase III (Riesgo Medio - Talleres, Fabricación Ligera)</option>
-                  <option value={4}>Clase IV (Riesgo Alto - Transporte, Carga, Manufactura Pesada)</option>
-                  <option value={5}>Clase V (Riesgo Máximo - Minería, Construcción, Fundición)</option>
-                </select>
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  Si la empresa tiene centros de trabajo con distinta clase de riesgo, selecciona la más alta.
-                </span>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Comité Paritario o Vigía SST</label>
-                <select
-                  value={localChar.sst.tieneCopasstOVigia}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    sst: { ...prev.sst, tieneCopasstOVigia: e.target.value as any }
-                  }))}
-                  className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:border-emerald-400 focus:outline-none"
-                >
-                  <option value="COPASST">COPASST Conformado (10 o más trabajadores)</option>
-                  <option value="VIGIA">Vigía SST Designado (menos de 10 trabajadores)</option>
-                  <option value="NINGUNO">Pendiente de conformación</option>
-                </select>
-                <span className={`text-[10px] mt-1 block ${
-                  localChar.sst.tieneCopasstOVigia !== 'NINGUNO' && localChar.sst.tieneCopasstOVigia !== copasstRequerido ? 'text-amber-700 font-semibold' : 'text-slate-500'
-                }`}>
-                  Con {localChar.size.totalTrabajadores} trabajadores corresponde {copasstRequerido === 'COPASST' ? 'conformar COPASST' : 'designar Vigía SST'} (Res. 2013 de 1986 · Dec. 1072 de 2015).
-                </span>
-              </div>
-
-              {/* Calculated SST Standards (Res. 0312/2019) */}
-              <div className="sm:col-span-2 p-4 rounded-xl bg-gradient-to-r from-orange-50 to-emerald-50 border border-orange-200 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] text-orange-700 font-bold uppercase block">
-                      Estándares Mínimos que aplican (Res. 0312 de 2019)
+                  <div className="text-xs font-bold text-slate-800">
+                    <span className="text-emerald-700 font-mono font-black mr-2">
+                      {localChar.identification.codigoCiiu || 'Sin código'}
                     </span>
-                    <div className="text-base font-black text-slate-900 mt-0.5">
-                      {sstExplicacion.count} Estándares Mínimos Obligatorios
-                    </div>
-                    <span className="text-[11px] text-slate-600 block">{sstExplicacion.reason}</span>
+                    {localChar.identification.actividadEconomicaPrincipal || 'Selecciona un código CIIU arriba'}
                   </div>
-                  <span className="self-start sm:self-center px-3 py-1 rounded-full text-xs font-bold bg-orange-100 text-orange-700 border border-orange-200 whitespace-nowrap">
-                    {sstExplicacion.article}
-                  </span>
+                </div>
+                <div className="text-xs text-slate-600 bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
+                  Sector: <strong>{sectorLabel(localChar.identification.sectorEconomico)}</strong>
+                </div>
+              </div>
+
+              {/* Actividades Secundarias (Diferenciación Principal vs Secundarias) */}
+              <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-slate-800 block">
+                      Actividades Económicas Secundarias
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Permite registrar varias actividades económicas secundarias si tu empresa opera en múltiples ramas.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingSecondaryCiiu(!isAddingSecondaryCiiu)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Agregar actividad secundaria</span>
+                  </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    { count: 7, rule: '10 o menos trabajadores · Riesgo I, II o III', article: 'Art. 3' },
-                    { count: 21, rule: '11 a 50 trabajadores · Riesgo I, II o III', article: 'Art. 9' },
-                    { count: 60, rule: 'Más de 50 trabajadores, o riesgo IV o V', article: 'Art. 16' },
-                  ].map(tier => {
-                    const active = tier.count === sstExplicacion.count;
-                    return (
-                      <div
-                        key={tier.count}
-                        className={`p-2.5 rounded-lg border text-[11px] ${
-                          active ? 'bg-white border-emerald-400 ring-2 ring-emerald-100' : 'bg-white/50 border-slate-200 text-slate-400'
-                        }`}
+                {/* Buscador de Actividades Secundarias */}
+                {isAddingSecondaryCiiu && (
+                  <div className="p-3 rounded-xl bg-white border border-emerald-200 shadow-xs space-y-2 animate-in fade-in">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-700">Seleccionar código CIIU secundario:</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingSecondaryCiiu(false)}
+                        className="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer"
                       >
-                        <span className={`block font-black text-sm ${active ? 'text-emerald-700' : ''}`}>
-                          {tier.count} estándares {active && '✓'}
-                        </span>
-                        <span className={active ? 'text-slate-700' : ''}>{tier.rule}</span>
-                        <span className="block text-[10px] mt-0.5">{tier.article}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                        Cancelar
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Buscar actividad secundaria por código o palabra..."
+                      value={secondarySearchQuery}
+                      onChange={e => setSecondarySearchQuery(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-300 text-xs outline-none focus:border-emerald-600"
+                    />
+                    <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">
+                      {filteredSecondaryList.map(item => (
+                        <div
+                          key={item.code}
+                          onClick={() => handleAddSecondaryCiiu(item)}
+                          className="p-2 hover:bg-emerald-50 cursor-pointer text-xs flex items-center justify-between"
+                        >
+                          <div>
+                            <span className="font-mono font-bold text-emerald-800 mr-2">{item.code}</span>
+                            <span className="text-slate-800">{item.description}</span>
+                          </div>
+                          <span className="text-[10px] text-emerald-700 font-bold">+ Agregar</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-                {localChar.identification.sectorEconomico === 'AGROPECUARIO' && sstExplicacion.count === 7 && (
-                  <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                    Si la organización es una unidad de producción agropecuaria con 10 o menos trabajadores permanentes y riesgo I, II o III,
-                    aplican 3 estándares mínimos (Res. 0312 de 2019, Capítulo II). Valídalo con el asesor de AGAE.
+                {/* Lista de Actividades Secundarias Registradas */}
+                {(localChar.identification.actividadesCiiu || []).filter(a => !a.isPrincipal).length > 0 ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {(localChar.identification.actividadesCiiu || [])
+                      .filter(a => !a.isPrincipal)
+                      .map(act => (
+                        <span
+                          key={act.code}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-700 shadow-2xs"
+                        >
+                          <span className="font-mono font-bold text-slate-900">{act.code}</span>
+                          <span className="truncate max-w-[200px]" title={act.description}>{act.description}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSecondaryCiiu(act.code)}
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer ml-1"
+                            title="Eliminar actividad secundaria"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">
+                    Sin actividades secundarias adicionales (aplica solo la actividad principal).
                   </p>
                 )}
               </div>
             </div>
-          </div>
-        )}
 
-        {/* ==============================================================
-            PASO 6: CARACTERIZACIÓN AMBIENTAL (Flujo Condicional)
-        ============================================================== */}
-        {activeWizardStep === 6 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Leaf className="w-4 h-4 text-emerald-700" />
-                Paso 6: Gestión Ambiental Integral (Flujo Condicional Inteligente)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Las preguntas de residuos peligrosos, vertimientos y emisiones aparecen únicamente si la empresa declara generarlos.
-              </p>
-            </div>
-
-            {/* Conditional RESPEL Section */}
-            <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    id="chk-respel"
-                    checked={localChar.environmental.generaResiduosPeligrosos}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      environmental: { ...prev.environmental, generaResiduosPeligrosos: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-500 rounded"
-                  />
-                  <label htmlFor="chk-respel" className="font-bold text-slate-900 cursor-pointer">
-                    ¿La organización genera Residuos Peligrosos (RESPEL)?
+            {/* Clase de Riesgo de la ARL (I a V) */}
+            <div className="space-y-2 md:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <div>
+                  <label className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                    <span>Clase de Riesgo de la ARL (Decreto 1072/15 y Res. 0312/19)</span>
+                    <span className="text-rose-500">*</span>
                   </label>
+                  <p className="text-[11px] text-slate-500">
+                    Determina directamente si aplican 7, 21 o 60 estándares mínimos en SG-SST.
+                  </p>
                 </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                  localChar.environmental.generaResiduosPeligrosos 
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                    : 'bg-slate-100 text-slate-500'
-                }`}>
-                  {localChar.environmental.generaResiduosPeligrosos ? 'BLOQUE HABILITADO' : 'OCULTO'}
+                <span className="text-xs font-bold text-orange-700 bg-orange-50 px-2.5 py-1 rounded-md border border-orange-200 self-start sm:self-auto">
+                  Clase {['I', 'II', 'III', 'IV', 'V'][(localChar.sst.claseRiesgoArl || 1) - 1]} Seleccionada
                 </span>
               </div>
 
-              {/* Conditional Nested RESPEL Form */}
-              {localChar.environmental.generaResiduosPeligrosos && (
-                <div className="p-3.5 rounded-lg bg-slate-50 border border-emerald-200 space-y-3 animate-in slide-in-from-top-2">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-slate-700 block mb-1">Volumen Estimado (kg/mes) *</label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={localChar.environmental.detallesRespel?.volumenKgMes || 100}
-                        onChange={(e) => handleUpdate(prev => ({
-                          ...prev,
-                          environmental: {
-                            ...prev.environmental,
-                            detallesRespel: {
-                              ...prev.environmental.detallesRespel!,
-                              volumenKgMes: Number(e.target.value)
-                            }
-                          }
-                        }))}
-                        className="w-full bg-white border border-slate-300 rounded p-2 text-slate-900 font-bold"
-                      />
-                      <span className="text-[10px] text-slate-500 mt-1 block">
-                        {(localChar.environmental.detallesRespel?.volumenKgMes || 0) >= 100 
-                          ? 'Clasifica como Mediano / Gran Generador (Reporte RUA obligatorio)' 
-                          : 'Clasifica como Pequeño Generador'}
-                      </span>
-                    </div>
-
-                    <div>
-                      <label className="text-slate-700 block mb-1">Gestor Ambiental Autorizado</label>
-                      <input
-                        type="text"
-                        value={localChar.environmental.detallesRespel?.gestorAutorizado || ''}
-                        onChange={(e) => handleUpdate(prev => ({
-                          ...prev,
-                          environmental: {
-                            ...prev.environmental,
-                            detallesRespel: {
-                              ...prev.environmental.detallesRespel!,
-                              gestorAutorizado: e.target.value
-                            }
-                          }
-                        }))}
-                        className="w-full bg-white border border-slate-300 rounded p-2 text-slate-800"
-                        placeholder="Nombre del gestor con licencia"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 pt-2 text-[11px] text-slate-700">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={localChar.environmental.detallesRespel?.diquesContencion}
-                        onChange={(e) => handleUpdate(prev => ({
-                          ...prev,
-                          environmental: {
-                            ...prev.environmental,
-                            detallesRespel: {
-                              ...prev.environmental.detallesRespel!,
-                              diquesContencion: e.target.checked
-                            }
-                          }
-                        }))}
-                        className="w-3.5 h-3.5 accent-emerald-500 rounded"
-                      />
-                      <span>Cuenta con Diques de Contención (110%)</span>
-                    </label>
-
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={localChar.environmental.detallesRespel?.cuentaConCertificadosDisposicion}
-                        onChange={(e) => handleUpdate(prev => ({
-                          ...prev,
-                          environmental: {
-                            ...prev.environmental,
-                            detallesRespel: {
-                              ...prev.environmental.detallesRespel!,
-                              cuentaConCertificadosDisposicion: e.target.checked
-                            }
-                          }
-                        }))}
-                        className="w-3.5 h-3.5 accent-emerald-500 rounded"
-                      />
-                      <span>Exige Certificados de Disposición Final</span>
-                    </label>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Conditional Vertimientos Section */}
-            <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="checkbox"
-                    id="chk-vertimientos"
-                    checked={localChar.environmental.generaVertimientos}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      environmental: { ...prev.environmental, generaVertimientos: e.target.checked }
-                    }))}
-                    className="w-4 h-4 accent-emerald-500 rounded"
-                  />
-                  <label htmlFor="chk-vertimientos" className="font-bold text-slate-900 cursor-pointer">
-                    ¿Genera Vertimientos No Domésticos / Industriales?
-                  </label>
-                </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                  localChar.environmental.generaVertimientos 
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' 
-                    : 'bg-slate-100 text-slate-500'
-                }`}>
-                  {localChar.environmental.generaVertimientos ? 'BLOQUE HABILITADO' : 'OCULTO'}
-                </span>
-              </div>
-
-              {localChar.environmental.generaVertimientos && (
-                <div className="p-3 rounded-lg bg-slate-50 border border-emerald-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs animate-in slide-in-from-top-2">
-                  <div>
-                    <label className="text-slate-500 block mb-1">Tipo de Vertimiento</label>
-                    <select
-                      value={localChar.environmental.detallesVertimientos?.tipoVertimiento || 'NO_DOMESTICO_INDUSTRIAL'}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        environmental: {
-                          ...prev.environmental,
-                          detallesVertimientos: {
-                            tipoVertimiento: e.target.value as any,
-                            trampaGrasasOPlanta: true,
-                            requierePermisoVertimientos: true,
-                            cuentaConPermisoVertimientos: true
-                          }
-                        }
-                      }))}
-                      className="w-full bg-white border border-slate-300 rounded p-2 text-slate-800"
-                    >
-                      <option value="NO_DOMESTICO_INDUSTRIAL">Industrial / Lavado de Vehículos</option>
-                      <option value="MIXTO">Mixto (Doméstico + Operacional)</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center">
-                    <span className="text-[11px] text-slate-700">
-                      ✓ Aplica Resolución 0631 de 2015 y monitoreo periódico de vertimientos.
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Other Environmental Switches */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              {[
-                { key: 'generaRaee', label: '¿Genera RAEE (Electrónicos)?' },
-                { key: 'generaManejaBaterias', label: '¿Maneja Baterías?' },
-                { key: 'generaAceitesUsados', label: '¿Aceites Lubricantes Usados?' },
-                { key: 'utilizaCombustibles', label: '¿Usa Combustibles (Diesel/Gas)?' },
-                { key: 'generaRuidoAmbiental', label: '¿Genera Ruido en Operación?' },
-                { key: 'tieneAlmacenamientoResiduos', label: '¿Centro de Acopio de Residuos?' },
-                { key: 'tieneRegistrosReportesAmbientales', label: '¿Reporte RUA ante la CAR?' },
-                { key: 'tienePermisosAmbientales', label: '¿Tiene Permisos Ambientales?' }
-              ].map(({ key, label }) => (
-                <label key={key} className="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={(localChar.environmental as any)[key]}
-                    onChange={(e) => handleUpdate(prev => ({
-                      ...prev,
-                      environmental: { ...prev.environmental, [key]: e.target.checked }
-                    }))}
-                    className="w-3.5 h-3.5 accent-emerald-500 rounded"
-                  />
-                  <span className="text-slate-700 font-medium text-[11px]">{label}</span>
-                </label>
-              ))}
-            </div>
-
-            {/* Huella de carbono: validated with the client, not automatic */}
-            <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
-              <div>
-                <span className="font-bold text-slate-900 block">¿La organización necesita medir su huella de carbono?</span>
-                <span className="text-[11px] text-slate-500">
-                  No es una obligación legal general. Se mide cuando lo exigen clientes, licitaciones o casa matriz, o por compromisos de sostenibilidad.
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                {HUELLA_OPTIONS.map(opt => {
-                  const selected = localChar.environmental.necesitaHuellaCarbono === opt.value;
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 pt-1">
+                {[
+                  { level: 1, roman: 'I', label: 'Mínimo', desc: 'Comercio, oficinas, servicios, educación' },
+                  { level: 2, roman: 'II', label: 'Bajo', desc: 'Almacenes, confección, laboratorios' },
+                  { level: 3, roman: 'III', label: 'Medio', desc: 'Manufactura ligera, alimentos, talleres' },
+                  { level: 4, roman: 'IV', label: 'Alto', desc: 'Transporte, químicos, metalmecánica' },
+                  { level: 5, roman: 'V', label: 'Máximo', desc: 'Construcción, minería, hidrocarburos' }
+                ].map(r => {
+                  const isSelected = (localChar.sst.claseRiesgoArl || 1) === r.level;
                   return (
                     <button
-                      key={opt.value}
+                      key={r.level}
                       type="button"
                       onClick={() => handleUpdate(prev => ({
                         ...prev,
-                        environmental: { ...prev.environmental, necesitaHuellaCarbono: opt.value }
+                        sst: { ...prev.sst, claseRiesgoArl: r.level as any }
                       }))}
-                      className={`text-left p-2.5 rounded-lg border transition-all ${
-                        selected ? 'bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/20' : 'bg-white border-slate-200 text-slate-700 hover:border-emerald-300'
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-md shadow-emerald-600/20 ring-2 ring-emerald-500/20'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300 hover:bg-slate-50'
                       }`}
                     >
-                      <span className="block font-bold">{opt.label}</span>
-                      <span className={`block text-[10px] mt-0.5 ${selected ? 'text-emerald-50' : 'text-slate-500'}`}>{opt.hint}</span>
+                      <div className="flex items-center justify-between">
+                        <span className={`font-mono font-black text-sm ${isSelected ? 'text-white' : 'text-slate-900'}`}>
+                          Clase {r.roman}
+                        </span>
+                        <span className={`text-[9px] font-bold uppercase px-1.5 py-0.2 rounded ${
+                          isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}>
+                          {r.label}
+                        </span>
+                      </div>
+                      <p className={`text-[10px] leading-tight mt-1 line-clamp-2 ${isSelected ? 'text-emerald-100' : 'text-slate-500'}`}>
+                        {r.desc}
+                      </p>
                     </button>
                   );
                 })}
               </div>
-              <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                La calculadora de huella de carbono (con informe PDF de emisiones) se incluye sin costo con Gestión Ambiental + otro módulo o con ISO 14001. También se puede contratar sola.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 7: SEGURIDAD VIAL / PESV (Gatekeeper Condicional)
-        ============================================================== */}
-        {activeWizardStep === 7 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Car className="w-4 h-4 text-sky-700" />
-                Paso 7: Caracterización de Seguridad Vial / PESV (Resolución 40595)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Pregunta compuerta: Si la empresa no utiliza vehículos, NO se muestran las preguntas de flota ni aplica PESV.
-              </p>
             </div>
 
-            {/* The Gatekeeper Toggle */}
-            <div className={`p-4 rounded-xl border transition-all ${
-              localChar.pesv.utilizaVehiculosParaActividades 
-                ? 'bg-sky-50 border-sky-200' 
-                : 'bg-white border-slate-200'
-            }`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
+            {/* Número de Trabajadores */}
+            <div className="space-y-2 md:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <label className="text-xs font-black text-slate-900 block">
+                    Número Total de Trabajadores (Fuerza Laboral)
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    Incluye colaboradores directos, temporales y contratistas permanentes.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
                   <input
-                    type="checkbox"
-                    id="gatekeeper-pesv"
-                    checked={localChar.pesv.utilizaVehiculosParaActividades}
-                    onChange={(e) => handleUpdate(prev => ({
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={localChar.size.totalTrabajadores || ''}
+                    onChange={e => {
+                      const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+                      handleUpdate(prev => ({
+                        ...prev,
+                        size: {
+                          ...prev.size,
+                          totalTrabajadores: val,
+                          trabajadoresDirectos: Math.round(val * 0.8)
+                        }
+                      }));
+                    }}
+                    className="w-28 px-3 py-1.5 text-base font-black text-center text-emerald-800 bg-white rounded-lg border-2 border-emerald-300 outline-none font-mono"
+                  />
+                  <span className="text-xs font-bold text-slate-600">personas</span>
+                </div>
+              </div>
+
+              {/* Botones de Rango Rápido */}
+              <div className="flex flex-wrap gap-2 pt-1">
+                {[
+                  { label: '1 a 10 (Microempresa · 7 Est.)', val: 7 },
+                  { label: '11 a 50 (Pequeña · 21 Est.)', val: 25 },
+                  { label: '51 a 200 (Mediana · 60 Est.)', val: 85 },
+                  { label: 'Más de 200 (Grande · 60 Est.)', val: 240 }
+                ].map(rango => (
+                  <button
+                    key={rango.val}
+                    type="button"
+                    onClick={() => handleUpdate(prev => ({
                       ...prev,
-                      pesv: {
-                        ...prev.pesv,
-                        utilizaVehiculosParaActividades: e.target.checked,
-                        detallesPesv: e.target.checked ? (prev.pesv.detallesPesv || {
-                          misionOrganizacional: 'TRANSPORTE_BIENES_PERSONAS',
-                          numeroVehiculosTotal: 10,
-                          vehiculosPropios: 8,
-                          vehiculosArrendados: 2,
-                          vehiculosContratados: 0,
-                          vehiculosTerceros: 0,
-                          numeroConductoresTotal: 10,
-                          conductoresDirectos: 8,
-                          conductoresContratistas: 2,
-                          tiposFlota: { motocicletas: 2, vehiculosLivianos: 2, vehiculosPesados: 6, maquinariaAmarilla: 0 },
-                          operaciones: { transportePasajeros: false, transporteMercancias: true, distribucionUrbana: true, mensajeria: false, transporteSustanciasPeligrosas: false, desplazamientosLaborales: true },
-                          frecuenciaUtilizacion: 'DIARIA',
-                          areaGeograficaOperacion: 'NACIONAL'
-                        }) : undefined
+                      size: {
+                        ...prev.size,
+                        totalTrabajadores: rango.val,
+                        trabajadoresDirectos: Math.round(rango.val * 0.8)
                       }
                     }))}
-                    className="w-5 h-5 accent-sky-500 rounded"
-                  />
-                  <div>
-                    <label htmlFor="gatekeeper-pesv" className="text-sm font-bold text-slate-900 cursor-pointer block">
-                      ¿La organización utiliza vehículos para desarrollar sus actividades?
-                    </label>
-                    <span className="text-xs text-slate-500">
-                      Incluye vehículos propios, arrendados, contratados, motocicletas o conductores directos e indirectos.
-                    </span>
-                  </div>
-                </div>
-
-                <span className={`px-2.5 py-1 rounded-md text-xs font-bold ${
-                  localChar.pesv.utilizaVehiculosParaActividades
-                    ? 'bg-sky-100 text-sky-700 border border-sky-200'
-                    : 'bg-slate-100 text-slate-500'
-                }`}>
-                  {localChar.pesv.utilizaVehiculosParaActividades ? 'SÍ UTILIZA VEHÍCULOS' : 'NO UTILIZA'}
-                </span>
-              </div>
-            </div>
-
-            {/* IF NO VEHICLES -> Explicit Exemption Banner */}
-            {!localChar.pesv.utilizaVehiculosParaActividades ? (
-              <div className="p-4 rounded-xl bg-white border border-slate-200 text-center space-y-2">
-                <Info className="w-8 h-8 text-slate-500 mx-auto" />
-                <h4 className="text-xs font-bold text-slate-800 uppercase">
-                  Módulo PESV No Aplicable a Esta Organización
-                </h4>
-                <p className="text-xs text-slate-500 max-w-lg mx-auto">
-                  Al declarar que la organización NO utiliza vehículos ni contrata conductores para sus labores, el bloque de preguntas detalladas de flota se oculta y el PESV queda registrado formalmente como <strong>NO APLICA</strong> en la propuesta comercial.
-                </p>
-              </div>
-            ) : (
-              /* IF YES -> Full Fleet & Driver Details */
-              <div className="space-y-4 animate-in slide-in-from-top-2 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="text-slate-700 block mb-1 font-semibold">Misionalidad de la Empresa *</label>
-                    <select
-                      value={localChar.pesv.detallesPesv?.misionOrganizacional || 'TRANSPORTE_BIENES_PERSONAS'}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        pesv: {
-                          ...prev.pesv,
-                          detallesPesv: {
-                            ...prev.pesv.detallesPesv!,
-                            misionOrganizacional: e.target.value as any
-                          }
-                        }
-                      }))}
-                      className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800"
-                    >
-                      <option value="TRANSPORTE_BIENES_PERSONAS">Misionalidad 1: Empresa de transporte (carga o pasajeros)</option>
-                      <option value="APOYO_NO_TRANSPORTE">Misionalidad 2: Otra actividad que usa vehículos o conductores</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-slate-700 block mb-1 font-semibold">Total Vehículos Automotores + Motos *</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={localChar.pesv.detallesPesv?.numeroVehiculosTotal || 0}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        pesv: {
-                          ...prev.pesv,
-                          detallesPesv: {
-                            ...prev.pesv.detallesPesv!,
-                            numeroVehiculosTotal: Number(e.target.value)
-                          }
-                        }
-                      }))}
-                      className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-900 font-bold text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-slate-700 block mb-1 font-semibold">Total Conductores Activos *</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={localChar.pesv.detallesPesv?.numeroConductoresTotal || 0}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        pesv: {
-                          ...prev.pesv,
-                          detallesPesv: {
-                            ...prev.pesv.detallesPesv!,
-                            numeroConductoresTotal: Number(e.target.value)
-                          }
-                        }
-                      }))}
-                      className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-900 font-bold text-sm"
-                    />
-                  </div>
-                </div>
-
-                {/* PESV classification (Res. 40595 de 2022) */}
-                <div className={`p-4 rounded-xl border space-y-3 ${
-                  pesvExplicacion.level === 'NO_APLICA' ? 'bg-slate-50 border-slate-200' : 'bg-white border-sky-200'
-                }`}>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] text-sky-700 font-bold uppercase block">
-                        Clasificación PESV (Res. 40595 de 2022)
-                      </span>
-                      <div className="text-base font-black text-slate-900 mt-0.5">
-                        {pesvExplicacion.level === 'NO_APLICA'
-                          ? 'No está obligada a implementar PESV'
-                          : `Nivel ${pesvExplicacion.level === 'BASICO' ? 'Básico' : pesvExplicacion.level === 'ESTANDAR' ? 'Estándar' : 'Avanzado'} (${PESV_STEPS[pesvExplicacion.level]} pasos)`}
-                      </div>
-                      <span className="text-[11px] text-slate-600 block">{pesvExplicacion.reason}</span>
-                    </div>
-                    <span className={`self-start sm:self-center px-3 py-1 rounded-full font-bold text-xs whitespace-nowrap border ${
-                      pesvExplicacion.level === 'NO_APLICA' ? 'bg-slate-100 text-slate-600 border-slate-300' : 'bg-sky-50 text-sky-700 border-sky-300'
-                    }`}>
-                      {pesvExplicacion.level === 'NO_APLICA' ? 'NO APLICA' : pesvExplicacion.level}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-[10px] text-slate-500 block mb-1.5">
-                      Tabla para {esMision1 ? 'misionalidad 1 (empresas de transporte)' : 'misionalidad 2 (otra actividad que usa vehículos)'}:
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {PESV_TIERS[esMision1 ? 'mision1' : 'mision2'].map(tier => {
-                        const active = tier.level === pesvExplicacion.level;
-                        return (
-                          <div
-                            key={tier.level}
-                            className={`p-2.5 rounded-lg border text-[11px] ${
-                              active ? 'bg-white border-sky-400 ring-2 ring-sky-100' : 'bg-white/50 border-slate-200 text-slate-400'
-                            }`}
-                          >
-                            <span className={`block font-black text-sm ${active ? 'text-sky-700' : ''}`}>
-                              {tier.level === 'BASICO' ? 'Básico' : tier.level === 'ESTANDAR' ? 'Estándar' : 'Avanzado'} · {PESV_STEPS[tier.level]} pasos {active && '✓'}
-                            </span>
-                            <span className={active ? 'text-slate-700' : ''}>{tier.vehicles} vehículos o {tier.drivers} conductores</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 8: SISTEMAS ISO (9001, 14001, 45001)
-        ============================================================== */}
-        {activeWizardStep === 8 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Award className="w-4 h-4 text-indigo-700" />
-                Paso 8: Caracterización de Sistemas de Gestión ISO
-              </h3>
-              <p className="text-xs text-slate-500">
-                Identifica si la organización requiere estructura de alto nivel (HLS) para ISO 9001, ISO 14001 o ISO 45001.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              {[
-                { key: 'tieneIso9001', label: 'ISO 9001 (Calidad)', desc: 'Gestión de procesos y satisfacción de clientes' },
-                { key: 'tieneIso14001', label: 'ISO 14001 (Ambiental)', desc: 'Aspectos, impactos y ciclo de vida' },
-                { key: 'tieneIso45001', label: 'ISO 45001 (SST)', desc: 'Estándar internacional de seguridad ocupacional' }
-              ].map(({ key, label, desc }) => (
-                <label key={key} className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  (localChar.iso as any)[key] ? 'bg-indigo-50 border-indigo-200' : 'bg-white border-slate-200'
-                }`}>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-bold text-slate-900">{label}</span>
-                    <input
-                      type="checkbox"
-                      checked={(localChar.iso as any)[key]}
-                      onChange={(e) => handleUpdate(prev => ({
-                        ...prev,
-                        iso: { ...prev.iso, [key]: e.target.checked }
-                      }))}
-                      className="w-4 h-4 accent-indigo-500 rounded"
-                    />
-                  </div>
-                  <span className="text-[11px] text-slate-500 block">{desc}</span>
-                </label>
-              ))}
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2 text-xs">
-              <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={localChar.iso.deseaCertificarse}
-                  onChange={(e) => handleUpdate(prev => ({
-                    ...prev,
-                    iso: { ...prev.iso, deseaCertificarse: e.target.checked }
-                  }))}
-                  className="w-4 h-4 accent-indigo-500 rounded"
-                />
-                <span>¿La organización planea implementar o certificarse en el próximo año?</span>
-              </label>
-              <p className="text-[11px] text-slate-500 pl-6">
-                Permite preparar las auditorías internas integradas bajo la Estructura de Alto Nivel (HLS).
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 9: MOTOR DE APLICABILIDAD (Resultados en Vivo)
-        ============================================================== */}
-        {activeWizardStep === 9 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-emerald-700" />
-                  Paso 9: Motor de Aplicabilidad de AGAE (Análisis en Tiempo Real)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Cruzamiento de variables: Características + Condiciones + Actividades = Aplicabilidad Normativa.
-                </p>
-              </div>
-              <span className="text-xs font-bold text-slate-700">
-                {applicabilityProfile.allRequirements.length} Requisitos Analizados
-              </span>
-            </div>
-
-            {/* Status Breakdown Bar */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
-                <span className="font-semibold text-emerald-700">APLICA</span>
-                <span className="font-bold text-slate-900 text-sm">
-                  {applicabilityProfile.allRequirements.filter(r => r.status === 'APLICA').length}
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
-                <span className="font-semibold text-slate-500">NO APLICA</span>
-                <span className="font-bold text-slate-900 text-sm">
-                  {applicabilityProfile.allRequirements.filter(r => r.status === 'NO_APLICA').length}
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between">
-                <span className="font-semibold text-amber-700">REQUIERE VALIDACIÓN</span>
-                <span className="font-bold text-slate-900 text-sm">
-                  {applicabilityProfile.allRequirements.filter(r => r.status === 'REQUIERE_VALIDACION').length}
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-between">
-                <span className="font-semibold text-rose-700">INF. INSUFICIENTE</span>
-                <span className="font-bold text-slate-900 text-sm">
-                  {applicabilityProfile.allRequirements.filter(r => r.status === 'INFORMACION_INSUFICIENTE').length}
-                </span>
-              </div>
-            </div>
-
-            {/* Evaluated Requirements Feed */}
-            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-              {applicabilityProfile.allRequirements.map(req => (
-                <div key={req.id} className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-900 text-xs">{req.name}</span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      req.status === 'APLICA'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : req.status === 'NO_APLICA'
-                        ? 'bg-slate-50 text-slate-500 border border-slate-300'
-                        : req.status === 'REQUIERE_VALIDACION'
-                        ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                        : 'bg-rose-50 text-rose-700 border border-rose-200'
-                    }`}>
-                      {req.status}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">{req.reason}</p>
-                  <span className="text-[10px] text-emerald-700 block font-mono">{req.legalCitation}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ==============================================================
-            PASO 10: RECOMENDACIÓN COMERCIAL Y SELECCIÓN DE MÓDULOS
-        ============================================================== */}
-        {activeWizardStep === 10 && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-emerald-700" />
-                Paso 10: Recomendación Comercial y Selección de Compra
-              </h3>
-              <p className="text-xs text-slate-500">
-                La recomendación no obliga al cliente a comprar todos los módulos. Seleccione los módulos a adquirir.
-              </p>
-            </div>
-
-            <ProfessionalDisclaimer />
-
-            {/* Modules Card Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              {applicabilityProfile.evaluations.map(mod => {
-                const isSelected = selectedModulesToBuy.includes(mod.module);
-                return (
-                  <div
-                    key={mod.module}
-                    onClick={() => toggleModuleSelection(mod.module)}
-                    className={`p-4 rounded-xl border cursor-pointer transition-all ${
-                      isSelected
-                        ? 'bg-emerald-50/60 border-emerald-300 shadow-lg shadow-emerald-900/5'
-                        : 'bg-white border-slate-200 opacity-70 hover:opacity-100'
-                    }`}
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-xs font-semibold text-slate-700 transition-colors shadow-2xs cursor-pointer"
                   >
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => {}} // handled by parent onClick
-                          className="w-4 h-4 accent-emerald-600 rounded"
-                        />
-                        <span className="font-bold text-slate-900 text-xs">{mod.moduleName}</span>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        mod.tier === 'NECESARIO'
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                          : mod.tier === 'RECOMENDADO'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : mod.tier === 'OPCIONAL'
-                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                          : 'bg-slate-100 text-slate-500'
-                      }`}>
-                        {mod.tier}
-                      </span>
-                    </div>
-
-                    <p className="text-[11px] text-slate-500 mb-2 leading-relaxed">
-                      {mod.justification}
-                    </p>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200 font-mono text-[11px]">
-                      <span className="text-slate-500">{mod.legalBasis}</span>
-                      <span className="font-bold text-emerald-700">
-                        ${mod.monthlyPriceCop.toLocaleString('es-CO')} COP/mes
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Carbon footprint calculator (add-on) */}
-            <div className={`p-4 rounded-xl border text-xs ${huellaPlan.incluidaSinCosto ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-slate-200'}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                    <Leaf className="w-4 h-4 text-emerald-600" /> Calculadora de Huella de Carbono (Alcances 1, 2 y 3)
-                    {huellaRecomendada && !huellaPlan.habilitada && (
-                      <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-bold uppercase">Recomendada</span>
-                    )}
-                  </span>
-                  <span className="text-[11px] text-slate-600 block mt-0.5">{huellaPlan.motivo}</span>
-                </div>
-                {huellaPlan.incluidaSinCosto ? (
-                  <span className="shrink-0 px-3 py-1 rounded-full bg-emerald-600 text-white font-bold text-[11px]">Incluida sin costo</span>
-                ) : huellaPlan.habilitada ? (
-                  <span className="shrink-0 px-3 py-1 rounded-full bg-sky-600 text-white font-bold text-[11px]">Producto independiente</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => toggleModuleSelection('HUELLA_CARBONO')}
-                    className="shrink-0 px-3 py-1.5 rounded-full border border-emerald-400 text-emerald-700 font-bold text-[11px] hover:bg-emerald-50"
-                  >
-                    + Agregar calculadora (${HUELLA_CARBONO_PRECIO_MES.toLocaleString('es-CO')} COP/mes)
+                    {rango.label}
                   </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Unidad de Producción Agropecuaria (UPA) - Art. 7 y 8 Res. 0312/2019 */}
+            <div className="space-y-3 md:col-span-2 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-black text-slate-900 cursor-pointer flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(localChar.identification.esUnidadProduccionAgropecuaria || localChar.size.esUnidadProduccionAgropecuaria)}
+                        onChange={e => {
+                          const val = e.target.checked;
+                          handleUpdate(prev => ({
+                            ...prev,
+                            identification: {
+                              ...prev.identification,
+                              esUnidadProduccionAgropecuaria: val
+                            },
+                            size: {
+                              ...prev.size,
+                              esUnidadProduccionAgropecuaria: val,
+                              trabajadoresPermanentesUpa: val ? (prev.size.trabajadoresPermanentesUpa || Math.min(10, prev.size.totalTrabajadores || 5)) : undefined
+                            }
+                          }));
+                        }}
+                        className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"
+                      />
+                      <span>¿Es una Unidad de Producción Agropecuaria (UPA)?</span>
+                    </label>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      Art. 7 y 8 Res. 0312/2019
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 pl-6">
+                    Aplica a predios rurales dedicados a producción agrícola, pecuaria, forestal o piscícola (fincas, haciendas, granjas).
+                  </p>
+                </div>
+
+                {Boolean(localChar.identification.esUnidadProduccionAgropecuaria || localChar.size.esUnidadProduccionAgropecuaria) && (
+                  <div className="flex items-center gap-2 pl-6 sm:pl-0">
+                    <label className="text-[11px] font-bold text-slate-700 whitespace-nowrap">
+                      Trabajadores permanentes:
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={localChar.size.trabajadoresPermanentesUpa || ''}
+                      placeholder="Ej. 4"
+                      onChange={e => {
+                        const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+                        handleUpdate(prev => ({
+                          ...prev,
+                          identification: {
+                            ...prev.identification,
+                            trabajadoresPermanentesUpa: val
+                          },
+                          size: {
+                            ...prev.size,
+                            trabajadoresPermanentesUpa: val
+                          }
+                        }));
+                      }}
+                      className="w-20 px-2 py-1 text-sm font-black text-center text-emerald-900 bg-white rounded-lg border-2 border-emerald-400 outline-none font-mono"
+                    />
+                  </div>
                 )}
               </div>
+
+              {/* Sugerencia automática si sector es agropecuario o CIIU 01-03 */}
+              {(localChar.identification.sectorEconomico === 'AGROPECUARIO' || ['01', '02', '03'].some(c => (localChar.identification.codigoCiiu || '').startsWith(c))) &&
+                !Boolean(localChar.identification.esUnidadProduccionAgropecuaria || localChar.size.esUnidadProduccionAgropecuaria) && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-base">🌾</span>
+                    <span>Actividad agropecuaria detectada. Si este predio opera como finca o granja, activa la casilla de UPA para clasificar conforme al Artículo 7 u 8.</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleUpdate(prev => ({
+                        ...prev,
+                        identification: { ...prev.identification, esUnidadProduccionAgropecuaria: true },
+                        size: {
+                          ...prev.size,
+                          esUnidadProduccionAgropecuaria: true,
+                          trabajadoresPermanentesUpa: Math.min(10, prev.size.totalTrabajadores || 5)
+                        }
+                      }));
+                    }}
+                    className="shrink-0 px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    Activar UPA
+                  </button>
+                </div>
+              )}
+
+              {Boolean(localChar.identification.esUnidadProduccionAgropecuaria || localChar.size.esUnidadProduccionAgropecuaria) && (
+                <div className="p-2.5 rounded-lg bg-white border border-emerald-200 text-[11px] text-slate-700 space-y-1">
+                  <div className="font-bold text-emerald-800 flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Régimen especial de Unidad de Producción Agropecuaria (UPA):</span>
+                  </div>
+                  <p>
+                    {localChar.sst.claseRiesgoArl && localChar.sst.claseRiesgoArl >= 4 ? (
+                      <span className="text-amber-800 font-semibold">
+                        Por estar clasificada en riesgo IV o V (Art. 8), se remite al Capítulo III y aplican los 60 estándares mínimos.
+                      </span>
+                    ) : (localChar.size.trabajadoresPermanentesUpa || localChar.size.totalTrabajadores) <= 10 ? (
+                      <span className="text-emerald-800 font-semibold">
+                        Con 10 o menos trabajadores permanentes y riesgo I, II o III, aplican exclusivamente los <strong>3 criterios de SST del Artículo 7</strong> (no aplican los 7 estándares del Art. 3).
+                      </span>
+                    ) : (localChar.size.trabajadoresPermanentesUpa || localChar.size.totalTrabajadores) <= 50 ? (
+                      <span className="text-slate-800 font-semibold">
+                        Con 11 a 50 trabajadores permanentes y riesgo I, II o III, aplican los <strong>21 estándares del Artículo 9</strong>.
+                      </span>
+                    ) : (
+                      <span className="text-slate-800 font-semibold">
+                        Con más de 50 trabajadores permanentes, aplican los <strong>60 estándares del Capítulo III</strong>.
+                      </span>
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
 
-            {/* Selected Summary Banner */}
-            <div className="p-4 rounded-xl bg-white border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div>
-                <span className="text-[10px] text-emerald-700 font-bold uppercase block">
-                  Resumen de la Selección
-                </span>
-                <span className="text-sm font-bold text-slate-900">
-                  Módulos: {selectedModulesToBuy.filter(m => m !== 'HUELLA_CARBONO').map(m => MODULE_LABELS[m]).join(' • ') || '—'}
-                  {huellaPlan.habilitada && ` • Huella de carbono${huellaPlan.incluidaSinCosto ? ' (incluida)' : ''}`}
-                </span>
+            {/* Diagnóstico Normativo Res. 0312 de 2019 en Tiempo Real */}
+            <div className="md:col-span-2 p-4 rounded-xl bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white shadow-md space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <h4 className="text-xs font-black text-white tracking-wide uppercase">
+                      Diagnóstico Normativo Res. 0312 de 2019 (Tiempo Real)
+                    </h4>
+                    <span className="text-[10px] text-teal-300">
+                      Clasificación legal automática vinculante según trabajadores, riesgo y tipo de entidad
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 self-start sm:self-auto">
+                  <span className="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-xs font-black">
+                    {sstClassification.standardsCount === 3
+                      ? '3 Criterios Básicos (UPA)'
+                      : `${sstClassification.standardsCount} Estándares Mínimos`}
+                  </span>
+                  <span className="px-2 py-1 rounded-md bg-white/10 text-slate-200 text-xs font-mono font-bold">
+                    {sstClassification.articleTitle}
+                  </span>
+                </div>
               </div>
-              <div className="text-right">
-                <span className="text-[10px] text-slate-500 block">Inversión Mensual Estimada:</span>
-                <span className="text-base font-black text-emerald-700 font-mono">
-                  ${monthlyTotal.toLocaleString('es-CO')} COP/mes
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <div className="p-2.5 rounded-lg bg-white/5 border border-white/10">
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Fundamento Legal</span>
+                  <span className="font-bold text-white text-[11px] block mt-0.5">{sstClassification.normativeReference}</span>
+                  <span className="text-[10px] text-emerald-300 font-semibold">{sstClassification.chapter}</span>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white/5 border border-white/10 sm:col-span-2">
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Justificación Legal de Aplicabilidad</span>
+                  <p className="text-[11px] text-slate-200 mt-0.5 leading-relaxed">{sstClassification.legalJustification}</p>
+                </div>
+              </div>
+
+              {sstClassification.isRemission && (
+                <div className="p-2 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span><strong>Nota de remisión expresa:</strong> Debido al nivel de riesgo {sstClassification.riskClass}, la norma remite a los 60 estándares del Capítulo III (Art. 16), sin admitir régimen simplificado.</span>
+                </div>
+              )}
+            </div>
+
+            {/* Cantidad de Sedes */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                <span>Cantidad de Sedes o Centros de Trabajo</span>
+                <span className="text-xs font-mono font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
+                  {localChar.size.numeroSedes} Sede(s)
                 </span>
+              </label>
+              <div className="flex gap-2">
+                {[1, 2, 3, 4, 5].map(num => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => handleUpdate(prev => ({
+                      ...prev,
+                      size: { ...prev.size, numeroSedes: num }
+                    }))}
+                    className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      localChar.size.numeroSedes === num
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {num === 5 ? '5+' : num}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Quick Actions Bar */}
-            <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setPortalView('demo')}
-                className="flex-1 w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-emerald-700 font-bold text-xs border border-emerald-300 flex items-center justify-center gap-2 transition-all"
-              >
-                <Eye className="w-4 h-4 text-emerald-700" />
-                <span>Explorar Demo Interactivo Personalizado</span>
-              </button>
+            {/* Ciudad Principal */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Ciudad o Municipio de la Sede Principal
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. Bogotá D.C., Medellín, Cali, Barranquilla..."
+                value={localChar.identification.ciudad}
+                onChange={e => handleUpdate(prev => ({
+                  ...prev,
+                  identification: { ...prev.identification, ciudad: e.target.value }
+                }))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+              />
+            </div>
 
-              <button
-                type="button"
-                onClick={() => setIsCheckoutModalOpen(true)}
-                className="flex-1 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-black text-xs shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all"
-              >
-                <ShoppingBag className="w-4 h-4" />
-                <span>Comprar Solución & Recibir Credenciales</span>
-              </button>
+            {/* Nombre de la Sede Principal (Sin sedes al azar) */}
+            <div className="space-y-1.5 md:col-span-2 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                <span>Nombre de tu Sede Principal (Digitable)</span>
+                <span className="text-[10px] text-slate-500 font-normal">Sin nombres al azar; podrás digitar y gestionar tus demás sedes en la plataforma</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Ej. Sede Principal, Sede Central, Oficina Principal..."
+                value={localChar.sites?.[0]?.nombre || 'Sede Principal'}
+                onChange={e => {
+                  const val = e.target.value;
+                  handleUpdate(prev => {
+                    const currentSites = prev.sites && prev.sites.length > 0 ? [...prev.sites] : [{
+                      id: 'site-principal',
+                      nombre: 'Sede Principal',
+                      ubicacion: '',
+                      ciudad: prev.identification.ciudad || 'Colombia',
+                      departamento: '',
+                      tipoSede: 'PRINCIPAL' as any,
+                      actividadRealizada: 'Operaciones principales',
+                      numeroTrabajadores: prev.size.totalTrabajadores || 1,
+                      horario: 'Lunes a Viernes',
+                      tipoOperacion: 'Principal',
+                      caracteristicasParticulares: '',
+                      tieneRiesgoEspecifico: ''
+                    }];
+                    currentSites[0] = { ...currentSites[0], nombre: val };
+                    return { ...prev, sites: currentSites };
+                  });
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-medium bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
+              />
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* ==============================================================
-            PASO 11: CONFIGURACIÓN PERSONALIZADA & HABILITACIÓN (POST-COMPRA)
-        ============================================================== */}
-        {activeWizardStep === 11 && (
-          <div className="space-y-5 animate-in fade-in">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                Paso 11: Transición & Habilitación de AGAE SOLUTIONS
-              </h3>
-              <p className="text-xs text-slate-500">
-                La información obtenida durante la caracterización se convierte directamente en la base de configuración del sistema sin volver a diligenciar ningún dato.
+      {/* ==============================================================
+          PASO 2: OPERACIÓN Y NECESIDADES
+          1. Selector de Servicios (SST, Ambiental, PESV, ISO + Botón OTRO a WhatsApp)
+          2. Cuestionarios dinámicos SOLO para los servicios seleccionados
+      ============================================================== */}
+      {currentStep === 2 && (
+        <div className="space-y-6 bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-xs animate-in fade-in duration-200">
+          <div className="border-b border-slate-100 pb-4">
+            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 inline-block mb-1.5">
+              Paso 2 de 3 · Operación y Necesidades
+            </span>
+            <h3 className="text-lg font-black text-slate-900">
+              Selección de Servicios y Cuestionario Especializado
+            </h3>
+            <p className="text-xs text-slate-500">
+              Selecciona los sistemas requeridos para tu empresa. Las preguntas especializadas aparecerán únicamente para los sistemas que marques.
+            </p>
+          </div>
+
+          {/* 1. SELECCIÓN DE SERVICIOS + BOTÓN DE OTRO DIRECTO A WHATSAPP */}
+          <div className="space-y-3 p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white shadow-md">
+            <div>
+              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 block mb-1">
+                1. Selecciona los servicios que requiere tu organización:
+              </span>
+              <p className="text-xs text-slate-300">
+                Marca los sistemas a diagnosticar. Si requieres capacitación o auditoría puntual, usa el botón directo de asesoría:
               </p>
             </div>
 
-            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50 via-white to-emerald-50 border border-emerald-200 space-y-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center font-bold">
-                  ✓
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {/* SST */}
+              <button
+                type="button"
+                onClick={() => toggleService('SST')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  selectedServices.includes('SST')
+                    ? 'bg-orange-500/20 border-orange-400 text-white shadow-md ring-2 ring-orange-500/30'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <HardHat className="w-5 h-5 text-orange-400" />
+                  <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                    selectedServices.includes('SST') ? 'bg-orange-500 border-orange-500 text-white' : 'border-white/30'
+                  }`}>
+                    {selectedServices.includes('SST') && <Check className="w-3 h-3 stroke-[3]" />}
+                  </div>
                 </div>
+                <div className="mt-2">
+                  <span className="text-xs font-black block">SG-SST</span>
+                  <span className="text-[10px] text-slate-400 block leading-tight">Seguridad y Salud</span>
+                </div>
+              </button>
+
+              {/* Ambiental */}
+              <button
+                type="button"
+                onClick={() => toggleService('AMBIENTAL')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  selectedServices.includes('AMBIENTAL')
+                    ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-md ring-2 ring-emerald-500/30'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Leaf className="w-5 h-5 text-emerald-400" />
+                  <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                    selectedServices.includes('AMBIENTAL') ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-white/30'
+                  }`}>
+                    {selectedServices.includes('AMBIENTAL') && <Check className="w-3 h-3 stroke-[3]" />}
+                  </div>
+                </div>
+                <div className="mt-2">
+                  <span className="text-xs font-black block">Ambiental</span>
+                  <span className="text-[10px] text-slate-400 block leading-tight">PGIRS & Residuos</span>
+                </div>
+              </button>
+
+              {/* PESV */}
+              <button
+                type="button"
+                onClick={() => toggleService('PESV')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  selectedServices.includes('PESV')
+                    ? 'bg-sky-500/20 border-sky-400 text-white shadow-md ring-2 ring-sky-500/30'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Car className="w-5 h-5 text-sky-400" />
+                  <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                    selectedServices.includes('PESV') ? 'bg-sky-500 border-sky-500 text-white' : 'border-white/30'
+                  }`}>
+                    {selectedServices.includes('PESV') && <Check className="w-3 h-3 stroke-[3]" />}
+                  </div>
+                </div>
+                <div className="mt-2">
+                  <span className="text-xs font-black block">PESV Vial</span>
+                  <span className="text-[10px] text-slate-400 block leading-tight">Res. 40595 de 2022</span>
+                </div>
+              </button>
+
+              {/* ISO */}
+              <button
+                type="button"
+                onClick={() => toggleService('ISO')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                  selectedServices.includes('ISO')
+                    ? 'bg-purple-500/20 border-purple-400 text-white shadow-md ring-2 ring-purple-500/30'
+                    : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <Award className="w-5 h-5 text-purple-400" />
+                  <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                    selectedServices.includes('ISO') ? 'bg-purple-500 border-purple-500 text-white' : 'border-white/30'
+                  }`}>
+                    {selectedServices.includes('ISO') && <Check className="w-3 h-3 stroke-[3]" />}
+                  </div>
+                </div>
+                <div className="mt-2">
+                  <span className="text-xs font-black block">Sistemas ISO</span>
+                  <span className="text-[10px] text-slate-400 block leading-tight">9001 / 14001 / 45001</span>
+                </div>
+              </button>
+            </div>
+
+            {/* BOTÓN DE OTRO: CAPACITACIÓN, ASESORÍA PUNTUAL, TALLER, AUDITORÍA (MANDA DIRECTO A WHATSAPP) */}
+            <div className="pt-2">
+              <a
+                href={whatsappLink(
+                  `Hola AGAE SOLUTIONS, me comunico desde la empresa ${localChar.identification.razonSocial || '(Sin razón social)'} (NIT: ${localChar.identification.nit || 'Pendiente'}). Requiero una cotización para CAPACITACIÓN, ASESORÍA PUNTUAL, TALLER O AUDITORÍA especializada en Seguridad y Salud, Ambiental o Vial.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#128c7e] via-[#25d366] to-[#128c7e] hover:opacity-95 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer"
+              >
+                <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
+                <span>¿Requieres Capacitación, Asesoría Puntual, Taller o Auditoría? Escríbenos directo a WhatsApp</span>
+              </a>
+            </div>
+          </div>
+
+          {/* ==============================================================
+              2. CUESTIONARIO SST (Aparece únicamente si SST está seleccionado)
+          ============================================================== */}
+          {selectedServices.includes('SST') && (
+            <div className="space-y-4 p-4 sm:p-5 rounded-2xl border-2 border-orange-200 bg-orange-50/20 animate-in fade-in">
+              <div className="flex items-center gap-2.5 border-b border-orange-200 pb-2.5">
+                <HardHat className="w-5 h-5 text-orange-600" />
                 <div>
                   <h4 className="text-sm font-black text-slate-900">
-                    ¡Todo listo para adaptar y habilitar AGAE a {localChar.identification.razonSocial}!
+                    Preguntas de Seguridad y Salud en el Trabajo (SG-SST)
                   </h4>
-                  <p className="text-xs text-slate-500">
-                    Se habilitarán únicamente los módulos adquiridos ({selectedModulesToBuy.map(m => MODULE_LABELS[m]).join(', ')}) adaptados a {localChar.size.numeroSedes} sede(s) y {localChar.size.totalTrabajadores} trabajadores.
+                  <p className="text-[11px] text-slate-500">
+                    Criterios exactos según Resolución 4272/21, Res. 0491/20, Dec. 1072/15 y Res. 0312/19.
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Estándares SST</span>
-                  <span className="font-bold text-slate-900">{localChar.calculatedSstStandards} Estándares</span>
+              {/* SST Pregunta 1: Alturas */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      1. ¿La empresa realiza trabajos en alturas?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Resolución 4272 de 2021: Trabajos con exposición al riesgo de caída a 2.0 m o más sobre un nivel inferior.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        highRisk: { ...prev.highRisk, trabajoAlturas: true }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        localChar.highRisk.trabajoAlturas
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Sí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        highRisk: { ...prev.highRisk, trabajoAlturas: false }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        !localChar.highRisk.trabajoAlturas
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Nivel PESV</span>
-                  <span className="font-bold text-slate-900">{localChar.calculatedPesvLevel}</span>
+
+                {localChar.highRisk.trabajoAlturas && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-[11px] font-semibold text-slate-700">Frecuencia:</span>
+                    {(['DIARIA', 'SEMANAL', 'MENSUAL', 'OCASIONAL'] as const).map(freq => (
+                      <button
+                        key={freq}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          highRisk: {
+                            ...prev.highRisk,
+                            detallesAlturas: {
+                              ...(prev.highRisk.detallesAlturas || { alturaMaximaMetros: 3, personalCertificado: true, sistemasProteccionCaidas: true }),
+                              frecuencia: freq
+                            }
+                          }
+                        }))}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                          localChar.highRisk.detallesAlturas?.frecuencia === freq
+                            ? 'bg-orange-100 text-orange-900 border-orange-300'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {freq}
+                      </button>
+                    ))}
+                    <span className="text-[10px] text-orange-700 font-bold ml-auto">
+                      ✓ Requerirá Coordinador de Alturas y equipos certificados
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* SST Pregunta 2: Espacios Confinados */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      2. ¿La empresa realiza trabajos en espacios confinados?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Resolución 0491 de 2020: Tanques, silos, tuberías, pozos, cámaras o espacios no diseñados para ocupación continua.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        highRisk: { ...prev.highRisk, espaciosConfinados: true }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        localChar.highRisk.espaciosConfinados
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Sí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        highRisk: { ...prev.highRisk, espaciosConfinados: false }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        !localChar.highRisk.espaciosConfinados
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Sedes Conectadas</span>
-                  <span className="font-bold text-slate-900">{localChar.sites.length} Operativas</span>
+
+                {localChar.highRisk.espaciosConfinados && (
+                  <div className="pt-2 border-t border-slate-100 text-[11px] text-orange-800 font-medium">
+                    ✓ Aplica monitoreo de atmósferas, permiso de entrada, ventilación forzada y protocolo de rescate (Res. 0491/20).
+                  </div>
+                )}
+              </div>
+
+              {/* SST Pregunta 3: Caliente, Energías Peligrosas o Izaje */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      3. ¿La empresa realiza trabajos en caliente, actividades con energías peligrosas o izaje de cargas?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Decreto 1072 de 2015: Labores de alto riesgo técnico que exigen permisos de trabajo y bloqueo LOTO.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        highRisk: { ...prev.highRisk, trabajoCaliente: true }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        localChar.highRisk.trabajoCaliente
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Sí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        highRisk: { ...prev.highRisk, trabajoCaliente: false }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        !localChar.highRisk.trabajoCaliente
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
                 </div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Módulos Activos</span>
-                  <span className="font-bold text-emerald-700">{selectedModulesToBuy.length} Seleccionados</span>
+
+                {localChar.highRisk.trabajoCaliente && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2 text-xs">
+                    {[
+                      { id: 'CALIENTE_SOLDADURA', label: 'Soldadura / oxicorte (llama abierta)' },
+                      { id: 'ENERGIAS_PELIGROSAS', label: 'Bloqueo energías (LOTO)' },
+                      { id: 'IZAJE_CARGAS', label: 'Izaje mecánico de cargas' }
+                    ].map(item => {
+                      const list = (localChar.sst.trabajoCalienteTipos || ['CALIENTE_SOLDADURA']) as string[];
+                      const isChecked = list.includes(item.id);
+                      return (
+                        <label key={item.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-semibold text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const updated = isChecked ? list.filter(x => x !== item.id) : [...list, item.id];
+                              handleUpdate(prev => ({
+                                ...prev,
+                                sst: { ...prev.sst, trabajoCalienteTipos: updated as any }
+                              }));
+                            }}
+                            className="rounded text-orange-600"
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* SST Pregunta 4: Contratistas bajo control */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      4. ¿La empresa contrata trabajadores, contratistas o subcontratistas para ejecutar actividades bajo su control?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Decreto 1072 de 2015 Art. 2.2.4.6.28 y Res. 0312/19: Obligación de verificación de PILA, inducción y permisos previos.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        size: { ...prev.size, contratistas: Math.max(5, prev.size.contratistas) },
+                        sst: { ...prev.sst, contrataTrabajadoresBajoControl: true }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        (localChar.size.contratistas > 0 || localChar.sst.contrataTrabajadoresBajoControl)
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Sí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        size: { ...prev.size, contratistas: 0 },
+                        sst: { ...prev.sst, contrataTrabajadoresBajoControl: false }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        (localChar.size.contratistas === 0 && !localChar.sst.contrataTrabajadoresBajoControl)
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <ProfessionalDisclaimer variant="compact" className="text-slate-600" />
+              {/* SST Pregunta 5: Estado de Implementación del SG-SST */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900 block">
+                      5. ¿La empresa tiene implementado el Sistema de Gestión de Seguridad y Salud en el Trabajo (SG-SST)?
+                    </span>
+                    <span className="text-[11px] font-mono font-black text-orange-700 bg-orange-100 px-2 py-0.5 rounded">
+                      {sstExplanation.count} Estándares Mínimos Aplicables
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Según {localChar.size.totalTrabajadores} trabajadores y Riesgo {localChar.sst.claseRiesgoArl}, aplica {sstExplanation.article}: {sstExplanation.reason}
+                  </span>
+                </div>
 
-              {/* What the plan includes */}
-              <div className="rounded-lg bg-white border border-slate-200 p-3 text-xs">
-                <span className="text-[10px] text-slate-500 font-bold uppercase block mb-2">Qué incluye tu {planName(selectedModulesToBuy)}</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {PLAN_ITEMS.map(item => {
-                    const included = item.key === 'HUELLA'
-                      ? huellaPlan.habilitada
-                      : item.modules.some(m => selectedModulesToBuy.includes(m));
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                  {[
+                    { id: 'COMPLETO', label: 'Sí, completamente implementado', desc: 'Contamos con auditoría y calificación al día' },
+                    { id: 'PARCIAL', label: 'Parcialmente implementado', desc: 'Tenemos formatos o matrices pero requiere actualización' },
+                    { id: 'NO_IMPLEMENTADO', label: 'No implementado', desc: 'Requerimos diseñarlo y estructurarlo desde cero' }
+                  ].map(opt => {
+                    const isSelected = (localChar.sst.estadoImplementacionSst || 'NO_IMPLEMENTADO') === opt.id;
                     return (
-                      <div key={item.key} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-slate-50">
-                        <span className={included ? 'text-slate-800 font-semibold' : 'text-slate-400'}>{item.label}</span>
-                        {included ? (
-                          <span className="text-[10px] font-bold text-emerald-700">✓ Incluido</span>
-                        ) : (
-                          <span className="text-[10px] font-semibold text-slate-500">No incluido · solo demo</span>
-                        )}
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          sst: { ...prev.sst, estadoImplementacionSst: opt.id as any }
+                        }))}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-orange-50 border-orange-500 text-orange-950 font-bold'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs">{opt.label}</div>
+                        <div className="text-[10px] text-slate-500 font-normal mt-0.5">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* SST Pregunta 6: Accidentes y Enfermedades Laborales */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      6. ¿La empresa ha presentado accidentes de trabajo, incidentes o enfermedades laborales?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Resolución 1401 de 2007 y Dec. 1072/15 Art. 2.2.4.6.32: Investigación obligatoria por equipo investigador en máximo 15 días.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        sst: { ...prev.sst, haPresentadoAccidentes: true, accidentalidadUltimoAno: Math.max(1, prev.sst.accidentalidadUltimoAno) }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        localChar.sst.haPresentadoAccidentes
+                          ? 'bg-orange-600 text-white border-orange-600'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Sí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        sst: { ...prev.sst, haPresentadoAccidentes: false, accidentalidadUltimoAno: 0 }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        !localChar.sst.haPresentadoAccidentes
+                          ? 'bg-slate-800 text-white border-slate-800'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* SST Pregunta 7: Responsable del SG-SST y Acompañamiento Profesional */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 block">
+                    7. ¿La empresa cuenta con un responsable del SG-SST y requiere acompañamiento profesional?
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Resolución 0312 de 2019: Perfil legal requerido según tamaño y riesgo (Técnico/Tecnólogo con licencia y curso 50h, o Profesional/Especialista con licencia vigente).
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+                  {[
+                    {
+                      id: 'PROPIO_SOLO_SOFTWARE',
+                      label: 'Responsable propio · Solo Software',
+                      desc: 'Tenemos líder SST con licencia propia al día; solo requerimos la plataforma tecnológica.'
+                    },
+                    {
+                      id: 'PROPIO_CON_ASESORIA',
+                      label: 'Responsable propio + Asesoría',
+                      desc: 'Tenemos líder interno pero requerimos horas de acompañamiento técnico y consultoría especializada.'
+                    },
+                    {
+                      id: 'TERCERIZADO_EXTERNO',
+                      label: 'No tenemos · Requerimos Tercerización',
+                      desc: 'No contamos con personal con licencia SST; requerimos que un consultor de AGAE asuma el acompañamiento técnico.'
+                    }
+                  ].map(opt => {
+                    const isSelected = (localChar.sst.responsableTipo || 'TERCERIZADO_EXTERNO') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          handleUpdate(prev => ({
+                            ...prev,
+                            sst: { ...prev.sst, responsableTipo: opt.id as any }
+                          }));
+                          if (opt.id === 'PROPIO_SOLO_SOFTWARE') {
+                            setOutsourcedSystems(prev => prev.filter(s => s !== 'SST'));
+                          } else {
+                            if (!outsourcedSystems.includes('SST')) setOutsourcedSystems(prev => [...prev, 'SST']);
+                          }
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-orange-50 border-orange-500 text-orange-950 font-bold shadow-xs'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="text-xs">{opt.label}</div>
+                        <div className="text-[10px] text-slate-500 font-normal mt-1 leading-snug">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              3. CUESTIONARIO AMBIENTAL (Aparece únicamente si Ambiental está seleccionado)
+          ============================================================== */}
+          {selectedServices.includes('AMBIENTAL') && (
+            <div className="space-y-4 p-4 sm:p-5 rounded-2xl border-2 border-emerald-200 bg-emerald-50/20 animate-in fade-in">
+              <div className="flex items-center gap-2.5 border-b border-emerald-200 pb-2.5">
+                <Leaf className="w-5 h-5 text-emerald-600" />
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">
+                    Preguntas de Gestión Ambiental & Residuos
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Identificación de obligaciones según Decreto 1076 de 2015, Res. 591 de 2024 y normativas sectoriales.
+                  </p>
+                </div>
+              </div>
+
+              {/* Ambiental 1: Sector salud / PGIRASA */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      1. ¿La organización pertenece al sector salud o realiza actividades que generan residuos de atención en salud?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Resolución 591 de 2024: Verificación de obligatoriedad del PGIRASA (biosanitarios, cortopunzantes, fármacos).
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(['SI', 'NO', 'NO_SABE'] as const).map(ans => (
+                      <button
+                        key={ans}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          environmental: { ...prev.environmental, perteneceSectorSaludPgirasa: ans }
+                        }))}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                          localChar.environmental.perteneceSectorSaludPgirasa === ans
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {ans === 'SI' ? 'Sí' : ans === 'NO' ? 'No' : 'No sabe'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {localChar.environmental.perteneceSectorSaludPgirasa === 'SI' && (
+                  <p className="text-[11px] text-emerald-800 font-semibold pt-1 border-t border-slate-100">
+                    ✓ Aplica adopción e implementación obligatoria del PGIRASA (Res. 591/24) y manifiestos con gestor autorizado.
+                  </p>
+                )}
+              </div>
+
+              {/* Ambiental 2: Residuos peligrosos o posconsumo */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      2. ¿La organización genera residuos peligrosos o residuos sujetos a programas posconsumo?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Decreto 1076 de 2015: Aceites usados, baterías, RAEE, luminarias, envases de químicos o tintas.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(['SI', 'NO', 'NO_SABE'] as const).map(ans => (
+                      <button
+                        key={ans}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          environmental: {
+                            ...prev.environmental,
+                            generaResiduosPeligrosos: ans === 'SI',
+                            generaResiduosPosconsumoOpcion: ans
+                          }
+                        }))}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                          localChar.environmental.generaResiduosPosconsumoOpcion === ans || (ans === 'SI' && localChar.environmental.generaResiduosPeligrosos && !localChar.environmental.generaResiduosPosconsumoOpcion)
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {ans === 'SI' ? 'Sí' : ans === 'NO' ? 'No' : 'No sabe'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {localChar.environmental.generaResiduosPeligrosos && (
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <span className="text-[11px] font-bold text-slate-700 block">Marca los tipos generados:</span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                      {[
+                        { id: 'ACEITES_USADOS', label: 'Aceites usados / filtros' },
+                        { id: 'BATERIAS', label: 'Baterías plomo-ácido / pilas' },
+                        { id: 'RAEE', label: 'RAEE (computadores/celulares)' },
+                        { id: 'ENVASES_QUIMICOS', label: 'Envases sustancias químicas' },
+                        { id: 'LUMINARIAS', label: 'Tubos / luminarias' },
+                        { id: 'TRAPOS_CONTAMINADOS', label: 'Trapos con hidrocarburos' }
+                      ].map(t => {
+                        const list = localChar.environmental.tiposRespelSeleccionados || ['ACEITES_USADOS'];
+                        const isChecked = list.includes(t.id);
+                        return (
+                          <label key={t.id} className="flex items-center gap-1.5 p-1.5 rounded-lg bg-emerald-50/60 border border-emerald-100 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {
+                                const nextList = isChecked ? list.filter(x => x !== t.id) : [...list, t.id];
+                                handleUpdate(prev => ({
+                                  ...prev,
+                                  environmental: { ...prev.environmental, tiposRespelSeleccionados: nextList }
+                                }));
+                              }}
+                              className="rounded text-emerald-600"
+                            />
+                            <span>{t.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Ambiental 3: Vertimientos no domésticos o emisiones */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      3. ¿La organización realiza vertimientos de aguas residuales no domésticas o genera emisiones atmosféricas por sus procesos?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Decreto 1076 de 2015: Aguas de lavado industrial, grasas, calderas, hornos o chimeneas.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(['SI', 'NO', 'NO_SABE'] as const).map(ans => (
+                      <button
+                        key={ans}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          environmental: { ...prev.environmental, generaVertimientosOEmisiones: ans, generaVertimientos: ans === 'SI' }
+                        }))}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                          localChar.environmental.generaVertimientosOEmisiones === ans
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {ans === 'SI' ? 'Sí' : ans === 'NO' ? 'No' : 'No sabe'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {localChar.environmental.generaVertimientosOEmisiones === 'SI' && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2 text-xs">
+                    {[
+                      { id: 'VERTIMIENTOS_NO_DOMESTICOS', label: 'Vertimientos de aguas no domésticas (trampa de grasas/PTAR)' },
+                      { id: 'EMISIONES_FUENTES_FIJAS', label: 'Fuentes fijas de emisión (calderas, chimeneas, generadores)' }
+                    ].map(item => {
+                      const list = (localChar.environmental.tiposVertimientosEmisiones || ['VERTIMIENTOS_NO_DOMESTICOS']) as string[];
+                      const isChecked = list.includes(item.id);
+                      return (
+                        <label key={item.id} className="flex items-center gap-1.5 p-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {
+                              const updated = isChecked ? list.filter(x => x !== item.id) : [...list, item.id];
+                              handleUpdate(prev => ({
+                                ...prev,
+                                environmental: { ...prev.environmental, tiposVertimientosEmisiones: updated as any }
+                              }));
+                            }}
+                            className="rounded text-emerald-600"
+                          />
+                          <span>{item.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Ambiental 4: Fuentes propias de agua, sustancias químicas o permisos ambientales */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      4. ¿La organización utiliza agua de fuentes propias, sustancias químicas o desarrolla actividades que puedan requerir permisos ambientales?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Decreto 1076 de 2015: Concesión de aguas, almacenamiento de químicos o trámites ante Corporaciones Autónomas Regionales (CAR).
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(['SI', 'NO', 'NO_SABE'] as const).map(ans => (
+                      <button
+                        key={ans}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          environmental: { ...prev.environmental, utilizaFuentesPropiasOPermisos: ans }
+                        }))}
+                        className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                          localChar.environmental.utilizaFuentesPropiasOPermisos === ans
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {ans === 'SI' ? 'Sí' : ans === 'NO' ? 'No' : 'No sabe'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Ambiental 5: Sistema de Gestión Ambiental (SGA) */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 block">
+                    5. ¿La organización cuenta con un Sistema de Gestión Ambiental (SGA)?
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Identifica estado de avance y necesidad de implementación, mantenimiento o norma ISO 14001.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                  {[
+                    { id: 'IMPLEMENTADO', label: 'Sí, implementado y al día' },
+                    { id: 'PARCIAL', label: 'Parcialmente implementado' },
+                    { id: 'NO_TIENE', label: 'No cuenta con SGA' }
+                  ].map(opt => {
+                    const isSelected = (localChar.environmental.estadoSga || 'NO_TIENE') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          environmental: { ...prev.environmental, estadoSga: opt.id as any }
+                        }))}
+                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                          isSelected
+                            ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              4. CUESTIONARIO VIAL / PESV (Res. 40595 de 2022 - Misionalidad 1 vs 2, vehículos y conductores)
+          ============================================================== */}
+          {selectedServices.includes('PESV') && (
+            <div className="space-y-4 p-4 sm:p-5 rounded-2xl border-2 border-sky-200 bg-sky-50/20 animate-in fade-in">
+              <div className="flex items-center gap-2.5 border-b border-sky-200 pb-2.5">
+                <Car className="w-5 h-5 text-sky-600" />
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">
+                    Preguntas de Seguridad Vial (Plan Estratégico de Seguridad Vial - PESV)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Resolución 20223040040595 de 2022 (Tabla 1 del Anexo 63): Clasificación técnica según misionalidad, flota y conductores.
+                  </p>
+                </div>
+              </div>
+
+              {/* PESV Pregunta 1: Misionalidad 1 vs Misionalidad 2 */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      1. ¿La actividad principal de la organización es prestar servicios de transporte terrestre automotor?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Sí: Clasifica como Misionalidad 1 (Transporte) • No: Clasifica como Misionalidad 2 (Empresa con flota de apoyo/distribución).
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        pesv: {
+                          ...prev.pesv,
+                          utilizaVehiculosParaActividades: true,
+                          esActividadPrincipalTransporte: true,
+                          detallesPesv: {
+                            ...(prev.pesv?.detallesPesv || {}),
+                            misionOrganizacional: 'TRANSPORTE_BIENES_PERSONAS',
+                            numeroVehiculosTotal: prev.pesv?.numeroVehiculosTotal ?? prev.pesv?.detallesPesv?.numeroVehiculosTotal ?? 0,
+                            vehiculosPropios: prev.pesv?.detallesPesv?.vehiculosPropios ?? 0,
+                            vehiculosArrendados: prev.pesv?.detallesPesv?.vehiculosArrendados ?? 0,
+                            vehiculosContratados: prev.pesv?.detallesPesv?.vehiculosContratados ?? 0,
+                            vehiculosTerceros: prev.pesv?.detallesPesv?.vehiculosTerceros ?? 0,
+                            numeroConductoresTotal: prev.pesv?.numeroConductoresTotal ?? prev.pesv?.detallesPesv?.numeroConductoresTotal ?? 0,
+                            conductoresDirectos: prev.pesv?.detallesPesv?.conductoresDirectos ?? 0,
+                            conductoresContratistas: prev.pesv?.detallesPesv?.conductoresContratistas ?? 0,
+                            tiposFlota: prev.pesv?.detallesPesv?.tiposFlota || {
+                              motocicletas: 0,
+                              vehiculosLivianos: 0,
+                              vehiculosPesados: 0,
+                              maquinariaAmarilla: 0
+                            },
+                            operaciones: prev.pesv?.detallesPesv?.operaciones || {
+                              transportePasajeros: false,
+                              transporteMercancias: false,
+                              distribucionUrbana: false,
+                              mensajeria: false,
+                              transporteSustanciasPeligrosas: false,
+                              desplazamientosLaborales: false
+                            },
+                            frecuenciaUtilizacion: prev.pesv?.detallesPesv?.frecuenciaUtilizacion || 'DIARIA',
+                            areaGeograficaOperacion: prev.pesv?.detallesPesv?.areaGeograficaOperacion || 'LOCAL'
+                          }
+                        }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        localChar.pesv.esActividadPrincipalTransporte === true
+                          ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Sí (Misionalidad 1)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdate(prev => ({
+                        ...prev,
+                        pesv: {
+                          ...prev.pesv,
+                          utilizaVehiculosParaActividades: true,
+                          esActividadPrincipalTransporte: false,
+                          detallesPesv: {
+                            ...(prev.pesv?.detallesPesv || {}),
+                            misionOrganizacional: 'APOYO_NO_TRANSPORTE',
+                            numeroVehiculosTotal: prev.pesv?.numeroVehiculosTotal ?? prev.pesv?.detallesPesv?.numeroVehiculosTotal ?? 0,
+                            vehiculosPropios: prev.pesv?.detallesPesv?.vehiculosPropios ?? 0,
+                            vehiculosArrendados: prev.pesv?.detallesPesv?.vehiculosArrendados ?? 0,
+                            vehiculosContratados: prev.pesv?.detallesPesv?.vehiculosContratados ?? 0,
+                            vehiculosTerceros: prev.pesv?.detallesPesv?.vehiculosTerceros ?? 0,
+                            numeroConductoresTotal: prev.pesv?.numeroConductoresTotal ?? prev.pesv?.detallesPesv?.numeroConductoresTotal ?? 0,
+                            conductoresDirectos: prev.pesv?.detallesPesv?.conductoresDirectos ?? 0,
+                            conductoresContratistas: prev.pesv?.detallesPesv?.conductoresContratistas ?? 0,
+                            tiposFlota: prev.pesv?.detallesPesv?.tiposFlota || {
+                              motocicletas: 0,
+                              vehiculosLivianos: 0,
+                              vehiculosPesados: 0,
+                              maquinariaAmarilla: 0
+                            },
+                            operaciones: prev.pesv?.detallesPesv?.operaciones || {
+                              transportePasajeros: false,
+                              transporteMercancias: false,
+                              distribucionUrbana: false,
+                              mensajeria: false,
+                              transporteSustanciasPeligrosas: false,
+                              desplazamientosLaborales: false
+                            },
+                            frecuenciaUtilizacion: prev.pesv?.detallesPesv?.frecuenciaUtilizacion || 'DIARIA',
+                            areaGeograficaOperacion: prev.pesv?.detallesPesv?.areaGeograficaOperacion || 'LOCAL'
+                          }
+                        }
+                      }))}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        localChar.pesv.esActividadPrincipalTransporte === false
+                          ? 'bg-slate-800 text-white border-slate-800 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      No (Misionalidad 2)
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* PESV Pregunta 2: Cantidad de vehículos */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      2. ¿Cuántos vehículos automotores y no automotores propios, arrendados o administrados utiliza la organización?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Incluye camiones, camionetas, automóviles, motocicletas y bicicletas utilizadas para labores.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      value={localChar.pesv.numeroVehiculosTotal ?? (localChar.pesv.detallesPesv?.numeroVehiculosTotal || 0)}
+                      onFocus={e => e.target.select()}
+                      onChange={e => {
+                        const count = Math.max(0, parseInt(e.target.value, 10) || 0);
+                        handleUpdate(prev => ({
+                          ...prev,
+                          pesv: {
+                            ...prev.pesv,
+                            utilizaVehiculosParaActividades: count > 0 || (prev.pesv?.numeroConductoresTotal || 0) > 0,
+                            numeroVehiculosTotal: count,
+                            detallesPesv: {
+                              ...(prev.pesv?.detallesPesv || {}),
+                              misionOrganizacional: prev.pesv?.esActividadPrincipalTransporte ? 'TRANSPORTE_BIENES_PERSONAS' : 'APOYO_NO_TRANSPORTE',
+                              numeroVehiculosTotal: count,
+                              vehiculosPropios: count,
+                              vehiculosArrendados: prev.pesv?.detallesPesv?.vehiculosArrendados ?? 0,
+                              vehiculosContratados: prev.pesv?.detallesPesv?.vehiculosContratados ?? 0,
+                              vehiculosTerceros: prev.pesv?.detallesPesv?.vehiculosTerceros ?? 0,
+                              numeroConductoresTotal: prev.pesv?.numeroConductoresTotal ?? prev.pesv?.detallesPesv?.numeroConductoresTotal ?? 0,
+                              conductoresDirectos: prev.pesv?.detallesPesv?.conductoresDirectos ?? 0,
+                              conductoresContratistas: prev.pesv?.detallesPesv?.conductoresContratistas ?? 0,
+                              tiposFlota: prev.pesv?.detallesPesv?.tiposFlota || {
+                                motocicletas: 0,
+                                vehiculosLivianos: count,
+                                vehiculosPesados: 0,
+                                maquinariaAmarilla: 0
+                              },
+                              operaciones: prev.pesv?.detallesPesv?.operaciones || {
+                                transportePasajeros: false,
+                                transporteMercancias: false,
+                                distribucionUrbana: false,
+                                mensajeria: false,
+                                transporteSustanciasPeligrosas: false,
+                                desplazamientosLaborales: false
+                              },
+                              frecuenciaUtilizacion: prev.pesv?.detallesPesv?.frecuenciaUtilizacion || 'DIARIA',
+                              areaGeograficaOperacion: prev.pesv?.detallesPesv?.areaGeograficaOperacion || 'LOCAL'
+                            }
+                          }
+                        }));
+                      }}
+                      className="w-20 px-2 py-1 text-center font-mono font-bold text-sky-900 bg-white border-2 border-sky-300 rounded-lg outline-none text-sm"
+                    />
+                    <span className="text-xs font-semibold text-slate-600">vehículos</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* PESV Pregunta 3: Conductores contratados o administrados */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <span className="font-bold text-slate-900 block">
+                      3. ¿Cuántos conductores contrata o administra la organización, incluidos los vinculados mediante terceros?
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Conductores directos, tercerizados, mensajeros motorizados o colaboradores que conducen en jornada laboral.
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="number"
+                      min={0}
+                      value={localChar.pesv.numeroConductoresTotal ?? (localChar.pesv.detallesPesv?.numeroConductoresTotal || 0)}
+                      onFocus={e => e.target.select()}
+                      onChange={e => {
+                        const count = Math.max(0, parseInt(e.target.value, 10) || 0);
+                        handleUpdate(prev => ({
+                          ...prev,
+                          pesv: {
+                            ...prev.pesv,
+                            utilizaVehiculosParaActividades: count > 0 || (prev.pesv?.numeroVehiculosTotal || 0) > 0,
+                            numeroConductoresTotal: count,
+                            detallesPesv: {
+                              ...(prev.pesv?.detallesPesv || {}),
+                              misionOrganizacional: prev.pesv?.esActividadPrincipalTransporte ? 'TRANSPORTE_BIENES_PERSONAS' : 'APOYO_NO_TRANSPORTE',
+                              numeroVehiculosTotal: prev.pesv?.numeroVehiculosTotal ?? prev.pesv?.detallesPesv?.numeroVehiculosTotal ?? 0,
+                              vehiculosPropios: prev.pesv?.detallesPesv?.vehiculosPropios ?? 0,
+                              vehiculosArrendados: prev.pesv?.detallesPesv?.vehiculosArrendados ?? 0,
+                              vehiculosContratados: prev.pesv?.detallesPesv?.vehiculosContratados ?? 0,
+                              vehiculosTerceros: prev.pesv?.detallesPesv?.vehiculosTerceros ?? 0,
+                              numeroConductoresTotal: count,
+                              conductoresDirectos: count,
+                              conductoresContratistas: prev.pesv?.detallesPesv?.conductoresContratistas ?? 0,
+                              tiposFlota: prev.pesv?.detallesPesv?.tiposFlota || {
+                                motocicletas: 0,
+                                vehiculosLivianos: 0,
+                                vehiculosPesados: 0,
+                                maquinariaAmarilla: 0
+                              },
+                              operaciones: prev.pesv?.detallesPesv?.operaciones || {
+                                transportePasajeros: false,
+                                transporteMercancias: false,
+                                distribucionUrbana: false,
+                                mensajeria: false,
+                                transporteSustanciasPeligrosas: false,
+                                desplazamientosLaborales: false
+                              },
+                              frecuenciaUtilizacion: prev.pesv?.detallesPesv?.frecuenciaUtilizacion || 'DIARIA',
+                              areaGeograficaOperacion: prev.pesv?.detallesPesv?.areaGeograficaOperacion || 'LOCAL'
+                            }
+                          }
+                        }));
+                      }}
+                      className="w-20 px-2 py-1 text-center font-mono font-bold text-sky-900 bg-white border-2 border-sky-300 rounded-lg outline-none text-sm"
+                    />
+                    <span className="text-xs font-semibold text-slate-600">conductores</span>
+                  </div>
+                </div>
+
+                {/* Resultado y clasificación técnica según Res. 40595 de 2022 */}
+                <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-950 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold">Clasificación PESV Autocalculada:</span>
+                    <span className="font-mono font-black text-sky-900 bg-white px-2 py-0.5 rounded border border-sky-300">
+                      Nivel {pesvExplanation.level}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-sky-800 leading-relaxed">
+                    {pesvExplanation.reason}
+                  </p>
+                </div>
+              </div>
+
+              {/* PESV Pregunta 4: Cuenta con PESV actualmente */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 block">
+                    4. ¿La organización cuenta actualmente con un Plan Estratégico de Seguridad Vial (PESV)?
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Identifica si requiere estructuración desde cero, actualización metodológica o acompañamiento.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                  {[
+                    { id: 'IMPLEMENTADO', label: 'Sí, implementado' },
+                    { id: 'PARCIAL', label: 'Parcialmente' },
+                    { id: 'NO_TIENE', label: 'No cuenta con PESV' }
+                  ].map(opt => {
+                    const isSelected = (localChar.pesv.estadoPesv || 'NO_TIENE') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleUpdate(prev => ({
+                          ...prev,
+                          pesv: { ...prev.pesv, estadoPesv: opt.id as any }
+                        }))}
+                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                          isSelected
+                            ? 'bg-sky-50 border-sky-500 text-sky-950 font-bold'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==============================================================
+              5. CUESTIONARIO ISO 9001 / 14001 / 45001 (Aparece si ISO está seleccionado)
+          ============================================================== */}
+          {selectedServices.includes('ISO') && (
+            <div className="space-y-4 p-4 sm:p-5 rounded-2xl border-2 border-purple-200 bg-purple-50/20 animate-in fade-in">
+              <div className="flex items-center gap-2.5 border-b border-purple-200 pb-2.5">
+                <Award className="w-5 h-5 text-purple-600" />
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">
+                    Preguntas de Sistemas de Gestión ISO (9001, 14001 o 45001)
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Estructura HLS de Alto Nivel para Calidad, Gestión Ambiental y Seguridad en el Trabajo.
+                  </p>
+                </div>
+              </div>
+
+              {/* ISO Pregunta 1: Qué sistemas tiene o desea implementar */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 block">
+                    1. ¿Qué sistemas de gestión ISO tiene implementados o desea implementar su organización?
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Selecciona una o varias normas de interés:
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+                  {[
+                    { id: 'ISO_9001', name: 'ISO 9001', label: 'Gestión de la Calidad', desc: 'Enfoque al cliente, procesos y mejora continua' },
+                    { id: 'ISO_14001', name: 'ISO 14001', label: 'Gestión Ambiental', desc: 'Sostenibilidad, aspectos ambientales y ciclo de vida' },
+                    { id: 'ISO_45001', name: 'ISO 45001', label: 'Seguridad y Salud en el Trabajo', desc: 'Prevención de lesiones y condiciones laborales seguras' }
+                  ].map(isoItem => {
+                    const list = localChar.iso.sistemasIsoSeleccionados || ['ISO_9001'];
+                    const isChecked = list.includes(isoItem.id as any);
+                    return (
+                      <div
+                        key={isoItem.id}
+                        onClick={() => {
+                          const updated = isChecked
+                            ? (list.length > 1 ? list.filter(x => x !== isoItem.id) : list)
+                            : [...list, isoItem.id as any];
+                          handleUpdate(prev => ({
+                            ...prev,
+                            iso: { ...prev.iso, sistemasIsoSeleccionados: updated }
+                          }));
+                        }}
+                        className={`p-3 rounded-xl border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                          isChecked
+                            ? 'bg-purple-50/70 border-purple-500 text-purple-950 font-bold shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-purple-300'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-purple-800">{isoItem.name}</span>
+                            <div className={`w-4 h-4 rounded border flex items-center justify-center ${
+                              isChecked ? 'bg-purple-600 border-purple-600 text-white' : 'border-slate-300 bg-white'
+                            }`}>
+                              {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                            </div>
+                          </div>
+                          <span className="text-xs font-semibold block text-slate-900 mt-1">{isoItem.label}</span>
+                          <p className="text-[10px] text-slate-500 font-normal leading-snug mt-0.5">{isoItem.desc}</p>
+                        </div>
                       </div>
                     );
                   })}
                 </div>
-                <p className="mt-2 text-[10px] text-slate-500">
-                  Los módulos no incluidos se pueden explorar en modo demostración dentro de la plataforma, sin registrar información.
-                </p>
               </div>
 
-              <div className="pt-2 flex flex-col sm:flex-row items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setPortalView('demo')}
-                  className="flex-1 w-full py-3 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-emerald-700 font-bold text-xs border border-emerald-300 flex items-center justify-center gap-2 transition-all"
-                >
-                  <Eye className="w-4 h-4 text-emerald-700" />
-                  <span>Ver Demo Personalizado</span>
-                </button>
+              {/* ISO Pregunta 2: Estado actual de cada sistema */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-3">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 block">
+                    2. ¿Cuál es el estado actual de cada sistema de gestión seleccionado?
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Selecciona la condición actual de implementación o certificación:
+                  </span>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsCheckoutModalOpen(true)}
-                  className="flex-1 w-full py-3 px-3 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white font-black text-xs shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all"
-                >
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>Comprar & Enviar al Correo</span>
-                </button>
+                {(() => {
+                  const selectedIsos = localChar.iso.sistemasIsoSeleccionados && localChar.iso.sistemasIsoSeleccionados.length > 0
+                    ? localChar.iso.sistemasIsoSeleccionados
+                    : ['ISO_14001'];
 
-                <button
-                  type="button"
-                  onClick={handleConfirmAndActivate}
-                  className="flex-1 w-full py-3 px-3 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-black text-xs shadow-xl shadow-emerald-900/5 flex items-center justify-center gap-2 transition-all"
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>Habilitar Directamente</span>
-                </button>
+                  const statusOptions = [
+                    { id: 'CERTIFICADO', label: 'Implementado y certificado' },
+                    { id: 'IMPLEMENTADO_SIN_CERT', label: 'Implementado, sin certificación' },
+                    { id: 'EN_PROCESO', label: 'En proceso de implementación' },
+                    { id: 'NO_IMPLEMENTADO', label: 'No implementado' }
+                  ] as const;
+
+                  const isoNameLabels: Record<string, string> = {
+                    ISO_9001: 'ISO 9001 (Calidad)',
+                    ISO_14001: 'ISO 14001 (Gestión Ambiental)',
+                    ISO_45001: 'ISO 45001 (Seguridad y Salud en el Trabajo)'
+                  };
+
+                  // Si solo hay un sistema seleccionado (caso común, como en la captura)
+                  if (selectedIsos.length === 1) {
+                    const singleKey = selectedIsos[0];
+                    const activeStatus = localChar.iso.estadoIsoPorNorma?.[singleKey] || localChar.iso.estadoActualIso || 'NO_IMPLEMENTADO';
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold text-purple-900 flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+                          <span>Norma evaluada: {isoNameLabels[singleKey] || singleKey}</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                          {statusOptions.map(statusOpt => {
+                            const isSelected = activeStatus === statusOpt.id;
+                            return (
+                              <button
+                                key={statusOpt.id}
+                                type="button"
+                                onClick={() => {
+                                  handleUpdate(prev => {
+                                    const prevMap = prev.iso.estadoIsoPorNorma || {};
+                                    return {
+                                      ...prev,
+                                      iso: {
+                                        ...prev.iso,
+                                        estadoActualIso: statusOpt.id,
+                                        estadoIsoPorNorma: {
+                                          ...prevMap,
+                                          [singleKey]: statusOpt.id
+                                        },
+                                        estaCertificada: statusOpt.id === 'CERTIFICADO',
+                                        estaImplementandoAlgunaNorma: statusOpt.id === 'EN_PROCESO'
+                                      }
+                                    };
+                                  });
+                                }}
+                                className={`p-2.5 rounded-xl text-[11px] font-semibold text-left transition-all cursor-pointer border flex items-center justify-between gap-1.5 ${
+                                  isSelected
+                                    ? 'bg-purple-100/90 border-purple-600 text-purple-950 font-bold shadow-xs ring-2 ring-purple-500/20'
+                                    : 'bg-slate-50 hover:bg-purple-50/60 text-slate-700 border-slate-200 hover:border-purple-300'
+                                }`}
+                              >
+                                <span>{statusOpt.label}</span>
+                                <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                                  isSelected ? 'bg-purple-600 border-purple-600 text-white' : 'border-slate-300 bg-white'
+                                }`}>
+                                  {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  // Si hay múltiples sistemas seleccionados, mostrar fila para cada uno
+                  return (
+                    <div className="space-y-3">
+                      {selectedIsos.map(isoKey => {
+                        const activeStatus = localChar.iso.estadoIsoPorNorma?.[isoKey] || localChar.iso.estadoActualIso || 'NO_IMPLEMENTADO';
+                        return (
+                          <div key={isoKey} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                            <span className="text-xs font-bold text-purple-900 block">
+                              {isoNameLabels[isoKey] || isoKey}
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                              {statusOptions.map(statusOpt => {
+                                const isSelected = activeStatus === statusOpt.id;
+                                return (
+                                  <button
+                                    key={statusOpt.id}
+                                    type="button"
+                                    onClick={() => {
+                                      handleUpdate(prev => {
+                                        const prevMap = prev.iso.estadoIsoPorNorma || {};
+                                        const newMap = { ...prevMap, [isoKey]: statusOpt.id };
+                                        return {
+                                          ...prev,
+                                          iso: {
+                                            ...prev.iso,
+                                            estadoActualIso: statusOpt.id,
+                                            estadoIsoPorNorma: newMap,
+                                            estaCertificada: Object.values(newMap).some(s => s === 'CERTIFICADO'),
+                                            estaImplementandoAlgunaNorma: Object.values(newMap).some(s => s === 'EN_PROCESO')
+                                          }
+                                        };
+                                      });
+                                    }}
+                                    className={`p-2 rounded-lg text-[11px] font-semibold text-left transition-all cursor-pointer border flex items-center justify-between gap-1.5 ${
+                                      isSelected
+                                        ? 'bg-purple-100/90 border-purple-600 text-purple-950 font-bold shadow-xs ring-2 ring-purple-500/20'
+                                        : 'bg-white hover:bg-purple-50/60 text-slate-700 border-slate-200 hover:border-purple-300'
+                                    }`}
+                                  >
+                                    <span>{statusOpt.label}</span>
+                                    <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                                      isSelected ? 'bg-purple-600 border-purple-600 text-white' : 'border-slate-300 bg-white'
+                                    }`}>
+                                      {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* ISO Pregunta 3: Qué servicio requiere */}
+              <div className="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                <div className="text-xs">
+                  <span className="font-bold text-slate-900 block">
+                    3. ¿Qué servicio requiere para los sistemas de gestión seleccionados?
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    Selecciona uno o varios servicios según las necesidades de tu empresa:
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                  {[
+                    { id: 'IMPLEMENTACION', label: 'Implementación desde cero' },
+                    { id: 'MANTENIMIENTO', label: 'Mantenimiento y mejora continua' },
+                    { id: 'AUDITORIA', label: 'Auditoría interna de certificación' },
+                    { id: 'PREPARACION_CERT', label: 'Preparación para la certificación' },
+                    { id: 'INTEGRACION', label: 'Integración tri-norma (SGI)' },
+                    { id: 'ASESORIA', label: 'Asesoría o acompañamiento puntual' }
+                  ].map(srv => {
+                    const servicesList = localChar.iso.serviciosIsoRequeridos || [];
+                    const isSelected = servicesList.includes(srv.id as any);
+                    return (
+                      <button
+                        key={srv.id}
+                        type="button"
+                        onClick={() => {
+                          handleUpdate(prev => {
+                            const list = prev.iso.serviciosIsoRequeridos || [];
+                            const updated = list.includes(srv.id as any)
+                              ? list.filter(x => x !== srv.id)
+                              : [...list, srv.id as any];
+                            return {
+                              ...prev,
+                              iso: {
+                                ...prev.iso,
+                                serviciosIsoRequeridos: updated
+                              }
+                            };
+                          });
+                        }}
+                        className={`p-2.5 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between text-left ${
+                          isSelected
+                            ? 'bg-purple-50/90 border-purple-600 text-purple-950 font-bold shadow-xs ring-2 ring-purple-500/20'
+                            : 'bg-slate-50 hover:bg-purple-50/60 text-slate-700 border-slate-200 hover:border-purple-300'
+                        }`}
+                      >
+                        <span className="text-[11px] leading-snug">{srv.label}</span>
+                        <div className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ml-2 ${
+                          isSelected ? 'bg-purple-600 border-purple-600 text-white' : 'border-slate-300 bg-white'
+                        }`}>
+                          {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==============================================================
+          PASO 3: GESTIÓN ACTUAL Y PROPUESTA DE COTIZACIÓN
+          - Módulos sugeridos según respuestas y normativas
+          - Elección de módulos (uno, dos o todos)
+          - Solo software vs Software + Tercerización de sistemas (cobro por sistema)
+          - Banner Asesoría Virtual 20 min con botón WP
+          - Pasarela de pago / Aprovisionamiento personalizado automático
+      ============================================================== */}
+      {currentStep === 3 && (
+        <div className="space-y-6 bg-white p-5 sm:p-7 rounded-2xl border border-slate-200 shadow-xs animate-in fade-in duration-200">
+          <div className="border-b border-slate-100 pb-4">
+            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 inline-block mb-1.5">
+              Paso 3 de 3 · Gestión Actual y Propuesta de Cotización
+            </span>
+            <h3 className="text-lg font-black text-slate-900">
+              Módulos Sugeridos, Modalidad de Servicio e Inversión
+            </h3>
+            <p className="text-xs text-slate-500">
+              A partir de las respuestas registradas en los pasos anteriores, AGAE identifica la aplicabilidad normativa obligatoria y te propone la configuración óptima.
+            </p>
+          </div>
+
+          {/* 1. MÓDULOS SUGERIDOS POR EL MOTOR NORMATIVO */}
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <div>
+                <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  1. Módulos que aplican según tus respuestas (Selecciona los que deseas contratar)
+                </h4>
+                <p className="text-[11px] text-slate-500">
+                  Puedes contratar uno, dos o todos los módulos según las necesidades de tu empresa.
+                </p>
+              </div>
+              <span className="text-[11px] text-emerald-800 font-bold bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 self-start sm:self-auto">
+                {selectedModulesToBuy.length} módulo(s) seleccionado(s)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* SG-SST */}
+              <div
+                onClick={() => toggleModule('SST')}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                  selectedModulesToBuy.includes('SST')
+                    ? 'border-emerald-600 bg-emerald-50/50 shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
+                  selectedModulesToBuy.includes('SST') ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
+                }`}>
+                  {selectedModulesToBuy.includes('SST') && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">SG-SST (Seguridad y Salud en el Trabajo)</span>
+                    <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
+                      Obligatorio ({sstExplanation.count} Est.)
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Resolución 0312 de 2019 y Decreto 1072 de 2015. Matriz GTC 45, investigación ATEL, comités y auditoría de estándares mínimos.
+                  </p>
+                </div>
+              </div>
+
+              {/* Gestión Ambiental */}
+              <div
+                onClick={() => toggleModule('ENVIRONMENTAL')}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                  selectedModulesToBuy.includes('ENVIRONMENTAL')
+                    ? 'border-emerald-600 bg-emerald-50/50 shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
+                  selectedModulesToBuy.includes('ENVIRONMENTAL') ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
+                }`}>
+                  {selectedModulesToBuy.includes('ENVIRONMENTAL') && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">Gestión Ambiental & Sostenibilidad</span>
+                    <span className="text-[10px] font-black uppercase bg-teal-100 text-teal-800 px-1.5 py-0.5 rounded">
+                      PGIRS / PGIRASA
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Decreto 1076 de 2015 y Res. 591 de 2024. Trazabilidad de residuos ordinarios y RESPEL con gestores, vertimientos y calculadora GEI.
+                  </p>
+                </div>
+              </div>
+
+              {/* Seguridad Vial PESV */}
+              <div
+                onClick={() => toggleModule('PESV')}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                  selectedModulesToBuy.includes('PESV')
+                    ? 'border-emerald-600 bg-emerald-50/50 shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
+                  selectedModulesToBuy.includes('PESV') ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
+                }`}>
+                  {selectedModulesToBuy.includes('PESV') && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">Seguridad Vial (PESV)</span>
+                    <span className="text-[10px] font-black uppercase bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">
+                      Res. 40595 · Nivel {pesvExplanation.level}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Plan Estratégico de Seguridad Vial. Registro de conductores, inspecciones preoperacionales QR, mantenimiento de flota y siniestralidad.
+                  </p>
+                </div>
+              </div>
+
+              {/* Sistemas ISO */}
+              <div
+                onClick={() => toggleModule('ISO_9001')}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                  selectedModulesToBuy.some(m => ['ISO_9001', 'ISO_14001', 'ISO_45001'].includes(m))
+                    ? 'border-emerald-600 bg-emerald-50/50 shadow-xs'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 mt-0.5 ${
+                  selectedModulesToBuy.some(m => ['ISO_9001', 'ISO_14001', 'ISO_45001'].includes(m)) ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-slate-300 bg-white'
+                }`}>
+                  {selectedModulesToBuy.some(m => ['ISO_9001', 'ISO_14001', 'ISO_45001'].includes(m)) && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">Sistemas de Gestión ISO</span>
+                    <span className="text-[10px] font-black uppercase bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">
+                      9001 / 14001 / 45001
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Estructura HLS integrada. Gestión documental unificada, auditorías internas, mapa de procesos y acciones de mejora.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
+
+          {/* 2. MODALIDAD DE SERVICIO: SOLO SOFTWARE VS SOFTWARE + TERCERIZACIÓN */}
+          <div className="space-y-3 pt-2 border-t border-slate-200">
+            <div>
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                2. ¿Deseas Solo Software o Software más Tercerización / Acompañamiento?
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Si eliges Software + Tercerización, el costo se calcula considerando el acompañamiento por cada sistema tercerizado (SST, Vial, Ambiental o ISO).
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Opción A: Solo Software */}
+              <div
+                onClick={() => setServiceModality('SOLO_SOFTWARE')}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                  serviceModality === 'SOLO_SOFTWARE'
+                    ? 'border-emerald-600 bg-emerald-50/60 shadow-xs ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-1 ${
+                  serviceModality === 'SOLO_SOFTWARE' ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
+                }`}>
+                  {serviceModality === 'SOLO_SOFTWARE' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black text-slate-900">Solo Software (Licenciamiento SaaS)</span>
+                    <span className="text-[9px] font-bold uppercase bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded">Desde $250.000 + IVA</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                    Tarifa fija mensual desde <strong>$250.000 COP/mes + IVA</strong> para microempresa (1-10 trab.) y según tamaño. <strong>Entre más módulos actives, más económico</strong> (hasta 30% OFF por paquete).
+                  </p>
+                </div>
+              </div>
+
+              {/* Opción B: Software + Tercerización */}
+              <div
+                onClick={() => setServiceModality('SOFTWARE_TERCERIZACION')}
+                className={`p-4 rounded-xl border-2 transition-all cursor-pointer flex items-start gap-3 ${
+                  serviceModality === 'SOFTWARE_TERCERIZACION'
+                    ? 'border-emerald-600 bg-emerald-50/60 shadow-xs ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 mt-1 ${
+                  serviceModality === 'SOFTWARE_TERCERIZACION' ? 'border-emerald-600 bg-emerald-600' : 'border-slate-300 bg-white'
+                }`}>
+                  {serviceModality === 'SOFTWARE_TERCERIZACION' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black text-slate-900">Software + Tercerización / Acompañamiento Presencial</span>
+                    <span className="text-[9px] font-black uppercase bg-emerald-600 text-white px-1.5 py-0.2 rounded">Recomendado</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                    Visitas presenciales en planta por consultor HSEQ con licencia ({pricingEstimate.hours} horas/mes) + <strong>Software Cloud AGAE bonificado al 100%</strong> (Riesgo IV/V &gt;50 trab. se cotizan a la medida con asesor).
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Selector de Sistemas Tercerizados si eligió Software + Tercerización */}
+            {serviceModality === 'SOFTWARE_TERCERIZACION' && (
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 animate-in fade-in">
+                <span className="text-xs font-bold text-slate-800 block">
+                  Alcance del Acompañamiento Técnico Presencial:
+                </span>
+                <p className="text-[11px] text-slate-500">
+                  La tarifa mensual consolidada incluye {pricingEstimate.hours} horas presenciales ({pricingEstimate.visitsLabel}) y la plataforma cloud AGAE bonificada al 100%. Selecciona los sistemas a tercerizar:
+                </p>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs">
+                  {[
+                    { id: 'SST' as ServiceOptionId, label: 'Tercerización SG-SST', tag: 'Licencia SST' },
+                    { id: 'PESV' as ServiceOptionId, label: 'Tercerización Vial (PESV)', tag: 'Res. 40595' },
+                    { id: 'AMBIENTAL' as ServiceOptionId, label: 'Tercerización Ambiental', tag: 'PGIRS' },
+                    { id: 'ISO' as ServiceOptionId, label: 'Acompañamiento ISO', tag: 'Auditoría' }
+                  ].map(sys => {
+                    const isChecked = outsourcedSystems.includes(sys.id);
+                    return (
+                      <label
+                        key={sys.id}
+                        className={`p-2.5 rounded-xl border flex items-center gap-2 cursor-pointer transition-colors ${
+                          isChecked ? 'bg-white border-emerald-500 shadow-2xs font-bold text-emerald-950' : 'bg-white/60 border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleOutsourcedSystem(sys.id)}
+                          className="rounded text-emerald-600"
+                        />
+                        <div className="min-w-0">
+                          <span className="block truncate text-[11px]">{sys.label}</span>
+                          <span className="text-[9px] text-slate-400 block">{sys.tag}</span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 3. BANNER OBLIGATORIO DE ASESORÍA PERSONALIZADA VIRTUAL DE 20 MIN */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-teal-50 via-emerald-50 to-teal-50 border-2 border-emerald-300 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/20">
+                <PhoneCall className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded inline-block">
+                  Asesoría Virtual Gratuita · 20 Minutos
+                </span>
+                <h4 className="text-sm font-black text-slate-900 leading-snug">
+                  ¿Tienes dudas o requieres asesoría personalizada?
+                </h4>
+                <p className="text-xs text-slate-600 max-w-xl leading-relaxed">
+                  No dudes en escribirnos: uno de nuestros asesores HSEQ te brindará una <strong>asesoría personalizada virtual de 20 min</strong> para validar el alcance técnico de tu cotización.
+                </p>
+              </div>
+            </div>
+
+            <a
+              href={whatsappLink(
+                pricingEstimate.requiresCustomAdvisorQuote && serviceModality === 'SOFTWARE_TERCERIZACION'
+                  ? `Hola AGAE SOLUTIONS, completé la caracterización para mi empresa ${localChar.identification.razonSocial || '(Sin razón social)'} (NIT: ${localChar.identification.nit || 'Pendiente'}, ${localChar.size.totalTrabajadores} trabajadores, Riesgo ${localChar.sst.claseRiesgoArl}). Al ser una empresa Riesgo IV/V con más de 50 trabajadores, solicito contactar a un asesor HSEQ para una propuesta técnica y económica a la medida.`
+                  : `Hola AGAE SOLUTIONS, completé la caracterización para mi empresa ${localChar.identification.razonSocial || '(Sin razón social)'} (NIT: ${localChar.identification.nit || 'Pendiente'}). Deseo solicitar la ASESORÍA PERSONALIZADA VIRTUAL DE 20 MIN con un asesor HSEQ para revisar la propuesta de cotización de $${pricingEstimate.totalMonthly.toLocaleString('es-CO')} COP/mes + IVA (${serviceModality === 'SOFTWARE_TERCERIZACION' ? `${pricingEstimate.hours}h visitas presenciales + Software incluido` : `${pricingEstimate.modulesCount} módulos Solo Software`}).`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-5 py-3 rounded-xl bg-[#128c7e] hover:bg-[#0e7467] text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer shrink-0"
+            >
+              <WhatsAppIcon className="w-4 h-4 text-white" />
+              <span>Solicítala Aquí por WhatsApp</span>
+            </a>
+          </div>
+
+          {/* 4. TARJETA DE COTIZACIÓN PRELIMINAR DINÁMICA */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 text-white shadow-xl space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <FileCheck2 className="w-5 h-5 text-emerald-400" />
+                  <h4 className="text-base font-black text-white">
+                    Propuesta Económica Consolidada AGAE INTEGRAL 360+
+                  </h4>
+                </div>
+                <p className="text-xs text-slate-300 mt-0.5">
+                  Estimación basada en {localChar.size.totalTrabajadores} trabajadores, Riesgo {localChar.sst.claseRiesgoArl}, {selectedModulesToBuy.length} módulo(s) y modalidad {serviceModality === 'SOFTWARE_TERCERIZACION' ? 'Software + Tercerización' : 'Solo Software'}.
+                </p>
+              </div>
+
+              {/* Monto Consolidado o Remisión a Asesor */}
+              {pricingEstimate.requiresCustomAdvisorQuote && serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                <div className="text-left sm:text-right shrink-0 bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-amber-500/20 px-4 py-2.5 rounded-xl border border-amber-400/40">
+                  <span className="text-[10px] font-black text-amber-300 uppercase tracking-wider block">
+                    Cotización Especializada a la Medida
+                  </span>
+                  <span className="text-lg sm:text-xl font-black text-white block mt-0.5">
+                    Remisión a Asesor HSEQ
+                  </span>
+                  <span className="inline-block mt-1 text-[10px] font-bold text-amber-200 bg-amber-500/30 px-2 py-0.5 rounded border border-amber-400/40">
+                    Riesgo {['I','II','III','IV','V'][(localChar.sst.claseRiesgoArl || 4) - 1]} (&gt; 50 trabajadores)
+                  </span>
+                </div>
+              ) : (
+                <div className="text-left sm:text-right shrink-0 bg-white/10 px-4 py-2.5 rounded-xl border border-white/10">
+                  <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider block">
+                    Inversión Mensual Consolidada
+                  </span>
+                  <span className="text-2xl sm:text-3xl font-black text-white font-mono">
+                    ${pricingEstimate.totalMonthly.toLocaleString('es-CO')}{' '}
+                    <span className="text-xs font-semibold text-emerald-300">COP/mes + IVA</span>
+                  </span>
+                  {serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                    <span className="block mt-1 text-[10px] font-bold text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-400/30">
+                      ✨ {pricingEstimate.hours}h Presenciales · Software Cloud AGAE 100% Incluido
+                    </span>
+                  ) : (
+                    <div className="mt-1 space-y-0.5">
+                      <span className="block text-[10px] text-slate-300">
+                        {pricingEstimate.sizeCategory} · {pricingEstimate.modulesCount} módulo(s) (${pricingEstimate.soloSoftwarePerModuleEffective.toLocaleString('es-CO')}/mod)
+                      </span>
+                      {pricingEstimate.discountPercent > 0 && (
+                        <span className="inline-block text-[10px] font-black text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-400/30">
+                          🔥 Descuento multi-módulo ({pricingEstimate.discountPercent}% OFF): -${pricingEstimate.softwareDiscount.toLocaleString('es-CO')} COP
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Banner específico si es Riesgo IV/V > 50 trabajadores */}
+            {pricingEstimate.requiresCustomAdvisorQuote && serviceModality === 'SOFTWARE_TERCERIZACION' && (
+              <div className="p-4 rounded-xl bg-amber-500/15 border-2 border-amber-400/40 text-amber-100 text-xs space-y-2 animate-in fade-in">
+                <div className="flex items-center gap-2 text-amber-300 font-black text-sm">
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                  <span>Atención Especial: Empresa de Alta Complejidad HSEQ (Riesgo IV/V y &gt;50 Trabajadores)</span>
+                </div>
+                <p className="leading-relaxed text-[11.5px] text-amber-100/90">
+                  Por pertenecer a <strong>Clase de Riesgo {['I','II','III','IV','V'][(localChar.sst.claseRiesgoArl || 4) - 1]} con {localChar.size.totalTrabajadores} trabajadores</strong>, la normatividad colombiana (Resolución 0312 de 2019, Art. 16) exige el cumplimiento integral de los <strong>60 Estándares Mínimos</strong> y la dirección técnica presencial de un <strong>Especialista en Gerencia de la SST con Licencia vigente</strong>.
+                </p>
+                <p className="leading-relaxed text-[11.5px] text-amber-200">
+                  Para estructurar una propuesta económica y operativa que responda exactamente a tus sedes, riesgos críticos y turnos de trabajo, <strong>debes remitirte directamente a nuestro asesor HSEQ asignado</strong>.
+                </p>
+                <div className="pt-1">
+                  <a
+                    href={whatsappLink(
+                      `Hola AGAE SOLUTIONS, completé la caracterización para mi empresa ${localChar.identification.razonSocial || '(Sin razón social)'} (NIT: ${localChar.identification.nit || 'Pendiente'}, ${localChar.size.totalTrabajadores} trabajadores, Riesgo ${localChar.sst.claseRiesgoArl}). Al ser Riesgo IV/V con más de 50 trabajadores, solicito contactar a un asesor HSEQ para concertar la propuesta a la medida.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition-colors cursor-pointer shadow-md"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 text-slate-950" />
+                    <span>Contactar Asesor HSEQ para Propuesta a la Medida</span>
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {/* Toggle de desglose interno transparente */}
+            <div className="text-xs">
+              <button
+                type="button"
+                onClick={() => setShowPricingDetails(!showPricingDetails)}
+                className="text-emerald-300 hover:text-white font-bold underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>{showPricingDetails ? 'Ocultar desglose detallado' : 'Ver desglose interno de programación'}</span>
+              </button>
+
+              {showPricingDetails && (
+                <div className="mt-3 p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-2.5 animate-in fade-in text-xs">
+                  {pricingEstimate.requiresCustomAdvisorQuote && serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                    <div className="space-y-2 text-slate-300">
+                      <div className="flex justify-between items-center text-xs">
+                        <span>Horas sugeridas de acompañamiento técnico especializado:</span>
+                        <span className="font-mono font-bold text-amber-300">64+ horas presenciales / mes</span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs">
+                        <span>Perfil profesional legal obligatorio:</span>
+                        <span className="font-mono font-bold text-white">Especialista en SST con Licencia Vigente</span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[11px]">
+                        <strong>Condición Comercial:</strong> La tarifa final mensual se formula en mesa técnica con el cliente, según número de sedes, centros de costo y matriz de criticidad GTC 45.
+                      </div>
+                    </div>
+                  ) : serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                    <div className="space-y-2">
+                      <div className="flex justify-between items-center text-slate-300">
+                        <span>Horas visitas presenciales tercerización ({pricingEstimate.hours}h × ${pricingEstimate.hourlyRate.toLocaleString('es-CO')}/h):</span>
+                        <span className="font-mono font-bold text-white">${pricingEstimate.outsourcingHoursCost.toLocaleString('es-CO')} COP</span>
+                      </div>
+                      <div className="flex justify-between items-center text-slate-300">
+                        <span>Costo interno del software:</span>
+                        <span className="font-mono font-bold text-white">${pricingEstimate.softwareCost.toLocaleString('es-CO')} COP</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] flex items-center justify-between">
+                        <span>Presentación al cliente:</span>
+                        <span className="font-bold">Software bonificado al 100% (incluido con la tercerización)</span>
+                      </div>
+                      {pricingEstimate.extraOutsourcingCost > 0 && (
+                        <div className="pt-2 border-t border-white/10 space-y-1">
+                          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                            Sistemas adicionales tercerizados:
+                          </span>
+                          {pricingEstimate.extraOutsourcingBreakdown.map(item => (
+                            <div key={item.system} className="flex justify-between text-slate-300 text-xs">
+                              <span>{item.system}:</span>
+                              <span className="font-mono font-bold text-white">${item.costCop.toLocaleString('es-CO')} COP</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="pt-2 border-t border-white/15 flex justify-between font-bold text-white text-sm">
+                        <span>Monto Consolidado Facturable al Cliente:</span>
+                        <span className="font-mono text-emerald-400">${pricingEstimate.totalMonthly.toLocaleString('es-CO')} COP/mes + IVA</span>
+                      </div>
+                      <div className="flex justify-between text-slate-400 text-[11px]">
+                        <span>IVA estimado (19%):</span>
+                        <span className="font-mono">${pricingEstimate.ivaCop.toLocaleString('es-CO')} COP</span>
+                      </div>
+                      <div className="flex justify-between text-slate-300 text-xs font-semibold">
+                        <span>Total con IVA:</span>
+                        <span className="font-mono">${pricingEstimate.totalWithIva.toLocaleString('es-CO')} COP/mes</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-slate-300 text-xs">
+                        <span>Tarifa fija base ({pricingEstimate.sizeCategory}):</span>
+                        <span className="font-mono font-bold text-white">${pricingEstimate.softwareBasePerModule.toLocaleString('es-CO')} COP / módulo</span>
+                      </div>
+                      <div className="flex justify-between text-slate-300 text-xs">
+                        <span>Subtotal ({pricingEstimate.modulesCount} módulos seleccionados):</span>
+                        <span className="font-mono font-bold text-white">${pricingEstimate.softwareSubtotal.toLocaleString('es-CO')} COP</span>
+                      </div>
+                      {pricingEstimate.discountPercent > 0 && (
+                        <div className="flex justify-between text-emerald-400 text-xs">
+                          <span>Descuento paquete multi-módulo ({pricingEstimate.discountPercent}% OFF):</span>
+                          <span className="font-mono">-${pricingEstimate.softwareDiscount.toLocaleString('es-CO')} COP</span>
+                        </div>
+                      )}
+                      <div className="p-2 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] flex items-center justify-between">
+                        <span>Costo efectivo por módulo contratado:</span>
+                        <span className="font-mono font-bold">${pricingEstimate.soloSoftwarePerModuleEffective.toLocaleString('es-CO')} COP/módulo + IVA</span>
+                      </div>
+                      <div className="pt-2 border-t border-white/15 flex justify-between font-bold text-white text-sm">
+                        <span>Monto Total a Facturar:</span>
+                        <span className="font-mono text-emerald-400">${pricingEstimate.totalMonthly.toLocaleString('es-CO')} COP/mes + IVA</span>
+                      </div>
+                      <div className="flex justify-between text-slate-400 text-[11px]">
+                        <span>IVA estimado (19%):</span>
+                        <span className="font-mono">${pricingEstimate.ivaCop.toLocaleString('es-CO')} COP</span>
+                      </div>
+                      <div className="flex justify-between text-slate-300 text-xs font-semibold">
+                        <span>Total con IVA:</span>
+                        <span className="font-mono">${pricingEstimate.totalWithIva.toLocaleString('es-CO')} COP/mes</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Requisitos Normativos Identificados */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="space-y-2 bg-white/5 p-3.5 rounded-xl border border-white/5">
+                <span className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider block">
+                  Requisitos Normativos Clave Identificados:
+                </span>
+                <ul className="space-y-1.5 text-slate-300 text-[11px]">
+                  <li className="flex items-start gap-1.5">
+                    <span className="text-emerald-400 font-bold">•</span>
+                    <span><strong>SG-SST (Dec. 1072/15):</strong> {sstExplanation.count} Estándares Mínimos obligatorios ({sstExplanation.article}).</span>
+                  </li>
+                  {selectedModulesToBuy.includes('PESV') && (
+                    <li className="flex items-start gap-1.5">
+                      <span className="text-emerald-400 font-bold">•</span>
+                      <span><strong>Seguridad Vial (Res. 40595/22):</strong> Aplica Nivel {pesvExplanation.level} ({pesvExplanation.level === 'AVANZADO' ? '24' : pesvExplanation.level === 'ESTANDAR' ? '20' : '12'} pasos metodológicos).</span>
+                    </li>
+                  )}
+                  {selectedModulesToBuy.includes('ENVIRONMENTAL') && (
+                    <li className="flex items-start gap-1.5">
+                      <span className="text-emerald-400 font-bold">•</span>
+                      <span><strong>Gestión Ambiental (Dec. 1076/15):</strong> Registro PGIRS y control de certificados con gestores autorizados.</span>
+                    </li>
+                  )}
+                  {localChar.highRisk.trabajoAlturas && (
+                    <li className="flex items-start gap-1.5">
+                      <span className="text-emerald-400 font-bold">•</span>
+                      <span><strong>Trabajo en Alturas (Res. 4272/21):</strong> Coordinador de alturas y equipos certificados obligatorios.</span>
+                    </li>
+                  )}
+                </ul>
+              </div>
+
+              <div className="space-y-2 bg-white/5 p-3.5 rounded-xl border border-white/5">
+                <span className="text-[11px] font-bold text-emerald-300 uppercase tracking-wider block">
+                  Entregables y Alcance de la Configuración:
+                </span>
+                <ul className="space-y-1.5 text-slate-300 text-[11px]">
+                  <li className="flex items-start gap-1.5">
+                    <span className="text-emerald-400 font-bold">✓</span>
+                    <span>Acceso a la plataforma web AGAE SOLUTIONS personalizada con tu razón social y CIIU.</span>
+                  </li>
+                  <li className="flex items-start gap-1.5">
+                    <span className="text-emerald-400 font-bold">✓</span>
+                    <span>Módulos activos: <strong>{selectedModulesToBuy.join(' + ')}</strong>.</span>
+                  </li>
+                  {pricingEstimate.requiresCustomAdvisorQuote && serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                    <>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-amber-400 font-bold">★</span>
+                        <span className="text-amber-200">
+                          <strong>Acompañamiento HSEQ Especializado:</strong> Especialista con Licencia SST asignado para concertar visitas presenciales y cronograma a la medida.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span className="text-emerald-300 font-medium">
+                          <strong>Software Cloud AGAE SOLUTIONS incluido sin costo adicional</strong> (100% bonificado en la propuesta integral).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span>Blindaje jurídico total bajo los 60 Estándares Mínimos obligatorios.</span>
+                      </li>
+                    </>
+                  ) : serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                    <>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span>
+                          <strong>{pricingEstimate.hours} Horas presenciales de tercerización al mes</strong> en sede ({pricingEstimate.visitsLabel}) con especialista HSEQ con licencia vigente.
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span className="text-emerald-300 font-medium">
+                          <strong>Software Cloud AGAE SOLUTIONS incluido sin costo adicional</strong> (100% bonificado al contratar tercerización).
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span>Modalidad servicios profesionales: <strong>0% pasivo laboral ni cargas prestacionales</strong>.</span>
+                      </li>
+                    </>
+                  ) : (
+                    <>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span>Modalidad: <strong>Solo Software SaaS (Autogestión en la nube)</strong>.</span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span>{pricingEstimate.modulesCount} Módulo(s) activo(s) con descuento multi-módulo aplicado ({pricingEstimate.discountPercent}% OFF).</span>
+                      </li>
+                      <li className="flex items-start gap-1.5">
+                        <span className="text-emerald-400 font-bold">✓</span>
+                        <span>Actualizaciones normativas automáticas, soporte técnico y copias de seguridad continuas.</span>
+                      </li>
+                    </>
+                  )}
+                  <li className="flex items-start gap-1.5">
+                    <span className="text-emerald-400 font-bold">✓</span>
+                    <span>Menú lateral transversal interconectado con trazabilidad compartida.</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            {/* 5. AVISO OBLIGATORIO: VALOR ESTIMADO & CONTACTA UN ASESOR EN TODOS LOS CASOS */}
+            <div className="p-3.5 sm:p-4 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-400/10 to-amber-500/15 border border-amber-400/35 text-amber-100 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 shadow-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <p className="leading-relaxed text-[11px] text-amber-100">
+                  <strong className="text-amber-300 font-bold">Nota importante:</strong> Este valor es un <strong>estimado preliminar</strong> y puede variar si la organización cuenta con un <strong>riesgo adicional no identificado en la caracterización</strong> (ej. trabajos de alto riesgo no declarados, manipulación de sustancias químicas especiales, turnos rotativos continuos o sedes fuera del perímetro urbano).
+                </p>
+              </div>
+              <a
+                href={whatsappLink(
+                  `Hola AGAE SOLUTIONS, deseo contactar a un asesor para validar el estimado de cotización de mi empresa ${localChar.identification.razonSocial || '(Sin razón social)'} (NIT: ${localChar.identification.nit || 'Pendiente'}, ${localChar.size.totalTrabajadores} trabajadores, Riesgo ${localChar.sst.claseRiesgoArl}). Deseamos validar si aplican riesgos adicionales no identificados o condiciones particulares.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-md"
+              >
+                <PhoneCall className="w-3.5 h-3.5 text-slate-950" />
+                <span>Contactar un Asesor</span>
+              </a>
+            </div>
+
+            {/* Remisión de Credenciales al Correo Registrado */}
+            <div className="p-3.5 sm:p-4 rounded-xl bg-slate-900 border border-emerald-500/30 text-white text-xs space-y-2 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-bold flex items-center gap-1.5 text-emerald-400">
+                  <Mail className="w-4 h-4 text-emerald-400" />
+                  <span>Entrega de Credenciales Oficiales de Acceso</span>
+                </span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+                  Activación Inmediata
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                Una vez adquieras el servicio, el enlace a tu entorno cloud exclusivo, tu usuario corporativo (<strong>admin.{normalizeNitBase(localChar.identification.nit || '') || 'NIT'}</strong>) y tu clave temporal se remitirán directamente al correo que registres a continuación:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 block mb-1">Nombre del Gerente General / Representante Legal:</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Juan Carlos Silva Rincón"
+                    value={localChar.identification.representanteLegal || ''}
+                    onChange={e => handleUpdate(prev => ({
+                      ...prev,
+                      identification: { ...prev.identification, representanteLegal: e.target.value }
+                    }))}
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 block mb-1">Correo Electrónico para Remisión de Credenciales:</label>
+                  <input
+                    type="email"
+                    placeholder="Ej. gerencia@miempresa.com"
+                    value={localChar.identification.emailContacto || ''}
+                    onChange={e => handleUpdate(prev => ({
+                      ...prev,
+                      identification: { ...prev.identification, emailContacto: e.target.value }
+                    }))}
+                    className={`w-full px-3 py-1.5 rounded-lg bg-slate-800 border text-xs text-white placeholder-slate-500 outline-none ${
+                      emailConflictError ? 'border-rose-500 focus:border-rose-400' : 'border-slate-700 focus:border-emerald-500'
+                    }`}
+                  />
+                </div>
+              </div>
+              {emailConflictError && (
+                <div className="mt-2 p-2.5 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[11px] font-semibold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{emailConflictError}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Botones de Acción de Cotización & Pasarela de Pagos */}
+            <div className="pt-1 flex flex-col sm:flex-row items-center gap-3">
+              {pricingEstimate.requiresCustomAdvisorQuote && serviceModality === 'SOFTWARE_TERCERIZACION' ? (
+                <a
+                  href={whatsappLink(
+                    `Hola AGAE SOLUTIONS, completé la caracterización para mi empresa ${localChar.identification.razonSocial || '(Sin razón social)'} (NIT: ${localChar.identification.nit || 'Pendiente'}, ${localChar.size.totalTrabajadores} trabajadores, Riesgo ${localChar.sst.claseRiesgoArl}). Al ser Riesgo IV/V con más de 50 trabajadores, solicito un asesor HSEQ para una propuesta técnica y económica a la medida.`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:flex-1 py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <PhoneCall className="w-4 h-4 text-slate-950" />
+                  <span>Remitirse a un Asesor HSEQ / Cotización a la Medida</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const check = await verifyAccountAvailability(
+                      localChar.identification.emailContacto,
+                      localChar.identification.nit,
+                      localChar.identification.razonSocial
+                    );
+                    if (!check.available) {
+                      const msg = check.error || 'Este correo electrónico ya está siendo utilizado por otro usuario o empresa.';
+                      setEmailConflictError(msg);
+                      showNotification(msg, 'warning');
+                      return;
+                    }
+                    updateCharacterization(localChar);
+                    updateQuoteState({
+                      serviceModality,
+                      selectedModules: selectedModulesToBuy,
+                      outsourcedSystems,
+                      billingCycle: 'MENSUAL',
+                      characterizationSnapshot: localChar
+                    });
+                    applyCharacterizationToPlatform(selectedModulesToBuy, localChar);
+                    setIsCheckoutModalOpen(true);
+                  }}
+                  className="w-full sm:flex-1 py-3.5 px-4 rounded-xl bg-[#00c389] hover:bg-[#00b07b] text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-[#00c389]/30 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Pagar en Línea con Wompi / Contratar</span>
+                </button>
+              )}
+
+              {/* Botón Configurar Plataforma de Inmediato */}
+              <button
+                type="button"
+                onClick={handleFinalizeAndActivate}
+                className="w-full sm:w-auto py-3.5 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Zap className="w-4 h-4 text-emerald-300" />
+                <span>Configurar y Comenzar</span>
+              </button>
+
+              {/* Botón Demo Interactivo */}
+              <button
+                type="button"
+                onClick={() => {
+                  updateCharacterization(localChar);
+                  setPortalView('demo');
+                }}
+                className="w-full sm:w-auto py-3.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-semibold text-xs border border-white/10 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Ver Demo</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==============================================================
+          PIE DE NAVEGACIÓN ENTRE PASOS (1, 2, 3)
+      ============================================================== */}
+      <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs flex items-center justify-between gap-3">
+        {/* Botón Atrás */}
+        {currentStep === 1 ? (
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-200"
+            title="Volver a la página principal"
+          >
+            <ArrowLeft className="w-4 h-4 text-emerald-700" />
+            <span>Volver a la página principal</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setActiveWizardStep(currentStep - 1)}
+            className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-200"
+          >
+            <ArrowLeft className="w-4 h-4 text-slate-600" />
+            <span>Paso Anterior (0{currentStep - 1})</span>
+          </button>
         )}
 
-        {/* Footer Navigation Buttons */}
-        <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-2">
-          <button
-            disabled={activeWizardStep === 1}
-            onClick={() => setActiveWizardStep(Math.max(1, activeWizardStep - 1))}
-            className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed text-slate-800 text-xs font-semibold flex items-center gap-1.5 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Paso Anterior</span>
-          </button>
-
-          <span className="text-[11px] text-slate-500 font-semibold hidden sm:inline">
-            Paso {activeWizardStep} de {steps.length}
-          </span>
-
-          {activeWizardStep < steps.length ? (
-            <button
-              onClick={() => setActiveWizardStep(Math.min(steps.length, activeWizardStep + 1))}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/20 transition-all"
-            >
-              <span>Siguiente Paso</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <button
-              onClick={handleConfirmAndActivate}
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition-all"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Finalizar y Gestionar</span>
-            </button>
-          )}
+        <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-500">
+          <span>Paso {currentStep} de 3:</span>
+          <span className="font-bold text-slate-800">{stepsList[currentStep - 1].label}</span>
         </div>
+
+        {/* Botón Siguiente / Finalizar */}
+        {currentStep < 3 ? (
+          <button
+            type="button"
+            onClick={async () => {
+              if (currentStep === 1 && localChar.identification.emailContacto) {
+                const check = await verifyAccountAvailability(
+                  localChar.identification.emailContacto,
+                  localChar.identification.nit,
+                  localChar.identification.razonSocial
+                );
+                if (!check.available) {
+                  const msg = check.error || 'Este correo electrónico ya está utilizado por otro usuario.';
+                  setEmailConflictError(msg);
+                  showNotification(msg, 'warning');
+                  return;
+                }
+              }
+              setActiveWizardStep(currentStep + 1);
+            }}
+            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-2 shadow-md shadow-emerald-600/25 transition-all cursor-pointer"
+          >
+            <span>Siguiente Paso (0{currentStep + 1})</span>
+            <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleFinalizeAndActivate}
+            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-2 shadow-md shadow-emerald-600/25 transition-all cursor-pointer"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Finalizar y Activar Plataforma</span>
+          </button>
+        )}
       </div>
+
     </div>
   );
 };

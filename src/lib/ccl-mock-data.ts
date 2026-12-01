@@ -14,12 +14,12 @@ export const INITIAL_CCL_PROTOCOLS: CclProtocolDocument[] = [
     title: 'Protocolo de Prevención Integral del Acoso Laboral, Violencia y Discriminación de Género',
     category: 'PROTOCOLO',
     legalBasis: 'Resolución 3461 de 2025, Ley 1010 de 2006 y Ley 2365 de 2024',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Directrices preventivas organizacionales, mecanismos de sensibilización, detección temprana de factores de riesgo psicosocial y políticas de cero tolerancia ante conductas de acoso o violencia.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: PROT-CCL-01 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: PROT-CCL-01 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 PROTOCOLO DE PREVENCIÓN INTEGRAL DEL ACOSO LABORAL, VIOLENCIA Y DISCRIMINACIÓN DE GÉNERO
 ================================================================================
 
@@ -57,7 +57,7 @@ VI. PROGRAMAS Y ACCIONES PREVENTIVAS OBLIGATORIAS
 VII. FIRMAS DE ADOPCIÓN Y VIGENCIA
 Aprobado por el Comité de Convivencia Laboral y la Gerencia General para el periodo 2025 - 2027.
 - Presidente del CCL: Mariana Restrepo Morales
-- Secretaria del CCL: Sandra Milena Gómez
+- Secretario del CCL: Andrés Felipe Gómez Restrepo
 - Representante Legal / Gerencia: Fernando Ortiz Salazar`
   },
   {
@@ -66,12 +66,12 @@ Aprobado por el Comité de Convivencia Laboral y la Gerencia General para el per
     title: 'Procedimiento de Recepción, Radicación y Trámite Confidencial de Quejas',
     category: 'PROCEDIMIENTO',
     legalBasis: 'Resolución 3461 de 2025 Art. 4, 5 y 6',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Establece los canales formales de recepción, asignación de código reservado, examen preliminar de pertinencia y términos perentorios en días hábiles.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: PROT-CCL-02 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: PROT-CCL-02 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 PROCEDIMIENTO DE RECEPCIÓN, RADICACIÓN Y TRÁMITE CONFIDENCIAL DE QUEJAS
 ================================================================================
 
@@ -107,12 +107,12 @@ Toda la documentación física se conservará en el archivo de seguridad bajo cu
     title: 'Protocolo de Audiencias Separadas, Escucha Imparcial y No Revictimización',
     category: 'PROTOCOLO',
     legalBasis: 'Resolución 3461 de 2025 Art. 6',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Lineamientos obligatorios para realizar entrevistas individuales, garantizar el derecho a la defensa y el debido proceso sin confrontación lesiva entre las partes.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: PROT-CCL-03 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: PROT-CCL-03 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 PROTOCOLO DE AUDIENCIAS SEPARADAS, ESCUCHA IMPARCIAL Y NO REVICTIMIZACIÓN
 ================================================================================
 
@@ -139,12 +139,12 @@ IV. REGLAS PARA LA RECEPCIÓN DE TESTIMONIOS
     title: 'Protocolo de Medidas Cautelares, Protección Preventiva y Garantía de No Represalias',
     category: 'PROTOCOLO',
     legalBasis: 'Ley 1010 de 2006 Art. 11, Resolución 3461 de 2025 y Ley 2365 de 2024',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Procedimiento de emisión inmediata de medidas provisionales de protección, reubicación temporal preventiva y blindaje contra represalias laborales directas o indirectas.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: PROT-CCL-04 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: PROT-CCL-04 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 PROTOCOLO DE MEDIDAS CAUTELARES, PROTECCIÓN INMEDIATA Y NO REPRESALIAS
 ================================================================================
 
@@ -169,12 +169,12 @@ III. GARANTÍA DE NO REPRESALIAS (ARTÍCULO 11 LEY 1010 DE 2006)
     title: 'Protocolo para Espacios de Diálogo, Concertación Amigable y Planes de Mejora',
     category: 'PROTOCOLO',
     legalBasis: 'Resolución 3461 de 2025 Art. 7',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Metodología estructurada de mediación institucional paritaria para lograr acuerdos voluntarios de conducta, compromisos verificables y restauración del clima laboral.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: PROT-CCL-05 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: PROT-CCL-05 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 PROTOCOLO PARA ESPACIOS DE DIÁLOGO, CONCERTACIÓN AMIGABLE Y PLANES DE MEJORA
 ================================================================================
 
@@ -202,12 +202,12 @@ Si las partes no logran acuerdo voluntario, o si una de ellas incumple los compr
     title: 'Protocolo de Seguridad, Custodia y Reserva Legal de Expedientes Sensibles',
     category: 'PROTOCOLO',
     legalBasis: 'Resolución 3461 de 2025, Ley 1581 de 2012 y Código Sustantivo del Trabajo',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Protocolos de seguridad informática, niveles de cifrado, deber de secreto profesional inmutable y reserva de expedientes para proteger la intimidad y el buen nombre.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: PROT-CCL-06 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: PROT-CCL-06 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 PROTOCOLO DE SEGURIDAD, CUSTODIA Y RESERVA LEGAL DE EXPEDIENTES SENSIBLES
 ================================================================================
 
@@ -228,12 +228,12 @@ III. MEDIDAS DE CONTROL DE ACCESO
     title: 'Reglamento Interno de Funcionamiento del Comité de Convivencia Laboral (Res. 3461/2025)',
     category: 'REGLAMENTO',
     legalBasis: 'Resolución 3461 de 2025 Art. 9',
-    version: '02',
+    version: 'V001',
     updatedAt: '2026-03-01',
     description: 'Estatuto regulador de la conformación, régimen de sesiones mensuales ordinarias, quórum decisorio, funciones del presidente y secretario, e impedimentos y recusaciones.',
     contentTemplate: `================================================================================
 AGAE SOLUTIONS S.A.S. | SISTEMA DE GESTIÓN SG-SST
-CÓDIGO: REGL-CCL-01 | VERSIÓN: 02 | VIGENCIA: 2025 - 2027
+CÓDIGO: REGL-CCL-01 | VERSIÓN: V001 | VIGENCIA: 2025 - 2027
 REGLAMENTO INTERNO DE FUNCIONAMIENTO DEL COMITÉ DE CONVIVENCIA LABORAL
 ================================================================================
 
@@ -294,7 +294,7 @@ export const INITIAL_CCL_STATE: CclGlobalState = {
     },
     {
       id: 'ccl-mem-02',
-      workerId: 'wrk-008', // Paula Andrea Quintero (Analista Contable)
+      workerId: 'wrk-004', // Fernando Ortiz Salazar (Representante Empleador)
       party: 'EMPLEADOR',
       role: 'VOCAL_SUPLENTE',
       isPrincipal: false,
@@ -302,12 +302,12 @@ export const INITIAL_CCL_STATE: CclGlobalState = {
       termEndDate: '2027-02-28',
       signedConfidentialityAgreement: true,
       confidentialitySignedAt: '2025-03-02 10:15',
-      confidentialityToken: 'CONF-CCL-2025-02-PAQ',
+      confidentialityToken: 'CONF-CCL-2025-02-FOS',
       status: 'ACTIVO'
     },
     {
       id: 'ccl-mem-03',
-      workerId: 'wrk-003', // Sandra Milena Gómez (Auxiliar Logística y Almacén)
+      workerId: 'wrk-003', // Andrés Felipe Gómez Restrepo (Supervisor Mantenimiento y Bodega)
       party: 'TRABAJADORES',
       role: 'SECRETARIO',
       isPrincipal: true,
@@ -315,12 +315,12 @@ export const INITIAL_CCL_STATE: CclGlobalState = {
       termEndDate: '2027-02-28',
       signedConfidentialityAgreement: true,
       confidentialitySignedAt: '2025-03-02 11:00',
-      confidentialityToken: 'CONF-CCL-2025-03-SMG',
+      confidentialityToken: 'CONF-CCL-2025-03-AFG',
       status: 'ACTIVO'
     },
     {
       id: 'ccl-mem-04',
-      workerId: 'wrk-007', // Diego Armando Morales (Jefe de Taller)
+      workerId: 'wrk-002', // Carlos Mario Mendoza Beltrán (Representante Trabajadores)
       party: 'TRABAJADORES',
       role: 'VOCAL_SUPLENTE',
       isPrincipal: false,
@@ -328,7 +328,7 @@ export const INITIAL_CCL_STATE: CclGlobalState = {
       termEndDate: '2027-02-28',
       signedConfidentialityAgreement: true,
       confidentialitySignedAt: '2025-03-02 11:45',
-      confidentialityToken: 'CONF-CCL-2025-04-DAM',
+      confidentialityToken: 'CONF-CCL-2025-04-CMM',
       status: 'ACTIVO'
     }
   ],
@@ -368,10 +368,10 @@ export const INITIAL_CCL_STATE: CclGlobalState = {
       {
         id: 'cand-01',
         workerId: 'wrk-003',
-        workerName: 'Sandra Milena Gómez',
-        workerDocNumber: '52.984.102',
-        workerPosition: 'Auxiliar Logística y Almacén',
-        workerArea: 'Operaciones y Almacenamiento',
+        workerName: 'Andrés Felipe Gómez Restrepo',
+        workerDocNumber: '1.018.993.411',
+        workerPosition: 'Supervisor de Operaciones y Mantenimiento de Bodega',
+        workerArea: 'Mantenimiento e Infraestructura',
         photoUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=200&auto=format&fit=crop&q=80',
         registrationDate: '2025-02-12',
         proposalBrief: 'Fomentar la escucha activa, empatía y trato digno entre los equipos operativos y administrativos.',
@@ -385,10 +385,10 @@ export const INITIAL_CCL_STATE: CclGlobalState = {
       {
         id: 'cand-02',
         workerId: 'wrk-007',
-        workerName: 'Diego Armando Morales',
-        workerDocNumber: '1.018.965.234',
-        workerPosition: 'Jefe de Taller y Despachos',
-        workerArea: 'Mantenimiento y Flota PESV',
+        workerName: 'Carlos Mario Mendoza Beltrán',
+        workerDocNumber: '71.284.912',
+        workerPosition: 'Conductor de Carga Pesada - Tractocamión',
+        workerArea: 'Operaciones Logísticas y Transporte',
         photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
         registrationDate: '2025-02-13',
         proposalBrief: 'Mejorar canales de comunicación y resolución asertiva de discrepancias en el área técnica y logística.',
@@ -429,14 +429,14 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
 6. Seguimiento periódico al cumplimiento efectivo de los acuerdos.
 7. Cierre del caso o remisión formal motivada si no se logra conciliación.`,
 
-  reglamentoVersion: '02',
+  reglamentoVersion: 'V001',
   reglamentoApprovedDate: '2025-03-05',
 
   confidentialityAgreements: {
     'wrk-005': { signed: true, signedAt: '2025-03-02 09:30', token: 'CONF-CCL-2025-01-MRO' },
-    'wrk-008': { signed: true, signedAt: '2025-03-02 10:15', token: 'CONF-CCL-2025-02-PAQ' },
-    'wrk-003': { signed: true, signedAt: '2025-03-02 11:00', token: 'CONF-CCL-2025-03-SMG' },
-    'wrk-007': { signed: true, signedAt: '2025-03-02 11:45', token: 'CONF-CCL-2025-04-DAM' }
+    'wrk-008': { signed: true, signedAt: '2025-03-02 10:15', token: 'CONF-CCL-2025-02-FOS' },
+    'wrk-003': { signed: true, signedAt: '2025-03-02 11:00', token: 'CONF-CCL-2025-03-AFG' },
+    'wrk-007': { signed: true, signedAt: '2025-03-02 11:45', token: 'CONF-CCL-2025-04-CMM' }
   },
 
   // --------------------------------------------------------------------------
@@ -452,7 +452,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       channel: 'CANAL_CONFIDENCIAL',
       status: 'PLAN_MEJORA',
       confidentialityLevel: 'RESERVADO_COMITE',
-      complainantWorkerId: 'wrk-006', // Jorge Eliécer Castro (Operario Mantenimiento)
+      complainantWorkerId: 'wrk-003', // Andrés Felipe Gómez Restrepo (Supervisor Mantenimiento y Bodega)
       respondentWorkerId: 'wrk-002',  // Carlos Mario Mendoza (Conductor C2)
       witnessesText: 'Personal del área de patio y cargue en horas de la mañana.',
       incidentDates: 'Semanas del 26 de enero y 5 de febrero de 2026',
@@ -476,7 +476,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       extensions: [],
       confidentialExam: {
         date: '2026-02-18',
-        participants: ['Mariana Restrepo (Presidente)', 'Sandra Milena Gómez (Secretaria)', 'Diego Morales (Vocal)'],
+        participants: ['Mariana Restrepo (Presidente)', 'Andrés Felipe Gómez Restrepo (Secretario)', 'Diego Morales (Vocal)'],
         analysisSummary: 'El Comité analizó los hechos expuestos. Se identifica una situación de tensión interpersonal y estilos de comunicación reactivos en momentos de alta exigencia operativa, sin configurarse elementos constitutivos de agresión física o discriminación estructural. Procede trámite preventivo y de mediación.',
         preventiveAdministrativeConclusions: 'El caso amerita abordaje preventivo mediante escucha individual y generación de acuerdos de comunicación asertiva para restablecer la armonía en la operación de patio.',
         proceedsToHearings: true
@@ -484,22 +484,22 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       hearings: {
         complainant: {
           date: '2026-02-25 14:00',
-          attendees: ['Mariana Restrepo Morales', 'Sandra Milena Gómez', 'Jorge Eliécer Castro'],
+          attendees: ['Mariana Restrepo Morales', 'Andrés Felipe Gómez Restrepo', 'Andrés Felipe Gómez Restrepo'],
           summaryNotes: 'El quejoso expuso que siente presión desmedida en los horarios pico y solicita que la comunicación de novedades técnicas en los camiones se realice formalmente por la orden de trabajo y no de forma verbal alterada.',
           signedConfidentiality: true,
-          recordedBy: 'Sandra Milena Gómez (Secretaria)'
+          recordedBy: 'Andrés Felipe Gómez Restrepo (Secretario)'
         },
         respondent: {
           date: '2026-02-27 10:30',
-          attendees: ['Mariana Restrepo Morales', 'Sandra Milena Gómez', 'Carlos Mario Mendoza'],
+          attendees: ['Mariana Restrepo Morales', 'Andrés Felipe Gómez Restrepo', 'Carlos Mario Mendoza'],
           summaryNotes: 'La persona involucrada aclaró que su preocupación radicaba en la puntualidad de salida de la ruta fijada por el cliente, pero reconoce que el tono empleado no fue el más adecuado en dos oportunidades. Expresa total disposición para concertar.',
           signedConfidentiality: true,
-          recordedBy: 'Sandra Milena Gómez (Secretaria)'
+          recordedBy: 'Andrés Felipe Gómez Restrepo (Secretario)'
         }
       },
       dialogueSession: {
         date: '2026-03-04 15:00',
-        attendees: ['Mariana Restrepo Morales', 'Sandra Milena Gómez', 'Jorge Eliécer Castro', 'Carlos Mario Mendoza'],
+        attendees: ['Mariana Restrepo Morales', 'Andrés Felipe Gómez Restrepo', 'Andrés Felipe Gómez Restrepo', 'Carlos Mario Mendoza'],
         summary: 'En un ambiente de respeto facilitado por el Comité, ambas partes dialogaron sobre las dificultades operativas y establecieron pautas de comunicación respetuosa, acordando canalizar las solicitudes de mantenimiento únicamente a través de la bitácora técnica digital.',
         agreementReached: true,
         actCode: 'ACTA-CCL-DIAL-2026-01'
@@ -522,7 +522,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
             id: 'com-ccl-002',
             description: 'Participar en la sesión de capacitación sobre Comunicación Asertiva y Resolución de Conflictos programada en el Plan Anual de SST.',
             responsibleWorkerId: 'wrk-006',
-            responsibleName: 'Jorge Eliécer Castro y Carlos Mario Mendoza',
+            responsibleName: 'Andrés Felipe Gómez y Carlos Mario Mendoza',
             dueDate: '2026-03-25',
             expectedEvidence: 'Registro de asistencia a capacitación de convivencia.',
             status: 'EN_PROCESO'
@@ -547,14 +547,14 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           date: '2026-02-11 16:30',
           action: 'Recepción inicial de la solicitud a través del canal confidencial digital',
-          responsible: 'Sandra Milena Gómez (Secretaria)',
+          responsible: 'Andrés Felipe Gómez Restrepo (Secretario)',
           documentRef: 'Formulario Radicado 001',
           newStatus: 'RECIBIDA'
         },
         {
           date: '2026-02-12 09:00',
           action: 'Radicación formal y asignación de código único de caso CCL-2026-0001',
-          responsible: 'Sandra Milena Gómez (Secretaria)',
+          responsible: 'Andrés Felipe Gómez Restrepo (Secretario)',
           previousStatus: 'RECIBIDA',
           newStatus: 'RADICADA'
         },
@@ -568,14 +568,14 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           date: '2026-02-25 15:00',
           action: 'Diligencia de escucha individual con la parte que presenta la queja',
-          responsible: 'Mariana Restrepo y Sandra Gómez',
+          responsible: 'Mariana Restrepo y Andrés Gómez',
           previousStatus: 'EXAMEN_CONFIDENCIAL',
           newStatus: 'ESCUCHA_PARTE_A'
         },
         {
           date: '2026-02-27 11:30',
           action: 'Diligencia de escucha individual con la persona involucrada',
-          responsible: 'Mariana Restrepo y Sandra Gómez',
+          responsible: 'Mariana Restrepo y Andrés Gómez',
           previousStatus: 'ESCUCHA_PARTE_A',
           newStatus: 'ESCUCHA_PARTE_B'
         },
@@ -604,8 +604,8 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       channel: 'REGISTRO_SECRETARIA',
       status: 'EXAMEN_CONFIDENCIAL',
       confidentialityLevel: 'ALTA_RESERVA_SECRETARIA',
-      complainantWorkerId: 'wrk-008', // Paula Andrea Quintero
-      respondentWorkerId: 'wrk-007',  // Diego Armando Morales
+      complainantWorkerId: 'wrk-005', // Mariana Restrepo Morales
+      respondentWorkerId: 'wrk-006',  // Carlos Alberto Mendoza Gutiérrez
       witnessesText: 'Correos de coordinación administrativa y solicitudes de cotización.',
       incidentDates: 'Mes de febrero de 2026',
       incidentLocation: 'Oficinas Administrativas Fontibón',
@@ -618,7 +618,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
           fileSize: '310 KB',
           uploadDate: '2026-03-01 11:15',
           description: 'Cronología de solicitudes enviadas y respuestas registradas.',
-          uploadedBy: 'Paula Andrea Quintero'
+          uploadedBy: 'Mariana Restrepo Morales'
         }
       ],
       examDeadline: '2026-03-10',
@@ -628,7 +628,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       extensions: [],
       confidentialExam: {
         date: '2026-03-06',
-        participants: ['Mariana Restrepo Morales (Presidente)', 'Sandra Milena Gómez (Secretaria)'],
+        participants: ['Mariana Restrepo Morales (Presidente)', 'Andrés Felipe Gómez Restrepo (Secretario)'],
         analysisSummary: 'En atención a que una de las partes es miembro suplente del Comité (Diego Morales), se activa la regla del Artículo 3 del Reglamento y se nombra el reemplazo correspondiente para asegurar imparcialidad absoluta. El Comité encuentra procedente iniciar etapa de escucha individual.',
         preventiveAdministrativeConclusions: 'El asunto requiere clarificación de flujos de trabajo interdepartamentales entre contabilidad y mantenimiento.',
         proceedsToHearings: true
@@ -638,13 +638,13 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           date: '2026-02-28 17:00',
           action: 'Recepción de comunicación escrita reservada entregada en sobre a la Secretaría',
-          responsible: 'Sandra Milena Gómez (Secretaria)',
+          responsible: 'Andrés Felipe Gómez Restrepo (Secretario)',
           newStatus: 'RECIBIDA'
         },
         {
           date: '2026-03-01 08:30',
           action: 'Radicación oficial de la solicitud bajo radicado CCL-2026-0002',
-          responsible: 'Sandra Milena Gómez (Secretaria)',
+          responsible: 'Andrés Felipe Gómez Restrepo (Secretario)',
           previousStatus: 'RECIBIDA',
           newStatus: 'RADICADA'
         },
@@ -666,7 +666,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       status: 'CERRADA',
       confidentialityLevel: 'RESERVADO_COMITE',
       complainantWorkerId: 'wrk-002',
-      respondentWorkerId: 'wrk-007',
+      respondentWorkerId: 'wrk-006',
       incidentDates: 'Agosto de 2025',
       incidentLocation: 'Área de Despachos y Programación PESV',
       factsDescription: 'Diferencias por asignación de turnos extraordinarios en fines de semana y comunicación percibida como impositiva.',
@@ -678,14 +678,14 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
       extensions: [],
       confidentialExam: {
         date: '2025-09-15',
-        participants: ['Mariana Restrepo Morales', 'Sandra Milena Gómez'],
+        participants: ['Mariana Restrepo Morales', 'Andrés Felipe Gómez Restrepo'],
         analysisSummary: 'Se determinó que correspondía a una falta de criterios claros y visibles en la rotación de turnos de la flota PESV.',
         preventiveAdministrativeConclusions: 'Procedió concertación y recomendación a Gerencia para publicar rol de turnos con 72 horas de anticipación.',
         proceedsToHearings: true
       },
       dialogueSession: {
         date: '2025-09-28',
-        attendees: ['Mariana Restrepo Morales', 'Sandra Milena Gómez', 'Carlos Mario Mendoza', 'Diego Armando Morales'],
+        attendees: ['Mariana Restrepo Morales', 'Andrés Felipe Gómez Restrepo', 'Carlos Mario Mendoza', 'Carlos Alberto Mendoza Gutiérrez'],
         summary: 'Se concertó el rol equitativo de turnos de fines de semana y se estableció el compromiso de notificar cambios de programación con anticipación.',
         agreementReached: true,
         actCode: 'ACTA-CCL-DIAL-2025-02'
@@ -697,7 +697,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
             id: 'com-003-1',
             description: 'Publicar el cronograma de turnos de guardia dominical con 72 horas de antelación en el tablero de despacho.',
             responsibleWorkerId: 'wrk-007',
-            responsibleName: 'Diego Armando Morales',
+            responsibleName: 'Carlos Alberto Mendoza Gutiérrez',
             dueDate: '2025-10-05',
             expectedEvidence: 'Fotografía de publicación en cartelera de despachos.',
             status: 'CUMPLIDO',
@@ -712,7 +712,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           id: 'fol-003',
           date: '2025-10-25',
-          conductedBy: 'Sandra Milena Gómez',
+          conductedBy: 'Andrés Felipe Gómez Restrepo',
           observations: 'Cumplimiento estricto del cronograma de turnos sin ninguna nueva queja o inconformidad.',
           effectiveCompliance: true
         }
@@ -727,7 +727,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           date: '2025-09-10 09:00',
           action: 'Radicación formal del caso',
-          responsible: 'Sandra Milena Gómez',
+          responsible: 'Andrés Felipe Gómez Restrepo',
           newStatus: 'RADICADA'
         },
         {
@@ -810,7 +810,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-003',
-          memberName: 'Sandra Milena Gómez',
+          memberName: 'Andrés Felipe Gómez Restrepo',
           role: 'Secretaria del CCL',
           party: 'TRABAJADORES',
           signed: true,
@@ -819,7 +819,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-008',
-          memberName: 'Paula Andrea Quintero',
+          memberName: 'Mariana Restrepo Morales',
           role: 'Vocal Suplente',
           party: 'EMPLEADOR',
           signed: true,
@@ -828,7 +828,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-007',
-          memberName: 'Diego Armando Morales',
+          memberName: 'Carlos Alberto Mendoza Gutiérrez',
           role: 'Vocal Suplente',
           party: 'TRABAJADORES',
           signed: true,
@@ -874,7 +874,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           id: 'com-ccl-m2-1',
           description: 'Radicar informe de gestión mensual ante la Gerencia General.',
-          responsibleName: 'Sandra Milena Gómez',
+          responsibleName: 'Andrés Felipe Gómez Restrepo',
           dueDate: '2025-10-30',
           status: 'CUMPLIDO'
         }
@@ -891,7 +891,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-003',
-          memberName: 'Sandra Milena Gómez',
+          memberName: 'Andrés Felipe Gómez Restrepo',
           role: 'Secretaria del CCL',
           party: 'TRABAJADORES',
           signed: true,
@@ -900,7 +900,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-008',
-          memberName: 'Paula Andrea Quintero',
+          memberName: 'Mariana Restrepo Morales',
           role: 'Vocal Suplente',
           party: 'EMPLEADOR',
           signed: true,
@@ -909,7 +909,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-007',
-          memberName: 'Diego Armando Morales',
+          memberName: 'Carlos Alberto Mendoza Gutiérrez',
           role: 'Vocal Suplente',
           party: 'TRABAJADORES',
           signed: true,
@@ -954,7 +954,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         {
           id: 'com-ccl-m3-1',
           description: 'Enviar citaciones reservadas en sobre cerrado a las partes convocadas.',
-          responsibleName: 'Sandra Milena Gómez',
+          responsibleName: 'Andrés Felipe Gómez Restrepo',
           dueDate: '2026-02-20',
           status: 'CUMPLIDO'
         }
@@ -971,7 +971,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-003',
-          memberName: 'Sandra Milena Gómez',
+          memberName: 'Andrés Felipe Gómez Restrepo',
           role: 'Secretaria del CCL',
           party: 'TRABAJADORES',
           signed: true,
@@ -980,7 +980,7 @@ ARTÍCULO 4. PROCEDIMIENTO PREVENTIVO DE TRÁMITE
         },
         {
           workerId: 'wrk-007',
-          memberName: 'Diego Armando Morales',
+          memberName: 'Carlos Alberto Mendoza Gutiérrez',
           role: 'Vocal Suplente',
           party: 'TRABAJADORES',
           signed: true,

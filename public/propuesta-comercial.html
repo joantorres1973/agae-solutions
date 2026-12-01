@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Propuesta Comercial SG-SST | AGAE SOLUTIONS (Editable)</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+
+    :root {
+      --primary: #0f2043;
+      --primary-light: #1e3a8a;
+      --teal: #0d9488;
+      --teal-light: #ccfbf1;
+      --gold: #b45309;
+      --gold-bg: #fefce8;
+      --dark: #1e293b;
+      --muted: #64748b;
+      --bg: #f8fafc;
+      --border: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      color: var(--dark);
+      background-color: #f1f5f9;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* BARRA SUPERIOR DE ACCIONES */
+    .top-toolbar {
+      background: #0f172a;
+      color: white;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge-edit-mode {
+      background: #10b981;
+      color: #064e3b;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.85; }
+    }
+
+    .toolbar-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn-action {
+      background: #1e293b;
+      color: white;
+      border: 1px solid #334155;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+      text-decoration: none;
+    }
+
+    .btn-action:hover {
+      background: #334155;
+      transform: translateY(-1px);
+    }
+
+    .btn-action.btn-primary {
+      background: #0d9488;
+      border-color: #0f766e;
+    }
+
+    .btn-action.btn-primary:hover {
+      background: #0f766e;
+    }
+
+    .btn-action.btn-word {
+      background: #2563eb;
+      border-color: #1d4ed8;
+    }
+
+    .btn-action.btn-word:hover {
+      background: #1d4ed8;
+    }
+
+    /* INSTRUCCIÓN DE EDICIÓN */
+    .edit-helper-banner {
+      background: #e0f2fe;
+      border-bottom: 1px solid #bae6fd;
+      color: #0369a1;
+      font-size: 13px;
+      padding: 8px 20px;
+      text-align: center;
+      font-weight: 500;
+    }
+
+    /* CONTENEDOR DEL DOCUMENTO */
+    .page-container {
+      max-width: 820px;
+      margin: 20px auto 40px auto;
+      background: white;
+      padding: 44px 50px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08);
+      border-radius: 4px;
+      outline: none;
+    }
+
+    /* RESALTADO SUAVE EN ELEMENTOS EDITABLES */
+    [contenteditable="true"] {
+      cursor: text;
+    }
+
+    [contenteditable="true"]:hover {
+      box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.2);
+      border-radius: 4px;
+    }
+
+    [contenteditable="true"]:focus {
+      box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.6);
+      background-color: #fafbfc;
+      border-radius: 4px;
+    }
+
+    .header-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      border-bottom: 3px solid var(--teal);
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+    }
+
+    .brand-title {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--primary);
+      letter-spacing: -0.5px;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 1px;
+      color: var(--teal);
+      margin-top: 2px;
+    }
+
+    .doc-type {
+      text-align: right;
+    }
+
+    .doc-type-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .doc-type-sub {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .info-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin-bottom: 22px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .info-item strong {
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .section-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--primary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-top: 22px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title::before {
+      content: '';
+      display: inline-block;
+      width: 4px;
+      height: 16px;
+      background: var(--teal);
+      border-radius: 2px;
+    }
+
+    .profile-card {
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+    }
+
+    .profile-name {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f766e;
+      margin-bottom: 8px;
+    }
+
+    .profile-card ul {
+      list-style-type: none;
+      font-size: 13px;
+      color: var(--dark);
+    }
+
+    .profile-card li {
+      margin-bottom: 5px;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .profile-card li::before {
+      content: '✔';
+      color: var(--teal);
+      font-weight: bold;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+      font-size: 12.5px;
+    }
+
+    th {
+      background: var(--primary);
+      color: white;
+      text-align: left;
+      padding: 10px 12px;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    td {
+      padding: 9px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+    }
+
+    tr:nth-child(even) td {
+      background-color: #fafbfc;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .badge-teal {
+      background: var(--teal-light);
+      color: #0f766e;
+    }
+
+    .tech-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid var(--primary-light);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-size: 12.5px;
+      margin-bottom: 18px;
+    }
+
+    .alert-box {
+      background: var(--gold-bg);
+      border: 1px solid #fef08a;
+      border-left: 4px solid var(--gold);
+      border-radius: 6px;
+      padding: 14px 18px;
+      font-size: 12.5px;
+      margin-bottom: 18px;
+    }
+
+    .pricing-card {
+      background: linear-gradient(135deg, #0f2043 0%, #1e3a8a 100%);
+      color: white;
+      padding: 22px;
+      border-radius: 10px;
+      margin-top: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 15px -3px rgba(15, 32, 67, 0.25);
+    }
+
+    .pricing-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+    }
+
+    .price {
+      font-size: 32px;
+      font-weight: 800;
+      color: #2dd4bf;
+    }
+
+    .price-period {
+      font-size: 14px;
+      color: #93c5fd;
+      font-weight: 400;
+    }
+
+    .pricing-details {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      font-size: 12.5px;
+      color: #e2e8f0;
+    }
+
+    .savings-card {
+      background: #f0fdf4;
+      border: 1px solid #bbf7d0;
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      font-size: 12.5px;
+    }
+
+    .savings-card strong {
+      color: #166534;
+    }
+
+    .footer-doc {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .signature-area {
+      border-top: 1px solid var(--dark);
+      padding-top: 6px;
+      width: 260px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+    }
+
+    /* ALERTAS TOAST */
+    #toast-msg {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #0f172a;
+      color: #10b981;
+      padding: 12px 20px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+      display: none;
+      z-index: 2000;
+      border: 1px solid #334155;
+    }
+
+    @media print {
+      body {
+        background: white;
+      }
+      .top-toolbar, .edit-helper-banner, #toast-msg {
+        display: none !important;
+      }
+      .page-container {
+        margin: 0;
+        padding: 10px 14px;
+        box-shadow: none;
+        max-width: 100%;
+      }
+      [contenteditable="true"]:hover, [contenteditable="true"]:focus {
+        box-shadow: none !important;
+        background: transparent !important;
+      }
+      .pricing-card {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      th {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .page-break {
+        page-break-before: always;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- BARRA DE CONTROL SUPERIOR -->
+  <div class="top-toolbar">
+    <div class="toolbar-left">
+      <span class="badge-edit-mode">✏️ MODO EDICIÓN DIRECTA ACTIVO</span>
+      <span style="font-size: 13px; color: #94a3b8;">Haz clic sobre cualquier texto para editarlo</span>
+    </div>
+    <div class="toolbar-buttons">
+      <button onclick="guardarCambiosLocalmente()" class="btn-action" title="Guarda el texto editado en tu navegador">
+        💾 Guardar Cambios
+      </button>
+      <a href="Propuesta_Comercial_SST_Agae_Solutions.doc" download="Propuesta_Comercial_SST_Agae_Solutions.doc" class="btn-action btn-word" title="Abrir y editar en Microsoft Word">
+        📄 Descargar en Word (.doc)
+      </a>
+      <button onclick="window.print()" class="btn-action btn-primary" title="Imprimir o guardar como PDF con tus cambios">
+        🖨️ Imprimir / Guardar en PDF
+      </button>
+      <button onclick="restablecerOriginal()" class="btn-action" style="color: #f87171;" title="Restablecer contenido original">
+        🔄 Restablecer
+      </button>
+    </div>
+  </div>
+
+  <div class="edit-helper-banner">
+    💡 <strong>Instrucciones:</strong> Este documento es 100% editable en tu pantalla. Puedes cambiar precios, nombres, teléfono o condiciones haciendo clic directamente en el texto. Cuando termines, haz clic en <strong>"Guardar Cambios"</strong> o <strong>"Imprimir / Guardar en PDF"</strong>.
+  </div>
+
+  <!-- CONTENEDOR EDITABLE -->
+  <div id="editable-doc-root" class="page-container" contenteditable="true" spellcheck="false">
+
+    <!-- HEADER BANNER -->
+    <div class="header-banner">
+      <div>
+        <div class="brand-title">AGAE SOLUTIONS</div>
+        <div class="brand-sub">Sistemas de Gestión HSEQ & Transformación Digital</div>
+      </div>
+      <div class="doc-type">
+        <div class="doc-type-title">Propuesta Técnico-Comercial</div>
+        <div class="doc-type-sub">SG-SST • Res. 0312 de 2019 / Dec. 1072 de 2015</div>
+        <div class="doc-type-sub" style="margin-top: 4px; font-weight: 600; color: #0d9488;">Fecha: Octubre de 2026</div>
+      </div>
+    </div>
+
+    <!-- FICHA TÉCNICA -->
+    <div class="info-card">
+      <div class="info-item">
+        <strong>Destinatario:</strong> Dra. Rossmery P. & Comité de Selección<br>
+        <strong>Sector Económico:</strong> Automotriz y Autopartes<br>
+        <strong>Población:</strong> 60 a 70 Trabajadores
+      </div>
+      <div class="info-item">
+        <strong>Clase de Riesgo ARL:</strong> Riesgo III<br>
+        <strong>Estándares Aplicables:</strong> 60 Estándares Mínimos<br>
+        <strong>Vigencia del Contrato:</strong> Tres (3) Meses Iniciales
+      </div>
+    </div>
+
+    <!-- 1. PERFIL PROFESIONAL -->
+    <div class="section-title">1. Perfil Profesional de la Especialista Responsable</div>
+    <div class="profile-card">
+      <div class="profile-name">Dirección Técnica y Liderazgo del SG-SST:</div>
+      <ul>
+        <li><strong>Ingeniera Ambiental:</strong> Formación integral con enfoque preventivo, sostenibilidad y cumplimiento de normatividad operativa.</li>
+        <li><strong>Especialista en Gerencia de la Seguridad y Salud en el Trabajo:</strong> Con Licencia SST vigente expedida por autoridad competente.</li>
+        <li><strong>Auditora Líder HSEQ:</strong> Competencia técnica en Sistemas Integrados de Gestión (Calidad ISO 9001, Ambiente ISO 14001, Seguridad ISO 45001).</li>
+        <li><strong>Auditora en Seguridad Vial (PESV):</strong> Conocimiento especializado en estándares de movilidad segura.</li>
+        <li>En <strong>constante aprendizaje y actualización normativa continua:</strong> Garantizando el blindaje legal permanente de la empresa ante el Ministerio del Trabajo y la ARL.</li>
+      </ul>
+    </div>
+
+    <!-- 2. ALCANCE Y ESQUEMA OPERATIVO -->
+    <div class="section-title">2. Esquema Operativo y Servicios Mensuales Incluidos</div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 28%;">Componente</th>
+          <th style="width: 22%;">Intensidad</th>
+          <th>Detalle de Actividades y Entregables</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Visitas Presenciales en Planta</strong></td>
+          <td><span class="badge badge-teal">2 Visitas / Semana<br>(4h c/u = 32h/mes)</span></td>
+          <td>Acompañamiento presencial in situ (8 visitas al mes). Recorridos de inspección en taller, almacén y oficinas; verificación de maquinaria y herramientas; control de orden y aseo 5S; supervisión de EPP y seguimiento a controles operacionales.</td>
+        </tr>
+        <tr>
+          <td><strong>Asistencia Virtual a Demanda</strong></td>
+          <td><span class="badge badge-teal">Permanente</span></td>
+          <td>Soporte técnico y legal continuo vía WhatsApp, llamadas y videollamadas para resolución de dudas inmediatas, reporte e investigación de incidentes laborales y revisión de conceptos técnicos.</td>
+        </tr>
+        <tr>
+          <td><strong>Talleres Lúdicos de Sensibilización</strong></td>
+          <td><span class="badge badge-teal">2 Talleres / Mes</span></td>
+          <td>Dinámicas participativas de alto impacto para operarios y personal administrativo: cultura de autocuidado, riesgo mecánico, ergonomía y pausas activas, manejo seguro de cargas y sustancias químicas.</td>
+        </tr>
+        <tr>
+          <td><strong>Gestión Activa de ARL e Intermediario</strong></td>
+          <td><span class="badge badge-teal">Gestión Continua</span></td>
+          <td>Articulación estratégica con la ARL y el intermediario de seguros para exigir y aprovechar el 100% de los beneficios legales: capacitaciones gratuitas, asesorías técnicas especializadas y eventos institucionales.</td>
+        </tr>
+        <tr>
+          <td><strong>Caja de Compensación Familiar</strong></td>
+          <td><span class="badge badge-teal">Mensual</span></td>
+          <td>Alineación y gestión de programas de bienestar, salud preventiva, recreación y jornadas de capacitación subsidiadas para los 60-70 colaboradores sin costo adicional para la empresa.</td>
+        </tr>
+        <tr>
+          <td><strong>Comités Normativos Obligatorios</strong></td>
+          <td><span class="badge badge-teal">Mensual / Trimestral</span></td>
+          <td>Asesoría técnica, orden del día, actas de seguimiento y dinamización del <strong>COPASST</strong> (mensual) y del <strong>Comité de Convivencia Laboral</strong> (trimestral).</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="page-break"></div>
+
+    <!-- 3. VALOR AGREGADO TECNOLÓGICO -->
+    <div class="section-title">3. Valor Agregado Tecnológico: Plataforma Digital Proyectada</div>
+    <div class="tech-box">
+      <strong>💻 Incorporación Tecnológica Sin Costo Adicional (Al estar funcional):</strong><br>
+      Nuestra plataforma tecnológica de software propio se encuentra actualmente en su fase final de desarrollo y estabilización. <strong>Una vez habilitada y 100% operativa, será incorporada a su empresa SIN NINGÚN COSTO ADICIONAL</strong> como beneficio exclusivo de nuestro servicio:
+      <ul style="margin-top: 8px; margin-left: 20px;">
+        <li>Inspecciones digitales en terreno desde smartphone/tablet con registro fotográfico instantáneo.</li>
+        <li>Módulo de reporte rápido de actos y condiciones inseguras mediante Código QR para todo el personal.</li>
+        <li>Tableros de control gerenciales (Dashboards) para visualización en tiempo real de indicadores y avance legal.</li>
+      </ul>
+    </div>
+
+    <!-- 4. DELIMITACIÓN CLARA DE SERVICIOS -->
+    <div class="section-title">4. Delimitación de Alcance (Servicios Complementarios)</div>
+    <div class="alert-box">
+      <strong>⚠️ Servicios Adicionales No Incluidos en la Tarifa Base:</strong><br>
+      Con el fin de ofrecer una tarifa mensual competitiva y concentrada en el SG-SST, el <strong>Plan Estratégico de Seguridad Vial (PESV - Resolución 40595 de 2022)</strong> y la <strong>Gestión Ambiental Integral (Residuos RESPEL / Decreto 1076 de 2015)</strong> se cotizan como servicios adicionales independientes. Podrán activarse modularmente cuando la empresa lo requiera, bajo la dirección de la misma especialista.
+    </div>
+
+    <!-- 5. BENEFICIOS FINANCIEROS Y AHORRO EN COSTOS -->
+    <div class="section-title">5. Beneficios Financieros y Ahorro en Costos Laborales</div>
+    <div class="savings-card">
+      <strong>💰 Cero Pasivo Laboral y Ahorro Superior al 50%:</strong><br>
+      Al contratarse bajo la modalidad de prestación de servicios profesionales independientes, la empresa <strong>NO asume pago de prestaciones sociales</strong> (cesantías, intereses a las cesantías, prima de servicios ni vacaciones), ni aportes parafiscales de nómina (SENA, ICBF, Caja), dotaciones de oficina ni indemnizaciones laborales. Toda la experiencia y cobertura técnica se obtiene a una fracción del costo de un profesional de planta.
+    </div>
+
+    <!-- 6. PROPUESTA ECONÓMICA -->
+    <div class="section-title">6. Propuesta Económica y Condiciones Comerciales</div>
+    <div class="pricing-card">
+      <div class="pricing-header">
+        <div>
+          <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: #93c5fd; font-weight: 600;">Inversión Mensual Integral</div>
+          <div class="price">$ 2.750.000 <span class="price-period">COP / mes</span></div>
+        </div>
+        <div style="text-align: right;">
+          <span style="background: rgba(255,255,255,0.15); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600;">
+            Validez: 15 días calendario
+          </span>
+        </div>
+      </div>
+      <div class="pricing-details">
+        <div>
+          ✔ 32 Horas presenciales en planta (2 visitas/semana de 4h).<br>
+          ✔ Asistencia virtual permanente a demanda.<br>
+          ✔ 2 Talleres lúdicos participativos al mes.
+        </div>
+        <div>
+          ✔ Gestión estratégica de ARL, Intermediario y Caja.<br>
+          ✔ Plataforma digital incluida sin costo al estar funcional.<br>
+          ✔ Modalidad servicios: 0% prestaciones sociales.
+        </div>
+      </div>
+    </div>
+
+    <!-- CONDICIONES COMERCIALES -->
+    <div style="font-size: 12.5px; color: var(--muted); margin-bottom: 24px;">
+      • <strong>Vigencia del Contrato:</strong> Tres (3) meses iniciales (renovable de común acuerdo).<br>
+      • <strong>Forma de Pago:</strong> Mensualidades vencidas contra entrega de informe de actividades y cuenta de cobro / factura legal.<br>
+      • <strong>Lugar de Prestación:</strong> Instalaciones de la empresa (área metropolitana) y soporte remoto.
+    </div>
+
+    <!-- FOOTER / FIRMA -->
+    <div class="footer-doc">
+      <div>
+        <div class="signature-area">
+          AGAE SOLUTIONS S.A.S.<br>
+          <span style="font-size: 11px; font-weight: normal; color: var(--muted);">
+            Ingeniera Ambiental | Esp. Gerencia SST | Licencia Vigente<br>
+            Auditora HSEQ y Vial
+          </span>
+        </div>
+      </div>
+      <div style="text-align: right;">
+        <strong>AGAE SOLUTIONS</strong> • Consultoría HSEQ & Soluciones Tecnológicas<br>
+        🌐 <a href="https://agaesolutions.com" target="_blank" style="color: var(--teal); text-decoration: none;">https://agaesolutions.com</a> | 📩 contacto@agaesolutions.com
+      </div>
+    </div>
+
+  </div>
+
+  <div id="toast-msg">✅ ¡Cambios guardados con éxito en tu navegador!</div>
+
+  <script>
+    const STORAGE_KEY = 'agae_propuesta_comercial_custom_html';
+    const root = document.getElementById('editable-doc-root');
+    const toast = document.getElementById('toast-msg');
+
+    // Cargar cambios guardados previamente si existen
+    window.addEventListener('DOMContentLoaded', () => {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        root.innerHTML = saved;
+      }
+    });
+
+    function guardarCambiosLocalmente() {
+      localStorage.setItem(STORAGE_KEY, root.innerHTML);
+      toast.style.display = 'block';
+      setTimeout(() => {
+        toast.style.display = 'none';
+      }, 2500);
+    }
+
+    function restablecerOriginal() {
+      if (confirm('¿Deseas restablecer el contenido original de la propuesta? Se perderán las modificaciones no guardadas.')) {
+        localStorage.removeItem(STORAGE_KEY);
+        window.location.reload();
+      }
+    }
+  </script>
+
+</body>
+</html>

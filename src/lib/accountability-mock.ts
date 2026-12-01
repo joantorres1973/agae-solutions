@@ -10,7 +10,10 @@ import {
   AccountabilityReport,
   AccountabilityConsolidatedReport,
   AccountabilityState,
-  WorkerPatMetrics
+  WorkerPatMetrics,
+  AccountabilityRoleCategory,
+  AccountabilityChecklistItem,
+  ChecklistComplianceMetrics
 } from '@/types/accountability';
 
 // ---------------------------------------------------------------------
@@ -74,11 +77,12 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     period: '2026',
     quarter: 'Q4',
     dueDate: '2026-11-30',
-    executionStatus: 'PROGRAMADA',
-    verificationStatus: 'PENDIENTE_VERIFICACION',
-    evidenceIds: [],
-    evidenceFileNames: [],
-    resultsObtained: 'Programada para cierre de vigencia tras la auditoría interna.',
+    completedDate: '2026-10-15',
+    executionStatus: 'EJECUTADA',
+    verificationStatus: 'VERIFICADA_EFICAZ',
+    evidenceIds: ['evi-revision-direccion-2026', 'evi-informe-gerencia-2026'],
+    evidenceFileNames: ['Acta_Revision_Anual_Alta_Direccion_SST_2026.pdf', 'Informe_Gestion_Gerencial_SST_2026.pdf'],
+    resultsObtained: 'Revisión por la Dirección ejecutada y suscrita con 100% de compromisos definidos.',
     originModule: 'EVALUATION'
   },
 
@@ -137,13 +141,13 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     period: '2026',
     quarter: 'Q2',
     dueDate: '2026-05-30',
+    completedDate: '2026-05-25',
     executionStatus: 'EJECUTADA',
-    verificationStatus: 'PENDIENTE_VERIFICACION',
-    evidenceIds: ['evi-examenes-medicos-2026'],
-    evidenceFileNames: ['Conceptos_Aptitud_Medica_Consolidado_2026.pdf'],
-    resultsObtained: 'Exámenes realizados al 100% de la planta operativa; pendiente informe de diagnóstico de IPS.',
-    difficultiesFaced: 'Demora de la IPS ocupacional en radicar el profesiograma analítico consolidado.',
-    originModule: 'DOCUMENTATION'
+    verificationStatus: 'VERIFICADA_EFICAZ',
+    evidenceIds: ['evi-examenes-medicos-2026', 'evi-profesiograma-2026'],
+    evidenceFileNames: ['Conceptos_Aptitud_Medica_Consolidado_2026.pdf', 'Diagnostico_Salud_Ocupacional_IPS_2026.pdf'],
+    resultsObtained: '100% de exámenes médicos practicados con conceptos de aptitud radicados en historia clínica ocupacional.',
+    originModule: 'HEALTH'
   },
   {
     id: 'pat-007',
@@ -157,11 +161,13 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     period: '2026',
     quarter: 'Q2',
     dueDate: '2026-06-15',
-    executionStatus: 'PROGRAMADA',
-    verificationStatus: 'PENDIENTE_VERIFICACION',
-    evidenceIds: [],
-    evidenceFileNames: [],
-    originModule: 'DOCUMENTATION'
+    completedDate: '2026-06-10',
+    executionStatus: 'EJECUTADA',
+    verificationStatus: 'VERIFICADA_EFICAZ',
+    evidenceIds: ['evi-higiene-ruido-2026', 'evi-calibracion-equipos'],
+    evidenceFileNames: ['Informe_Mediciones_Higiene_Ruido_Iluminacion_2026.pdf', 'Certificados_Calibracion_Sonometro_Luxometro.pdf'],
+    resultsObtained: 'Evaluación higiénica realizada en 4 áreas críticas. Niveles dentro de los TLV conforme a Res. 1792/1990.',
+    originModule: 'HAZARDS'
   },
   {
     id: 'pat-008',
@@ -175,11 +181,13 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     period: '2026',
     quarter: 'Q3',
     dueDate: '2026-10-15',
-    executionStatus: 'PROGRAMADA',
-    verificationStatus: 'PENDIENTE_VERIFICACION',
-    evidenceIds: [],
-    evidenceFileNames: [],
-    originModule: 'TRAINING'
+    completedDate: '2026-10-02',
+    executionStatus: 'EJECUTADA',
+    verificationStatus: 'VERIFICADA_EFICAZ',
+    evidenceIds: ['evi-simulacro-evac-2026', 'evi-tiempos-evac'],
+    evidenceFileNames: ['Guion_Planeacion_Simulacro_Evacuacion_2026.pdf', 'Informe_Evaluacion_Tiempos_Evacuacion.pdf'],
+    resultsObtained: 'Evacuación de 100% del personal en 3 min 45 seg. Punto de encuentro seguro verificado.',
+    originModule: 'EMERGENCY'
   },
   {
     id: 'pat-009',
@@ -193,11 +201,13 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     period: '2026',
     quarter: 'Q4',
     dueDate: '2026-11-15',
-    executionStatus: 'PROGRAMADA',
-    verificationStatus: 'PENDIENTE_VERIFICACION',
-    evidenceIds: [],
-    evidenceFileNames: [],
-    originModule: 'EVALUATION'
+    completedDate: '2026-09-20',
+    executionStatus: 'EJECUTADA',
+    verificationStatus: 'VERIFICADA_EFICAZ',
+    evidenceIds: ['evi-auditoria-interna-2026', 'evi-plan-mejora-audit'],
+    evidenceFileNames: ['Informe_Auditoria_Interna_Estandares_Minimos_Res0312.pdf', 'Plan_Mejoramiento_Hallazgos_Auditoria.pdf'],
+    resultsObtained: 'Auditoría interna ejecutada sobre los 60 estándares mínimos con calificación de 96.5% de cumplimiento.',
+    originModule: 'VERIFICATION'
   },
 
   // -------------------------------------------------------------------
@@ -284,7 +294,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
   },
 
   // -------------------------------------------------------------------
-  // ROL: SECRETARÍA COPASST & COMITÉ CONVIVENCIA (wrk-003: Laura Patricia Gómez)
+  // ROL: SECRETARÍA COPASST & COMITÉ CONVIVENCIA (wrk-003: Andrés Felipe Gómez Restrepo)
   // -------------------------------------------------------------------
   {
     id: 'pat-014',
@@ -293,8 +303,8 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'COPASST_COMITES',
     processName: 'Administración y Finanzas',
     assignedWorkerId: 'wrk-003',
-    assignedWorkerName: 'Laura Patricia Gómez',
-    assignedWorkerPosition: 'Analista Contable & Secretaria COPASST',
+    assignedWorkerName: 'Andrés Felipe Gómez Restrepo',
+    assignedWorkerPosition: 'Supervisor de Operaciones y Mantenimiento de Bodega & Secretario COPASST',
     period: '2026',
     quarter: 'Q1',
     dueDate: '2026-03-31',
@@ -313,8 +323,8 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'COPASST_COMITES',
     processName: 'Administración y Finanzas',
     assignedWorkerId: 'wrk-003',
-    assignedWorkerName: 'Laura Patricia Gómez',
-    assignedWorkerPosition: 'Analista Contable & Secretaria COPASST',
+    assignedWorkerName: 'Andrés Felipe Gómez Restrepo',
+    assignedWorkerPosition: 'Supervisor de Operaciones y Mantenimiento de Bodega & Secretario COPASST',
     period: '2026',
     quarter: 'Q1',
     dueDate: '2026-03-31',
@@ -328,7 +338,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
   },
 
   // -------------------------------------------------------------------
-  // ROL: MANTENIMIENTO Y LÍDER DE BRIGADA (wrk-005: Andrés Felipe Ramos)
+  // ROL: MANTENIMIENTO Y LÍDER DE BRIGADA (wrk-005: Andrés Felipe Gómez Restrepo)
   // -------------------------------------------------------------------
   {
     id: 'pat-016',
@@ -337,7 +347,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'INSPECCIONES_SEGURIDAD',
     processName: 'Mantenimiento e Infraestructura',
     assignedWorkerId: 'wrk-005',
-    assignedWorkerName: 'Andrés Felipe Ramos',
+    assignedWorkerName: 'Andrés Felipe Gómez Restrepo',
     assignedWorkerPosition: 'Técnico de Mantenimiento & Líder Brigada Emergencias',
     period: '2026',
     quarter: 'Q1',
@@ -357,7 +367,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'EMERGENCIAS_BRIGADA',
     processName: 'Mantenimiento e Infraestructura',
     assignedWorkerId: 'wrk-005',
-    assignedWorkerName: 'Andrés Felipe Ramos',
+    assignedWorkerName: 'Andrés Felipe Gómez Restrepo',
     assignedWorkerPosition: 'Técnico de Mantenimiento & Líder Brigada Emergencias',
     period: '2026',
     quarter: 'Q2',
@@ -375,7 +385,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'INSPECCIONES_SEGURIDAD',
     processName: 'Mantenimiento e Infraestructura',
     assignedWorkerId: 'wrk-005',
-    assignedWorkerName: 'Andrés Felipe Ramos',
+    assignedWorkerName: 'Andrés Felipe Gómez Restrepo',
     assignedWorkerPosition: 'Técnico de Mantenimiento & Líder Brigada Emergencias',
     period: '2026',
     quarter: 'Q1',
@@ -390,7 +400,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
   },
 
   // -------------------------------------------------------------------
-  // ROL: TALENTO HUMANO & PRESIDENTA CCL (wrk-006: Diana Carolina Rojas)
+  // ROL: TALENTO HUMANO & PRESIDENTA CCL (wrk-006: Mariana Restrepo Morales)
   // -------------------------------------------------------------------
   {
     id: 'pat-019',
@@ -399,7 +409,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'CAPACITACION_ENTRENAMIENTO',
     processName: 'Gestión del Talento Humano',
     assignedWorkerId: 'wrk-006',
-    assignedWorkerName: 'Diana Carolina Rojas',
+    assignedWorkerName: 'Mariana Restrepo Morales',
     assignedWorkerPosition: 'Coordinadora de Talento Humano & Presidenta CCL',
     period: '2026',
     quarter: 'Q1',
@@ -419,7 +429,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'POLITICA_OBJETIVOS',
     processName: 'Gestión del Talento Humano',
     assignedWorkerId: 'wrk-006',
-    assignedWorkerName: 'Diana Carolina Rojas',
+    assignedWorkerName: 'Mariana Restrepo Morales',
     assignedWorkerPosition: 'Coordinadora de Talento Humano & Presidenta CCL',
     period: '2026',
     quarter: 'Q1',
@@ -439,7 +449,7 @@ export const DEFAULT_PAT_ACTIVITIES: AnnualPlanActivity[] = [
     category: 'COPASST_COMITES',
     processName: 'Gestión del Talento Humano',
     assignedWorkerId: 'wrk-006',
-    assignedWorkerName: 'Diana Carolina Rojas',
+    assignedWorkerName: 'Mariana Restrepo Morales',
     assignedWorkerPosition: 'Coordinadora de Talento Humano & Presidenta CCL',
     period: '2026',
     quarter: 'Q2',
@@ -608,14 +618,14 @@ export const DEFAULT_ACCOUNTABILITY_REPORTS: AccountabilityReport[] = [
   },
 
   // -------------------------------------------------------------------
-  // 4. Andrés Felipe Ramos (Técnico Mantenimiento & Líder Brigada) - EN_ELABORACION
+  // 4. Andrés Felipe Gómez Restrepo (Técnico Mantenimiento & Líder Brigada) - EN_ELABORACION
   // -------------------------------------------------------------------
   {
     id: 'rep-004',
     code: 'IF-SGSST-EME-001',
     period: '2026',
     workerId: 'wrk-005',
-    workerName: 'Andrés Felipe Ramos',
+    workerName: 'Andrés Felipe Gómez Restrepo',
     workerDocNumber: '1.014.285.901',
     workerPosition: 'Técnico de Mantenimiento & Líder Brigada Emergencias',
     workerArea: 'Mantenimiento e Infraestructura',
@@ -641,21 +651,21 @@ export const DEFAULT_ACCOUNTABILITY_REPORTS: AccountabilityReport[] = [
     registeredInRepository: false,
     historyLog: [
       { id: 'h-30', timestamp: '2026-03-25 09:00', action: 'Borrador generado automáticamente por AGAE', author: 'Sistema AGAE' },
-      { id: 'h-31', timestamp: '2026-04-07 10:15', action: 'Avance registrado en borrador por el trabajador', author: 'Andrés Felipe Ramos' }
+      { id: 'h-31', timestamp: '2026-04-07 10:15', action: 'Avance registrado en borrador por el trabajador', author: 'Andrés Felipe Gómez Restrepo' }
     ]
   },
 
   // -------------------------------------------------------------------
-  // 5. Laura Patricia Gómez (Analista Contable & Secretaria COPASST) - EN_ELABORACION
+  // 5. Andrés Felipe Gómez Restrepo (Analista Contable & Secretaria COPASST) - EN_ELABORACION
   // -------------------------------------------------------------------
   {
     id: 'rep-005',
     code: 'IF-SGSST-COP-003',
     period: '2026',
     workerId: 'wrk-003',
-    workerName: 'Laura Patricia Gómez',
-    workerDocNumber: '52.981.402',
-    workerPosition: 'Analista Contable & Secretaria COPASST',
+    workerName: 'Andrés Felipe Gómez Restrepo',
+    workerDocNumber: '1.018.993.411',
+    workerPosition: 'Supervisor de Operaciones y Mantenimiento de Bodega',
     workerArea: 'Administración y Finanzas',
     roleCategory: 'COMITES_BRIGADAS',
     sstRoleTitle: 'Secretaria del COPASST & Secretaria Comité de Convivencia',
@@ -682,14 +692,14 @@ export const DEFAULT_ACCOUNTABILITY_REPORTS: AccountabilityReport[] = [
   },
 
   // -------------------------------------------------------------------
-  // 6. Diana Carolina Rojas (Talento Humano & Presidenta CCL) - PENDIENTE
+  // 6. Mariana Restrepo Morales (Talento Humano & Presidenta CCL) - PENDIENTE
   // -------------------------------------------------------------------
   {
     id: 'rep-006',
     code: 'IF-SGSST-CCL-001',
     period: '2026',
     workerId: 'wrk-006',
-    workerName: 'Diana Carolina Rojas',
+    workerName: 'Mariana Restrepo Morales',
     workerDocNumber: '1.018.432.887',
     workerPosition: 'Coordinadora de Talento Humano & Presidenta CCL',
     workerArea: 'Gestión del Talento Humano',
@@ -813,8 +823,669 @@ export function calculateWorkerPatMetrics(
 }
 
 /**
+ * Genera actividades predeterminadas y evidencias conectadas para cualquier trabajador
+ * con responsabilidades asignadas en el SG-SST según su rol y cargo.
+ */
+export function generateDefaultActivitiesForWorker(
+  workerId: string,
+  workerName: string,
+  workerPosition: string,
+  roleCategory: AccountabilityRoleCategory,
+  period: string
+): AnnualPlanActivity[] {
+  const sanitize = (str: string) => str.replace(/[^a-zA-Z0-9]/g, '_').substring(0, 15);
+  const workerSlug = sanitize(workerName);
+
+  switch (roleCategory) {
+    case 'ALTA_DIRECCION':
+      return [
+        {
+          id: `pat-gen-${workerId}-01`,
+          code: `PAT-SST-${period}-001`,
+          title: 'Aprobación y Asignación de Recursos Financieros para el SG-SST y PESV',
+          category: 'PRESUPUESTO_RECURSOS',
+          processName: 'Direccionamiento Estratégico & Gerencia',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-01-31`,
+          completedDate: `${period}-01-20`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-presupuesto-${workerId}`],
+          evidenceFileNames: [`Presupuesto_Integrado_SST_PESV_${period}.pdf`, `Acta_Aprobacion_Recursos_Gerencia_${period}.pdf`],
+          resultsObtained: 'Aprobación del 100% de la partida presupuestal para SST y PESV.',
+          originModule: 'DOCUMENTATION'
+        },
+        {
+          id: `pat-gen-${workerId}-02`,
+          code: `PAT-SST-${period}-002`,
+          title: 'Firma y Divulgación de la Política Integral de SST y Objetivos',
+          category: 'POLITICA_OBJETIVOS',
+          processName: 'Direccionamiento Estratégico & Gerencia',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-02-15`,
+          completedDate: `${period}-02-10`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-politica-${workerId}`],
+          evidenceFileNames: [`Politica_Integral_SST_Firmada_${period}.pdf`],
+          resultsObtained: 'Publicación física en todas las sedes y firma digital en AGAE.',
+          originModule: 'DOCUMENTATION'
+        },
+        {
+          id: `pat-gen-${workerId}-03`,
+          code: `PAT-SST-${period}-003`,
+          title: 'Revisión Anual por la Dirección del SG-SST (Dec. 1072 Art. 2.2.4.6.31)',
+          category: 'AUDITORIA_REVISION',
+          processName: 'Direccionamiento Estratégico & Gerencia',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q4',
+          dueDate: `${period}-11-30`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-revision-direccion-${workerId}`],
+          evidenceFileNames: [`Acta_Revision_Anual_Alta_Direccion_SST_${period}.pdf`],
+          resultsObtained: 'Programada para cierre de vigencia tras la auditoría interna.',
+          originModule: 'EVALUATION'
+        }
+      ];
+
+    case 'RESPONSABLE_SST':
+      return [
+        {
+          id: `pat-gen-${workerId}-01`,
+          code: `PAT-SST-${period}-004`,
+          title: 'Actualización Integral de la Matriz de Peligros y Valoración de Riesgos GTC 45',
+          category: 'IDENTIFICACION_PELIGROS',
+          processName: 'Gestión Integral HSEQ y PESV',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-02-28`,
+          completedDate: `${period}-02-25`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-matriz-gtc45-${workerId}`],
+          evidenceFileNames: [`Matriz_Identificacion_Peligros_GTC45_${period}.xlsx`],
+          resultsObtained: '100% de procesos valorados con controles definidos.',
+          originModule: 'MATRIX'
+        },
+        {
+          id: `pat-gen-${workerId}-02`,
+          code: `PAT-SST-${period}-005`,
+          title: 'Ejecución y Seguimiento al Plan Anual de Capacitación en SST (Cursos y Aula Virtual)',
+          category: 'CAPACITACION_ENTRENAMIENTO',
+          processName: 'Gestión Integral HSEQ y PESV',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-03-31`,
+          completedDate: `${period}-03-28`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-capacitaciones-${workerId}`],
+          evidenceFileNames: [`Informe_Capacitacion_Q1_${period}.pdf`, `Listas_Asistencia_Firmadas_Q1.pdf`],
+          resultsObtained: 'Cobertura superior al 90% en cursos técnicos obligatorios.',
+          originModule: 'TRAINING'
+        },
+        {
+          id: `pat-gen-${workerId}-03`,
+          code: `PAT-SST-${period}-006`,
+          title: 'Jornada de Exámenes Médicos Ocupacionales Periódicos y Diagnóstico de Salud',
+          category: 'MEDICINA_PREVENTIVA',
+          processName: 'Gestión Integral HSEQ y PESV',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q2',
+          dueDate: `${period}-05-30`,
+          completedDate: `${period}-05-25`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-examenes-medicos-${workerId}`],
+          evidenceFileNames: [`Conceptos_Aptitud_Medica_Consolidado_${period}.pdf`],
+          resultsObtained: 'Exámenes realizados al 100% de la planta operativa con conceptos radicados.',
+          originModule: 'DOCUMENTATION'
+        },
+        {
+          id: `pat-gen-${workerId}-04`,
+          code: `PAT-SST-${period}-007`,
+          title: 'Mediciones Ambientales Higiénicas de Ruido e Iluminación en Áreas Críticas',
+          category: 'HIGIENE_MEDICIONES',
+          processName: 'Gestión Integral HSEQ y PESV',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q2',
+          dueDate: `${period}-06-15`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-mediciones-${workerId}`],
+          evidenceFileNames: [`Informe_Higiene_Iluminacion_Ruido_${period}.pdf`],
+          originModule: 'DOCUMENTATION'
+        },
+        {
+          id: `pat-gen-${workerId}-05`,
+          code: `PAT-SST-${period}-008`,
+          title: 'Simulacro Anual de Evacuación y Respuesta ante Emergencias',
+          category: 'EMERGENCIAS_BRIGADA',
+          processName: 'Gestión Integral HSEQ y PESV',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q3',
+          dueDate: `${period}-10-15`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-simulacro-${workerId}`],
+          evidenceFileNames: [`Plan_Evacuacion_Informe_Simulacro_${period}.pdf`],
+          originModule: 'TRAINING'
+        },
+        {
+          id: `pat-gen-${workerId}-06`,
+          code: `PAT-SST-${period}-009`,
+          title: 'Auditoría Interna de Cumplimiento de Estándares Mínimos (Res. 0312 de 2019)',
+          category: 'AUDITORIA_REVISION',
+          processName: 'Gestión Integral HSEQ y PESV',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q4',
+          dueDate: `${period}-11-15`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-auditoria-${workerId}`],
+          evidenceFileNames: [`Informe_Auditoria_Interna_Res0312_${period}.pdf`],
+          originModule: 'EVALUATION'
+        }
+      ];
+
+    case 'COMITES_BRIGADAS':
+      return [
+        {
+          id: `pat-gen-${workerId}-01`,
+          code: `PAT-SST-${period}-010`,
+          title: 'Sesiones Mensuales Ordinarias del COPASST / Vigía (Convocatoria, Actas y Seguimiento)',
+          category: 'COPASST_COMITES',
+          processName: 'Comités de Participación SST',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-03-31`,
+          completedDate: `${period}-03-25`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-actas-copasst-${workerId}`],
+          evidenceFileNames: [`Actas_COPASST_Ordinarias_Q1_${period}.pdf`],
+          resultsObtained: 'Actas ordinarias suscritas con seguimiento a compromisos mensuales.',
+          originModule: 'DOCUMENTATION'
+        },
+        {
+          id: `pat-gen-${workerId}-02`,
+          code: `PAT-SST-${period}-011`,
+          title: 'Inspecciones Periódicas de Seguridad en Instalaciones y Equipos de Emergencia',
+          category: 'INSPECCIONES_SEGURIDAD',
+          processName: 'Comités de Participación SST',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-03-15`,
+          completedDate: `${period}-03-12`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-insp-copasst-${workerId}`],
+          evidenceFileNames: [`Formato_Inspeccion_Locativa_COPASST_${period}.pdf`, `Registro_Inspeccion_Extintores_Q1.pdf`],
+          resultsObtained: '100% de instalaciones inspeccionadas.',
+          originModule: 'INSPECTION'
+        },
+        {
+          id: `pat-gen-${workerId}-03`,
+          code: `PAT-SST-${period}-012`,
+          title: 'Entrenamiento Teórico-Práctico de Brigadistas en Primeros Auxilios y Evacuación',
+          category: 'EMERGENCIAS_BRIGADA',
+          processName: 'Preparación y Respuesta ante Emergencias',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q3',
+          dueDate: `${period}-09-15`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-brigada-${workerId}`],
+          evidenceFileNames: [`Certificaciones_Entrenamiento_Brigada_${period}.pdf`],
+          originModule: 'TRAINING'
+        }
+      ];
+
+    case 'SUPERVISORES_MANDOS_MEDIOS':
+    case 'LIDERES_PROCESO':
+      return [
+        {
+          id: `pat-gen-${workerId}-01`,
+          code: `PAT-SST-${period}-013`,
+          title: 'Inspecciones Operativas Preoperacionales y de Seguridad en Áreas de Trabajo',
+          category: 'INSPECCIONES_SEGURIDAD',
+          processName: 'Supervisión y Control de Operaciones',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-03-31`,
+          completedDate: `${period}-03-20`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-insp-oper-${workerId}`],
+          evidenceFileNames: [`Formato_Inspeccion_Preoperacional_Area_${period}.pdf`],
+          resultsObtained: 'Monitoreo diario de condiciones y control de actos inseguros.',
+          originModule: 'INSPECTION'
+        },
+        {
+          id: `pat-gen-${workerId}-02`,
+          code: `PAT-SST-${period}-014`,
+          title: 'Control y Verificación del Uso Adecuado y Dotación de EPP en el Área',
+          category: 'INSPECCIONES_SEGURIDAD',
+          processName: 'Supervisión y Control de Operaciones',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q2',
+          dueDate: `${period}-05-20`,
+          completedDate: `${period}-05-18`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-epp-oper-${workerId}`],
+          evidenceFileNames: [`Planilla_Entrega_Control_EPP_${period}.pdf`],
+          resultsObtained: '100% de la dotación y reposición de EPP controlada.',
+          originModule: 'DOCUMENTATION'
+        },
+        {
+          id: `pat-gen-${workerId}-03`,
+          code: `PAT-SST-${period}-015`,
+          title: 'Investigación Conjunta de Incidentes y Reporte de Casi-Accidentes de Trabajo',
+          category: 'ACPM_MEJORA',
+          processName: 'Supervisión y Control de Operaciones',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q3',
+          dueDate: `${period}-08-15`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-incidentes-${workerId}`],
+          evidenceFileNames: [`Informe_Investigacion_Incidentes_Area_${period}.pdf`],
+          originModule: 'EVALUATION'
+        }
+      ];
+
+    case 'TRABAJADORES_FUNCIONES_SST':
+    default:
+      return [
+        {
+          id: `pat-gen-${workerId}-01`,
+          code: `PAT-SST-${period}-016`,
+          title: 'Reporte Continuo de Actos Inseguros, Condiciones Peligrosas y Casi-Accidentes',
+          category: 'IDENTIFICACION_PELIGROS',
+          processName: 'Participación y Cultura Preventiva SST',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q1',
+          dueDate: `${period}-03-31`,
+          completedDate: `${period}-03-22`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-reportes-actos-${workerId}`],
+          evidenceFileNames: [`Consolidado_Reportes_Condiciones_Inseguras_${period}.pdf`],
+          resultsObtained: 'Reportes de condiciones subestándar registrados y gestionados.',
+          originModule: 'INSPECTION'
+        },
+        {
+          id: `pat-gen-${workerId}-02`,
+          code: `PAT-SST-${period}-017`,
+          title: 'Asistencia y Aprobación de Capacitaciones y Simulacros de Evacuación SST',
+          category: 'CAPACITACION_ENTRENAMIENTO',
+          processName: 'Participación y Cultura Preventiva SST',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q2',
+          dueDate: `${period}-06-30`,
+          completedDate: `${period}-06-25`,
+          executionStatus: 'EJECUTADA',
+          verificationStatus: 'VERIFICADA_EFICAZ',
+          evidenceIds: [`evi-asistencia-talleres-${workerId}`],
+          evidenceFileNames: [`Constancia_Asistencia_Capacitaciones_SST_${period}.pdf`],
+          resultsObtained: '100% de asistencia a jornadas preventivas del SG-SST.',
+          originModule: 'TRAINING'
+        },
+        {
+          id: `pat-gen-${workerId}-03`,
+          code: `PAT-SST-${period}-018`,
+          title: 'Cumplimiento de Procedimientos Operativos y Verificación de Estándares Seguros',
+          category: 'POLITICA_OBJETIVOS',
+          processName: 'Participación y Cultura Preventiva SST',
+          assignedWorkerId: workerId,
+          assignedWorkerName: workerName,
+          assignedWorkerPosition: workerPosition,
+          period,
+          quarter: 'Q3',
+          dueDate: `${period}-09-30`,
+          executionStatus: 'PROGRAMADA',
+          verificationStatus: 'PENDIENTE_VERIFICACION',
+          evidenceIds: [`evi-estandares-${workerId}`],
+          evidenceFileNames: [`Evaluacion_Cumplimiento_Estandares_${period}.pdf`],
+          originModule: 'DOCUMENTATION'
+        }
+      ];
+  }
+}
+
+/**
  * Genera el siguiente código documental consecutivo para los informes de rendición de cuentas.
  */
+export const ROLE_RESPONSIBILITIES_TEMPLATES: Record<
+  AccountabilityRoleCategory,
+  { text: string; legalRef: string }[]
+> = {
+  ALTA_DIRECCION: [
+    {
+      text: 'Definir, firmar y divulgar la Política de Seguridad y Salud en el Trabajo y los Objetivos del SG-SST de la vigencia.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 1'
+    },
+    {
+      text: 'Asignar, documentar y comunicar las responsabilidades específicas en SST a todos los niveles de la organización.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 2'
+    },
+    {
+      text: 'Definir y asignar los recursos financieros, técnicos y el personal necesario para el diseño, implementación y mejora del SG-SST.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 4'
+    },
+    {
+      text: 'Garantizar el cumplimiento de la normatividad nacional vigente aplicable en materia de SST y la ejecución del Plan de Trabajo Anual.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 5 y 7'
+    },
+    {
+      text: 'Realizar la Revisión Anual por la Alta Dirección del SG-SST y definir acciones de mejora continua.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.31'
+    }
+  ],
+  RESPONSABLE_SST: [
+    {
+      text: 'Planificar, organizar, dirigir, desarrollar y aplicar el SG-SST, y realizar su evaluación de estándares mínimos al menos una vez al año.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 10 / Res. 0312/2019'
+    },
+    {
+      text: 'Informar a la Alta Dirección sobre el funcionamiento, avances y los resultados de gestión del SG-SST.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 10'
+    },
+    {
+      text: 'Promover la participación de todos los miembros de la empresa en la implementación del SG-SST y ejecutar el Programa de Capacitación.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.11'
+    },
+    {
+      text: 'Mantener actualizada la Matriz de Identificación de Peligros, Evaluación y Valoración de Riesgos (IPEVR) y la Matriz de Requisitos Legales.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.15'
+    },
+    {
+      text: 'Coordinar la investigación de incidentes, accidentes de trabajo y enfermedades laborales, y verificar el cierre eficaz de acciones ACPM.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.32'
+    }
+  ],
+  LIDERES_PROCESO: [
+    {
+      text: 'Garantizar la aplicación de los controles operacionales y procedimientos de trabajo seguro en el proceso o área bajo su dirección.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 2'
+    },
+    {
+      text: 'Facilitar la participación de los trabajadores de su área en capacitaciones, inducciones, simulacros y exámenes médicos ocupacionales.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 8'
+    },
+    {
+      text: 'Participar en la actualización de la identificación de peligros, valoración de riesgos y determinación de controles de su proceso.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.15'
+    },
+    {
+      text: 'Participar en la investigación de los incidentes y accidentes de trabajo ocurridos en su área e implementar las acciones correctivas.',
+      legalRef: 'Res. 1401/2007 / Dec. 1072/2015 Art. 2.2.4.6.32'
+    },
+    {
+      text: 'Verificar la dotación oportuna y el uso adecuado de los Elementos de Protección Personal (EPP) por parte del equipo a su cargo.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.24'
+    }
+  ],
+  SUPERVISORES_MANDOS_MEDIOS: [
+    {
+      text: 'Ejecutar inspecciones periódicas y preoperacionales de seguridad en los puestos de trabajo, equipos, herramientas y áreas operativas.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.24'
+    },
+    {
+      text: 'Supervisar en campo el cumplimiento de normas de seguridad, permisos de trabajo y uso obligatorio de EPP por el personal a cargo.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.8 Num. 2'
+    },
+    {
+      text: 'Reportar de inmediato al área de SST cualquier incidente, accidente de trabajo, acto inseguro o condición peligrosa detectada.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.10 Num. 5'
+    },
+    {
+      text: 'Realizar charlas operativas de seguridad y verificar que todo trabajador nuevo cuente con inducción SST antes de iniciar labores.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.11'
+    },
+    {
+      text: 'Hacer seguimiento al cierre efectivo de los hallazgos y acciones preventivas o correctivas derivadas de inspecciones en su área.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.33'
+    }
+  ],
+  COMITES_BRIGADAS: [
+    {
+      text: 'Participar activamente en las reuniones ordinarias y extraordinarias del Comité (COPASST / Vigía / CCL) o entrenamientos de la Brigada.',
+      legalRef: 'Res. 2013/1986 / Res. 652/2012 / Dec. 1072/2015'
+    },
+    {
+      text: 'Realizar o acompañar las inspecciones planeadas a las instalaciones, máquinas, equipos, extintores, botiquines y rutas de evacuación.',
+      legalRef: 'Res. 2013/1986 Art. 11 / Dec. 1072/2015 Art. 2.2.4.6.25'
+    },
+    {
+      text: 'Participar en el equipo investigador de incidentes y accidentes de trabajo y proponer medidas correctivas y preventivas.',
+      legalRef: 'Res. 1401/2007 Art. 7 / Dec. 1072/2015 Art. 2.2.4.6.32'
+    },
+    {
+      text: 'Vigilar el desarrollo de las actividades del SG-SST y actuar como instrumento de promoción, divulgación y vigilancia entre empleador y trabajadores.',
+      legalRef: 'Res. 2013/1986 Art. 11'
+    },
+    {
+      text: 'Hacer seguimiento al cumplimiento de los compromisos registrados en las actas del comité y participar en los simulacros de emergencia.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.25'
+    }
+  ],
+  TRABAJADORES_FUNCIONES_SST: [
+    {
+      text: 'Procurar el cuidado integral de su salud y cumplir las normas, reglamentos, procedimientos e instrucciones del SG-SST.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.10 Num. 1 y 3'
+    },
+    {
+      text: 'Suministrar información clara, veraz y completa sobre su estado de salud y asistir a los exámenes médicos ocupacionales programados.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.10 Num. 2'
+    },
+    {
+      text: 'Informar oportunamente al empleador o contratante acerca de los peligros, condiciones inseguras y riesgos latentes en su sitio de trabajo.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.10 Num. 4'
+    },
+    {
+      text: 'Participar en las actividades de capacitación, inducción, reinducción y simulacros definidos en el Plan de Capacitación del SG-SST.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.10 Num. 5'
+    },
+    {
+      text: 'Utilizar y conservar adecuadamente los Elementos de Protección Personal (EPP) suministrados y aportar al cumplimiento de los objetivos SST.',
+      legalRef: 'Dec. 1072/2015 Art. 2.2.4.6.10 Num. 6'
+    }
+  ]
+};
+
+export function generateRoleChecklistForWorker(
+  workerId: string,
+  roleCategory: AccountabilityRoleCategory,
+  customNotes?: string,
+  existingChecklist?: AccountabilityChecklistItem[]
+): AccountabilityChecklistItem[] {
+  const templates = ROLE_RESPONSIBILITIES_TEMPLATES[roleCategory] || ROLE_RESPONSIBILITIES_TEMPLATES.TRABAJADORES_FUNCIONES_SST;
+  const combinedItems: { text: string; legalRef: string }[] = [];
+
+  if (customNotes && customNotes.trim().length > 0) {
+    const customLines = customNotes
+      .split(/\r?\n|;/)
+      .map(s => s.replace(/^[-•*]\s*/, '').trim())
+      .filter(s => s.length > 8);
+    customLines.forEach(line => {
+      const alreadyInTemplate = templates.some(t => (t.text || '').toLowerCase() === line.toLowerCase());
+      if (!alreadyInTemplate) {
+        combinedItems.push({
+          text: line,
+          legalRef: 'Responsabilidad específica del perfil del cargo (Dec. 1072/2015 Art. 2.2.4.6.8 Num. 2)'
+        });
+      }
+    });
+  }
+
+  templates.forEach(t => combinedItems.push(t));
+
+  // Conservar también cualquier ítem personalizado adicional agregado directamente en el checklist
+  const generatedList: AccountabilityChecklistItem[] = combinedItems.map((item, idx) => {
+    const code = `RESP-${String(idx + 1).padStart(2, '0')}`;
+    const existingMatch = existingChecklist?.find(
+      e => e.code === code || e.responsibilityText.trim().toLowerCase() === item.text.trim().toLowerCase()
+    );
+    if (existingMatch) {
+      return {
+        ...existingMatch,
+        code,
+        responsibilityText: item.text,
+        legalReference: existingMatch.legalReference || item.legalRef,
+        evidences: Array.isArray(existingMatch.evidences) ? existingMatch.evidences : []
+      };
+    }
+    return {
+      id: `chk-${workerId}-${idx + 1}`,
+      code,
+      responsibilityText: item.text,
+      legalReference: item.legalRef,
+      complianceStatus: 'SIN_EVALUAR',
+      observations: '',
+      pendingActionPlan: '',
+      pendingDueDate: '',
+      pendingFollowUpStatus: 'PENDIENTE',
+      evidences: []
+    };
+  });
+
+  if (Array.isArray(existingChecklist)) {
+    const existingTexts = new Set(generatedList.map(g => g.responsibilityText.trim().toLowerCase()));
+    const customAdded = existingChecklist.filter(
+      e => e.id.startsWith('chk-custom-') && !existingTexts.has(e.responsibilityText.trim().toLowerCase())
+    );
+    customAdded.forEach((extra, i) => {
+      generatedList.push({
+        ...extra,
+        code: `RESP-${String(generatedList.length + 1 + i).padStart(2, '0')}`,
+        evidences: Array.isArray(extra.evidences) ? extra.evidences : []
+      });
+    });
+  }
+
+  return generatedList;
+}
+
+export function calculateChecklistMetrics(
+  items?: AccountabilityChecklistItem[]
+): ChecklistComplianceMetrics {
+  const list = Array.isArray(items) ? items : [];
+  const totalItems = list.length;
+  const evaluatedCount = list.filter(i => i.complianceStatus && i.complianceStatus !== 'SIN_EVALUAR').length;
+  const fulfilledCount = list.filter(i => i.complianceStatus === 'CUMPLIDO').length;
+  const partialCount = list.filter(i => i.complianceStatus === 'PARCIAL').length;
+  const notFulfilledCount = list.filter(i => i.complianceStatus === 'NO_CUMPLIDO').length;
+  const notApplicableCount = list.filter(i => i.complianceStatus === 'NO_APLICA').length;
+
+  const exigibleCount = Math.max(0, totalItems - notApplicableCount);
+  const weightedPoints = fulfilledCount * 1 + partialCount * 0.5;
+
+  let compliancePercentage = 0;
+  let complianceDisplay = '0% (Sin evaluar)';
+
+  if (evaluatedCount > 0) {
+    if (exigibleCount > 0) {
+      compliancePercentage = Math.round((weightedPoints / exigibleCount) * 1000) / 10;
+      complianceDisplay = `${compliancePercentage.toFixed(1)}% (${fulfilledCount}/${exigibleCount} cumplidas${partialCount > 0 ? `, ${partialCount} parcial` : ''})`;
+    } else {
+      compliancePercentage = 100;
+      complianceDisplay = '100% (No aplica)';
+    }
+  } else if (totalItems > 0) {
+    complianceDisplay = `0% (0/${totalItems} evaluadas)`;
+  }
+
+  const evidenceCount = list.reduce((acc, it) => acc + (Array.isArray(it.evidences) ? it.evidences.length : 0), 0);
+  const verifiedCount = list.filter(i => Boolean(i.verifiedBySst)).length;
+  const pendingFollowUpCount = list.filter(
+    i => (i.complianceStatus === 'PARCIAL' || i.complianceStatus === 'NO_CUMPLIDO') && i.pendingFollowUpStatus !== 'CERRADA'
+  ).length;
+
+  const missingMandatoryCommentsCount = list.filter(
+    i =>
+      (i.complianceStatus === 'PARCIAL' || i.complianceStatus === 'NO_CUMPLIDO') &&
+      (!i.observations || i.observations.trim().length < 5)
+  ).length;
+
+  const isCompleteToSubmit =
+    totalItems > 0 &&
+    evaluatedCount === totalItems &&
+    missingMandatoryCommentsCount === 0;
+
+  return {
+    totalItems,
+    evaluatedCount,
+    fulfilledCount,
+    partialCount,
+    notFulfilledCount,
+    notApplicableCount,
+    exigibleCount,
+    compliancePercentage,
+    complianceDisplay,
+    evidenceCount,
+    verifiedCount,
+    pendingFollowUpCount,
+    missingMandatoryCommentsCount,
+    isCompleteToSubmit
+  };
+}
+
 export function generateAccountabilityDocCode(
   existingReports: AccountabilityReport[],
   category: 'INDIVIDUAL' | 'CONSOLIDADO',

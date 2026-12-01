@@ -6,257 +6,358 @@ import {
 import { extractStructuredVariables, calculateSstStandardsCount, calculatePesvLevel } from './applicability-engine';
 
 // ==============================================================
-// 1. CARACTERIZACIÓN INICIAL POR DEFECTO (Logística & Manufactura Andina)
+// 1. CARACTERIZACIÓN LIMPIA EN BLANCO PARA CLIENTES NUEVOS
 // ==============================================================
-export const defaultCompanyCharacterization: CompanyCharacterization = {
+export const blankCompanyCharacterization: CompanyCharacterization = {
   identification: {
-    razonSocial: 'Logística & Manufactura Andina S.A.S.',
-    nombreComercial: 'Andina Logistics',
-    nit: '901.458.923-4',
+    razonSocial: 'Mi Empresa',
+    nombreComercial: '',
+    nit: '',
     tipoOrganizacion: 'SAS',
-    sectorEconomico: 'TRANSPORTE',
-    actividadEconomicaPrincipal: 'Transporte terrestre de carga pesada, almacenamiento y distribución logística de mercancías',
-    actividadesSecundarias: 'Mantenimiento de vehículos automotores y alquiler de bodegas industriales',
-    codigoCiiu: '4923',
-    descripcionActividades: 'Operación logística nacional con centro de consolidación de carga en Bogotá y sede operativa en Medellín. Movilización de carga seca y refrigerada.',
-    representanteLegal: 'Lic. Fernando Ortiz Salazar',
-    ciudad: 'Bogotá D.C.',
-    departamento: 'Cundinamarca',
-    telefono: '(+57 601) 745-8900',
-    emailContacto: 'direccion@andina.com.co'
+    sectorEconomico: 'SERVICIOS',
+    actividadEconomicaPrincipal: '',
+    actividadesSecundarias: '',
+    codigoCiiu: '',
+    descripcionActividades: '',
+    representanteLegal: '',
+    ciudad: 'Colombia',
+    departamento: '',
+    telefono: '',
+    emailContacto: ''
   },
   size: {
-    totalTrabajadores: 142,
-    trabajadoresDirectos: 104,
-    contratistas: 28,
-    temporales: 10,
-    aprendicesPracticantes: 4,
-    numeroSedes: 2,
-    numeroCentrosTrabajo: 2,
-    tieneTurnos: true,
-    tieneTrabajoNocturno: true,
-    tieneTrabajadoresRemotos: true,
-    tieneTrabajadoresHibridos: true,
-    tieneTrabajadoresEnCampo: true
+    totalTrabajadores: 0,
+    trabajadoresDirectos: 0,
+    contratistas: 0,
+    temporales: 0,
+    aprendicesPracticantes: 0,
+    numeroSedes: 1,
+    numeroCentrosTrabajo: 1,
+    tieneTurnos: false,
+    tieneTrabajoNocturno: false,
+    tieneTrabajadoresRemotos: false,
+    tieneTrabajadoresHibridos: false,
+    tieneTrabajadoresEnCampo: false
   },
   sites: [
     {
-      id: 'site-bogota',
-      nombre: 'Centro de Distribución Fontibón (Sede Principal)',
-      ubicacion: 'Calle 17 # 96-45, Fontibón',
-      ciudad: 'Bogotá D.C.',
-      departamento: 'Bogotá D.C.',
+      id: 'site-principal',
+      nombre: 'Sede Principal',
+      ubicacion: '',
+      ciudad: 'Colombia',
+      departamento: '',
       tipoSede: 'PRINCIPAL',
-      actividadRealizada: 'Operaciones de cargue, almacenamiento, taller de mantenimiento preventivo y oficinas centrales.',
-      numeroTrabajadores: 95,
-      horario: 'Lunes a Sábado - Turnos Rotativos 24/7',
-      tipoOperacion: 'Almacenamiento y Mantenimiento de Flota',
-      caracteristicasParticulares: 'Bahías de cargue a desnivel, racks de 8 metros, acopio de residuos peligrosos.',
-      tieneRiesgoEspecifico: 'Tránsito de montacargas y trabajo en alturas en mantenimiento de techos'
-    },
-    {
-      id: 'site-medellin',
-      nombre: 'Hub Regional Guayabal',
-      ubicacion: 'Carrera 52 # 14-88, Guayabal',
-      ciudad: 'Medellín',
-      departamento: 'Antioquia',
-      tipoSede: 'HUB_LOGISTICO',
-      actividadRealizada: 'Cross-docking regional, distribución última milla y patio de maniobras.',
-      numeroTrabajadores: 47,
-      horario: 'Lunes a Sábado de 06:00 a 22:00',
-      tipoOperacion: 'Distribución y Maniobras Viales',
-      caracteristicasParticulares: 'Patio de camiones y motocicletas de mensajería.',
-      tieneRiesgoEspecifico: 'Riesgo vial en vía pública y manipulación manual de cargas'
+      actividadRealizada: 'Operaciones de la empresa',
+      numeroTrabajadores: 0,
+      horario: 'Lunes a Viernes',
+      tipoOperacion: 'Principal',
+      caracteristicasParticulares: ''
     }
   ],
   operational: {
     actividadesAdministrativas: true,
-    actividadesOperativas: true,
+    actividadesOperativas: false,
     actividadesProductivas: false,
-    actividadesComerciales: true,
-    actividadesLogisticas: true,
-    actividadesMantenimiento: true,
-    trabajoEnCampo: true,
-    trabajoInstalacionesTerceros: true,
-    trabajoViaPublica: true,
-    distribucion: true,
-    transporte: true,
-    desplazamientosLaborales: true
+    actividadesComerciales: false,
+    actividadesLogisticas: false,
+    actividadesMantenimiento: false,
+    trabajoEnCampo: false,
+    trabajoInstalacionesTerceros: false,
+    trabajoViaPublica: false,
+    distribucion: false,
+    transporte: false,
+    desplazamientosLaborales: false
   },
   highRisk: {
-    trabajoAlturas: true,
-    detallesAlturas: {
-      frecuencia: 'SEMANAL',
-      alturaMaximaMetros: 8.5,
-      personalCertificado: true,
-      sistemasProteccionCaidas: true
-    },
+    trabajoAlturas: false,
     espaciosConfinados: false,
-    manejoSustanciasQuimicas: true,
-    detallesQuimicos: {
-      tiposQuimicos: 'Aceites dieléctricos, lubricantes de motor, desengrasantes industriales y refrigerantes R-134a',
-      almacenamientoEspecializado: true,
-      hojasSeguridadSga: true,
-      kitAntiderrame: true
-    },
-    manejoMaquinaria: true,
-    detallesMaquinaria: {
-      tipos: ['MONTACARGAS_COMBUSTION', 'ESTIBADORAS_ELECTRICAS', 'COMPRESOR_AIRE_ALTA_PRESION'],
-      mantenimientoPreventivo: true
-    },
-    manejoEquipos: true,
-    actividadesMantenimientoCritico: true,
-    trabajoNocturno: true,
-    viajesLaboralesFrecuentes: true,
-    otrasActividadesCriticas: 'Cargue nocturno en plataformas logísticas y rutas intermunicipales de alta montaña.'
+    manejoSustanciasQuimicas: false,
+    manejoMaquinaria: false,
+    manejoEquipos: false,
+    actividadesMantenimientoCritico: false,
+    trabajoNocturno: false,
+    viajesLaboralesFrecuentes: false,
+    otrasActividadesCriticas: 'Ninguna'
   },
   workforceExposure: {
-    trabajadoresEnAlturas: 12,
+    trabajadoresEnAlturas: 0,
     trabajadoresEnConfinados: 0,
-    trabajadoresEnManejoQuimicos: 8,
-    trabajadoresOperadoresMaquinaria: 16,
-    trabajadoresConductores: 42,
-    trabajadoresEnViaPublica: 48,
-    trabajadoresEnCampo: 35,
-    trabajadoresEnActividadesAltoRiesgo: 12
+    trabajadoresEnManejoQuimicos: 0,
+    trabajadoresOperadoresMaquinaria: 0,
+    trabajadoresConductores: 0,
+    trabajadoresEnViaPublica: 0,
+    trabajadoresEnCampo: 0,
+    trabajadoresEnActividadesAltoRiesgo: 0
   },
   sst: {
-    claseRiesgoArl: 4,
+    claseRiesgoArl: 1,
+    tieneCopasstOVigia: 'NINGUNO',
+    tieneComiteConvivencia: false,
+    tieneBrigadaEmergencia: false,
+    tieneExamenesMedicosOcupacionales: false,
+    tieneMatrizPeligrosGtc45: false,
+    peligrosIdentificados: [],
+    accidentalidadUltimoAno: 0,
+    enfermedadesLaboralesUltimoAno: 0,
+    responsableSstAsignado: false
+  },
+  environmental: {
+    generaResiduosOrdinarios: false,
+    generaResiduosAprovechables: false,
+    generaResiduosPeligrosos: false,
+    generaRaee: false,
+    generaManejaBaterias: false,
+    generaAceitesUsados: false,
+    manejaSustanciasQuimicasAmb: false,
+    utilizaCombustibles: false,
+    consumeAgua: false,
+    fuenteAgua: 'RED_PUBLICA',
+    generaVertimientos: false,
+    generaEmisionesAtmosfericas: false,
+    generaRuidoAmbiental: false,
+    tieneProcesosProductivos: false,
+    tieneMaquinariaIndustrial: false,
+    tieneAlmacenamientoSustancias: false,
+    tieneAlmacenamientoResiduos: false,
+    tieneObligacionesPosconsumo: false,
+    tienePermisosAmbientales: false,
+    tieneLicenciasAmbientales: false,
+    tieneRegistrosReportesAmbientales: false,
+    impactosAmbientalesSignificativos: ''
+  },
+  pesv: {
+    utilizaVehiculosParaActividades: false,
+    esActividadPrincipalTransporte: false,
+    numeroVehiculosTotal: 0,
+    numeroConductoresTotal: 0,
+    estadoPesv: 'NO_TIENE',
+    detallesPesv: {
+      misionOrganizacional: 'APOYO_NO_TRANSPORTE',
+      numeroVehiculosTotal: 0,
+      vehiculosPropios: 0,
+      vehiculosArrendados: 0,
+      vehiculosContratados: 0,
+      vehiculosTerceros: 0,
+      numeroConductoresTotal: 0,
+      conductoresDirectos: 0,
+      conductoresContratistas: 0,
+      tiposFlota: {
+        motocicletas: 0,
+        vehiculosLivianos: 0,
+        vehiculosPesados: 0,
+        maquinariaAmarilla: 0
+      },
+      operaciones: {
+        transportePasajeros: false,
+        transporteMercancias: false,
+        distribucionUrbana: false,
+        mensajeria: false,
+        transporteSustanciasPeligrosas: false,
+        desplazamientosLaborales: false
+      },
+      frecuenciaUtilizacion: 'DIARIA',
+      areaGeograficaOperacion: 'LOCAL'
+    }
+  },
+  iso: {
+    tieneIso9001: false,
+    tieneIso14001: false,
+    tieneIso45001: false,
+    tieneSistemaIntegrado: false,
+    estaImplementandoAlgunaNorma: false,
+    normasEnImplementacion: [],
+    estaCertificada: false,
+    deseaCertificarse: false,
+    normasDeInteres: [],
+    noTieneSistemasIso: true
+  },
+  structuredVariables: {} as any,
+  calculatedSstStandards: 7,
+  calculatedPesvLevel: 'NO_APLICA',
+  isCompleted: false,
+  isPlatformConfigured: true,
+  lastUpdatedAt: '2026-01-01',
+  version: 1
+};
+blankCompanyCharacterization.structuredVariables = extractStructuredVariables(blankCompanyCharacterization);
+
+export const defaultCompanyCharacterization: CompanyCharacterization = blankCompanyCharacterization;
+
+// ==============================================================
+// 1.1 CARACTERIZACIÓN DE EJEMPLO PARA MODO DEMO (SOLO LECTURA)
+// ==============================================================
+export const demoCompanyCharacterization: CompanyCharacterization = {
+  identification: {
+    razonSocial: 'Empresa Demo S.A.S.',
+    nombreComercial: 'Demo Enterprise',
+    nit: '901.000.000-0',
+    tipoOrganizacion: 'SAS',
+    sectorEconomico: 'SERVICIOS',
+    actividadEconomicaPrincipal: 'Servicios de consultoría y gestión empresarial',
+    actividadesSecundarias: '',
+    codigoCiiu: '7020',
+    descripcionActividades: 'Servicios profesionales de demostración.',
+    representanteLegal: 'Usuario Demo',
+    ciudad: 'Bogotá D.C.',
+    departamento: 'Cundinamarca',
+    telefono: '(+57 601) 300-0000',
+    emailContacto: 'demo@agaesolutions.com'
+  },
+  size: {
+    totalTrabajadores: 15,
+    trabajadoresDirectos: 10,
+    contratistas: 5,
+    temporales: 0,
+    aprendicesPracticantes: 0,
+    numeroSedes: 1,
+    numeroCentrosTrabajo: 1,
+    tieneTurnos: false,
+    tieneTrabajoNocturno: false,
+    tieneTrabajadoresRemotos: true,
+    tieneTrabajadoresHibridos: false,
+    tieneTrabajadoresEnCampo: false
+  },
+  sites: [
+    {
+      id: 'site-demo-principal',
+      nombre: 'Sede Principal Demo',
+      ubicacion: '',
+      ciudad: 'Bogotá D.C.',
+      departamento: 'Cundinamarca',
+      tipoSede: 'PRINCIPAL',
+      actividadRealizada: 'Operaciones de demostración',
+      numeroTrabajadores: 15,
+      horario: 'Lunes a Viernes',
+      tipoOperacion: 'Principal',
+      caracteristicasParticulares: ''
+    }
+  ],
+  operational: {
+    actividadesAdministrativas: true,
+    actividadesOperativas: false,
+    actividadesProductivas: false,
+    actividadesComerciales: true,
+    actividadesLogisticas: false,
+    actividadesMantenimiento: false,
+    trabajoEnCampo: false,
+    trabajoInstalacionesTerceros: false,
+    trabajoViaPublica: false,
+    distribucion: false,
+    transporte: false,
+    desplazamientosLaborales: false
+  },
+  highRisk: {
+    trabajoAlturas: false,
+    espaciosConfinados: false,
+    manejoSustanciasQuimicas: false,
+    manejoMaquinaria: false,
+    manejoEquipos: false,
+    actividadesMantenimientoCritico: false,
+    trabajoNocturno: false,
+    viajesLaboralesFrecuentes: false,
+    otrasActividadesCriticas: 'Ninguna'
+  },
+  workforceExposure: {
+    trabajadoresEnAlturas: 0,
+    trabajadoresEnConfinados: 0,
+    trabajadoresEnManejoQuimicos: 0,
+    trabajadoresOperadoresMaquinaria: 0,
+    trabajadoresConductores: 0,
+    trabajadoresEnViaPublica: 0,
+    trabajadoresEnCampo: 0,
+    trabajadoresEnActividadesAltoRiesgo: 0
+  },
+  sst: {
+    claseRiesgoArl: 1,
     tieneCopasstOVigia: 'COPASST',
     tieneComiteConvivencia: true,
     tieneBrigadaEmergencia: true,
     tieneExamenesMedicosOcupacionales: true,
     tieneMatrizPeligrosGtc45: true,
-    peligrosIdentificados: [
-      'Biomecánico por levantamiento manual de cargas',
-      'Condiciones de seguridad locativo y mecánico por tránsito de montacargas',
-      'Peligro vial por colisión en rutas nacionales',
-      'Físico por ruido en patio de mantenimiento'
-    ],
-    accidentalidadUltimoAno: 3,
+    peligrosIdentificados: ['Biomecánico por pantallas', 'Psicosocial'],
+    accidentalidadUltimoAno: 0,
     enfermedadesLaboralesUltimoAno: 0,
     responsableSstAsignado: true
   },
   environmental: {
     generaResiduosOrdinarios: true,
     generaResiduosAprovechables: true,
-    generaResiduosPeligrosos: true,
-    detallesRespel: {
-      tiposResiduos: ['Aceites usados de motor', 'Filtros saturados', 'Baterías plomo-ácido', 'Trapos contaminados con hidrocarburo'],
-      volumenKgMes: 480,
-      clasificacionGenerador: 'MEDIANO',
-      almacenamientoDedicado: true,
-      diquesContencion: true,
-      transporteAutorizado: true,
-      gestorAutorizado: 'EcoProcesos Ambientales S.A.S. E.S.P. (NIT 830.123.456-1)',
-      cuentaConCertificadosDisposicion: true
-    },
+    generaResiduosPeligrosos: false,
     generaRaee: true,
-    detallesRaee: {
-      tiposRaee: 'Monitores obsoletos, teclados y tarjetas de rastreo GPS en desuso',
-      frecuenciaEntrega: 'Semestral',
-      gestorAutorizado: 'Fundación Puntos Verdes'
-    },
-    generaManejaBaterias: true,
-    generaAceitesUsados: true,
-    detallesAceitesUsados: {
-      volumenGalonesMes: 120,
-      puntoAcopioCertificado: true,
-      gestorCertificado: 'EcoProcesos Ambientales S.A.S.'
-    },
-    manejaSustanciasQuimicasAmb: true,
-    utilizaCombustibles: true,
-    detallesCombustibles: {
-      tipos: ['DIESEL_B10', 'GASOLINA_CORRIENTE'],
-      consumoPromedioMensual: '4.250 Galones Diesel B10',
-      tanquesAlmacenamiento: false
-    },
+    generaManejaBaterias: false,
+    generaAceitesUsados: false,
+    manejaSustanciasQuimicasAmb: false,
+    utilizaCombustibles: false,
     consumeAgua: true,
     fuenteAgua: 'RED_PUBLICA',
-    generaVertimientos: true,
-    detallesVertimientos: {
-      tipoVertimiento: 'NO_DOMESTICO_INDUSTRIAL',
-      trampaGrasasOPlanta: true,
-      requierePermisoVertimientos: false, // Conexión a alcantarillado con pretratamiento trampa de grasas
-      cuentaConPermisoVertimientos: true
-    },
+    generaVertimientos: false,
     generaEmisionesAtmosfericas: false,
-    generaRuidoAmbiental: true,
+    generaRuidoAmbiental: false,
     tieneProcesosProductivos: false,
-    tieneMaquinariaIndustrial: true,
-    tieneAlmacenamientoSustancias: true,
-    tieneAlmacenamientoResiduos: true,
-    tieneObligacionesPosconsumo: true,
+    tieneMaquinariaIndustrial: false,
+    tieneAlmacenamientoSustancias: false,
+    tieneAlmacenamientoResiduos: false,
+    tieneObligacionesPosconsumo: false,
     tienePermisosAmbientales: false,
     tieneLicenciasAmbientales: false,
-    tieneRegistrosReportesAmbientales: true,
-    impactosAmbientalesSignificativos: 'Consumo de combustibles fósiles (emisiones de CO₂eq) y generación de residuos aceitosos del taller.'
+    tieneRegistrosReportesAmbientales: false,
+    impactosAmbientalesSignificativos: 'Consumo menor de papel y energía.'
   },
   pesv: {
-    utilizaVehiculosParaActividades: true,
+    utilizaVehiculosParaActividades: false,
+    esActividadPrincipalTransporte: false,
+    numeroVehiculosTotal: 0,
+    numeroConductoresTotal: 0,
+    estadoPesv: 'NO_TIENE',
     detallesPesv: {
-      misionOrganizacional: 'TRANSPORTE_BIENES_PERSONAS',
-      numeroVehiculosTotal: 26,
-      vehiculosPropios: 18,
-      vehiculosArrendados: 4,
-      vehiculosContratados: 4,
+      misionOrganizacional: 'APOYO_NO_TRANSPORTE',
+      numeroVehiculosTotal: 0,
+      vehiculosPropios: 0,
+      vehiculosArrendados: 0,
+      vehiculosContratados: 0,
       vehiculosTerceros: 0,
-      numeroConductoresTotal: 34,
-      conductoresDirectos: 26,
-      conductoresContratistas: 8,
+      numeroConductoresTotal: 0,
+      conductoresDirectos: 0,
+      conductoresContratistas: 0,
       tiposFlota: {
-        motocicletas: 6,
-        vehiculosLivianos: 4,
-        vehiculosPesados: 16,
+        motocicletas: 0,
+        vehiculosLivianos: 0,
+        vehiculosPesados: 0,
         maquinariaAmarilla: 0
       },
       operaciones: {
         transportePasajeros: false,
-        transporteMercancias: true,
-        distribucionUrbana: true,
-        mensajeria: true,
+        transporteMercancias: false,
+        distribucionUrbana: false,
+        mensajeria: false,
         transporteSustanciasPeligrosas: false,
-        desplazamientosLaborales: true
+        desplazamientosLaborales: false
       },
       frecuenciaUtilizacion: 'DIARIA',
-      areaGeograficaOperacion: 'NACIONAL'
+      areaGeograficaOperacion: 'LOCAL'
     }
   },
   iso: {
     tieneIso9001: true,
-    tieneIso14001: true,
-    tieneIso45001: true,
-    tieneSistemaIntegrado: true,
+    tieneIso14001: false,
+    tieneIso45001: false,
+    tieneSistemaIntegrado: false,
     estaImplementandoAlgunaNorma: false,
     normasEnImplementacion: [],
     estaCertificada: true,
-    entesCertificadores: 'ICONTEC Internacional (Certificado SC-CER891452)',
-    deseaCertificarse: true,
-    normasDeInteres: ['ISO 9001:2015', 'ISO 14001:2015', 'ISO 45001:2018', 'ISO 39001:2012'],
+    deseaCertificarse: false,
+    normasDeInteres: ['ISO 9001:2015'],
     noTieneSistemasIso: false
   },
-  structuredVariables: {} as any, // populated below
-  calculatedSstStandards: 60,
-  calculatedPesvLevel: 'AVANZADO',
+  structuredVariables: {} as any,
+  calculatedSstStandards: 21,
+  calculatedPesvLevel: 'NO_APLICA',
   isCompleted: true,
   isPlatformConfigured: true,
-  configuredAt: '2026-03-01 09:00',
-  lastUpdatedAt: '2026-03-30 16:30',
-  version: 2
+  lastUpdatedAt: '2026-03-01',
+  version: 1
 };
-
-// Initialize structured variables
-defaultCompanyCharacterization.structuredVariables = extractStructuredVariables(defaultCompanyCharacterization);
-defaultCompanyCharacterization.calculatedSstStandards = calculateSstStandardsCount(
-  defaultCompanyCharacterization.size.totalTrabajadores,
-  defaultCompanyCharacterization.sst.claseRiesgoArl
-);
-defaultCompanyCharacterization.calculatedPesvLevel = calculatePesvLevel(
-  defaultCompanyCharacterization.pesv.utilizaVehiculosParaActividades,
-  defaultCompanyCharacterization.pesv.detallesPesv?.misionOrganizacional === 'TRANSPORTE_BIENES_PERSONAS',
-  defaultCompanyCharacterization.pesv.detallesPesv?.numeroVehiculosTotal || 0,
-  defaultCompanyCharacterization.pesv.detallesPesv?.numeroConductoresTotal || 0
-) as any;
+demoCompanyCharacterization.structuredVariables = extractStructuredVariables(demoCompanyCharacterization);
 
 // ==============================================================
 // 2. ARQUETIPOS DE EMPRESA PARA PRUEBAS RÁPIDAS

@@ -35,6 +35,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { SstStandardDefinition, SstStandardStatus } from '@/types/sst';
+import { getStandardDisplayInfo } from '@/lib/sst-standards-data';
 import { PilaSocialSecurityModal } from './PilaSocialSecurityModal';
 
 interface SstStandardDetailModalProps {
@@ -177,6 +178,7 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
   };
 
   const attachedEvidences = evidences.filter(e => standard.evidenceIds.includes(e.id));
+  const displayInfo = standard ? getStandardDisplayInfo(standard) : null;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
@@ -185,25 +187,30 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-white/80 shrink-0">
           <div className="flex items-center gap-3">
-            <span className={`w-10 h-10 rounded-xl font-bold font-mono text-sm flex items-center justify-center border ${
+            <span className={`w-10 h-10 rounded-xl font-bold font-mono text-xs text-center flex items-center justify-center p-1 border ${
               standard.cycle === 'PLANEAR' ? 'bg-teal-50 text-teal-700 border-teal-200' :
               standard.cycle === 'HACER' ? 'bg-orange-50 text-orange-700 border-orange-200' :
               standard.cycle === 'VERIFICAR' ? 'bg-purple-50 text-purple-700 border-purple-200' :
               'bg-rose-50 text-rose-700 border-rose-200'
             }`}>
-              {standard.code}
+              {displayInfo?.codeBadge || standard.code}
             </span>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
                   {standard.cycle} • {standard.numeralGroup}
                 </span>
                 <span className="text-[10px] px-1.5 py-0.2 rounded font-mono font-bold bg-slate-100 text-slate-700">
                   Ponderación: {standard.weight}%
                 </span>
+                {standard.normativeArticleLabel && (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    {standard.normativeArticleLabel}
+                  </span>
+                )}
               </div>
               <h2 className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                {standard.title}
+                {displayInfo?.officialName || standard.title}
               </h2>
             </div>
           </div>
@@ -218,6 +225,22 @@ export const SstStandardDetailModal: React.FC<SstStandardDetailModalProps> = ({
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+          {/* Fundamento Normativo Oficial y Clasificación Res. 0312 */}
+          <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+                Marco Normativo Oficial (Resolución 0312 de 2019)
+              </span>
+              <div className="text-xs font-bold text-slate-900">
+                {displayInfo?.normativeReference || standard.normativeReference || 'Resolución 0312 de 2019'}
+              </div>
+            </div>
+            {!displayInfo?.isOfficialNumeral && (
+              <span className="self-start sm:self-auto px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                Denominación oficial sin numeral decimal en la Resolución
+              </span>
+            )}
+          </div>
           
           {/* Decreto 1072 de 2015 Articulado cotejado */}
           <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-2">

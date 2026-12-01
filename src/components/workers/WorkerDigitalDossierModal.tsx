@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { MasterWorker, WorkerDigitalDocument } from '@/types/worker';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
 import {
   X,
   User,
@@ -36,30 +37,69 @@ import {
   Users
 } from 'lucide-react';
 import { LaborChangeModal, EppDeliveryModal, DocumentUploadModal } from './WorkerActionModals';
+import { CompanyDocumentHeader } from '@/components/common/CompanyDocumentHeader';
+import { exportEppDeliveryReceiptPdf } from '@/lib/export-epp-pdf';
+import {
+  calculateWorkerAge,
+  getAgeRangeLabel,
+  calculateSeniorityYears,
+  getSeniorityRangeLabel,
+  getStoredSociodemographicResponses
+} from '@/lib/sociodemographic-storage';
 
 interface WorkerDigitalDossierModalProps {
   workerId: string | null;
   isOpen: boolean;
   onClose: () => void;
   onEditWorker: (worker: MasterWorker) => void;
+  initialTab?: 'SUMMARY' | 'PERSONAL' | 'LABOR' | 'ACADEMIC' | 'DOCS' | 'SST' | 'AUDIT';
 }
 
 export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps> = ({
   workerId,
   isOpen,
   onClose,
-  onEditWorker
+  onEditWorker,
+  initialTab = 'SUMMARY'
 }) => {
-  const { workers, assignWorkerAsSstResponsible, showNotification } = useApp();
+  const { isDemo } = useAuth();
+  const { workers, organization, preventionControlsGlobalState, assignWorkerAsSstResponsible, showNotification } = useApp();
   const [activeTab, setActiveTab] = useState<
     'SUMMARY' | 'PERSONAL' | 'LABOR' | 'ACADEMIC' | 'DOCS' | 'SST' | 'AUDIT'
-  >('SUMMARY');
+  >(initialTab);
+
+  React.useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   // Submodals
   const [isLaborModalOpen, setIsLaborModalOpen] = useState(false);
   const [isEppModalOpen, setIsEppModalOpen] = useState(false);
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [docModalType, setDocModalType] = useState<WorkerDigitalDocument['type'] | undefined>(undefined);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      try {
+        const raw = sessionStorage.getItem('agae_doc_deeplink');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.ts && Date.now() - parsed.ts < 10000) {
+            if (parsed.code === 'FT-SGSST-EPP-008' || parsed.subView === 'EPP_DELIVERY_FORMAT') {
+              setActiveTab('SST');
+              setIsEppModalOpen(true);
+            } else if (parsed.subView === 'SST_DOSSIER') {
+              setActiveTab('SST');
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [isOpen]);
 
   const handleOpenDocModal = (type?: WorkerDigitalDocument['type']) => {
     setDocModalType(type);
@@ -166,13 +206,35 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
   if (!isOpen || !worker) return null;
 
   const handlePrint = () => {
+    document.body.classList.add('printing-isolated-report');
     window.print();
+    const cleanup = () => {
+      document.body.classList.remove('printing-isolated-report');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    setTimeout(cleanup, 2000);
   };
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-        <div className="bg-slate-50 border border-slate-300 w-full max-w-5xl rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] max-h-[900px] print:h-auto print:max-h-none print:shadow-none print:border-none print:bg-white print:overflow-visible">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 print:p-0 print:m-0 print:bg-white print:static print:overflow-visible">
+        <div
+          id="printable-isolated-document"
+          className="bg-slate-50 border border-slate-300 w-full max-w-5xl rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[92vh] max-h-[900px] print:h-auto print:max-h-none print:shadow-none print:border-none print:bg-white print:overflow-visible"
+        >
+          {/* Encabezado Oficial Impreso con Membrete Institucional de la Empresa */}
+          <CompanyDocumentHeader
+            title={`EXPEDIENTE DIGITAL DEL TRABAJADOR — ${worker.firstName} ${worker.lastName}`}
+            documentType="HOJA DE VIDA Y EXPEDIENTE LABORAL DE SST"
+            subtitle="SISTEMA DE GESTIÓN DE SEGURIDAD Y SALUD EN EL TRABAJO (SG-SST)"
+            code={`EXP-${worker.docNumber}`}
+            version="V001"
+            status={worker.status}
+            location={`${worker.area} • ${worker.siteName}`}
+            variant="print-only"
+          />
+
           {/* Header del Expediente Digital */}
           <div className="p-4 sm:p-5 border-b border-slate-200 bg-gradient-to-r from-white via-white to-emerald-50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -216,12 +278,26 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
                   </span>
                 </div>
 
-                <div className="text-xs text-slate-700 mt-1 flex flex-wrap items-center gap-3">
+                <div className="text-xs text-slate-700 mt-1 flex flex-wrap items-center gap-2.5">
                   <span className="font-semibold text-emerald-700">{worker.position}</span>
-                  <span className="text-slate-600">•</span>
+                  <span className="text-slate-400">•</span>
                   <span>{worker.area}</span>
-                  <span className="text-slate-600">•</span>
+                  <span className="text-slate-400">•</span>
                   <span className="text-slate-600">{worker.siteName}</span>
+
+                  {worker.hasSstResponsibilities ? (
+                    <span
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-100 text-orange-900 border border-orange-300 shadow-sm"
+                      title={worker.sstRoleTitle || 'Cargo con responsabilidades asignadas en SG-SST'}
+                    >
+                      <Shield className="w-3 h-3 text-orange-600" />
+                      <span>{worker.sstRoleTitle || 'Responsable en SG-SST'}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] text-slate-500 bg-slate-100 border border-slate-200">
+                      Personal General (Sin rol SST específico)
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -250,6 +326,7 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
               </div>
 
               <button
+                type="button"
                 onClick={handlePrint}
                 className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 transition-colors text-xs font-medium flex items-center gap-1.5 border border-slate-300"
                 title="Imprimir Ficha Completa del Trabajador"
@@ -258,13 +335,17 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
                 <span className="hidden sm:inline">Imprimir</span>
               </button>
 
-              <button
-                onClick={() => onEditWorker(worker)}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-emerald-700 hover:text-emerald-700 transition-colors text-xs font-semibold flex items-center gap-1.5 border border-slate-300"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                <span>Editar</span>
-              </button>
+              {!isDemo && (
+                <button
+                  type="button"
+                  onClick={() => onEditWorker(worker)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-all text-xs font-bold flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
+                  title="Editar datos del trabajador y responsabilidades SG-SST"
+                >
+                  <Edit className="w-3.5 h-3.5" />
+                  <span>Editar</span>
+                </button>
+              )}
 
               <button
                 onClick={onClose}
@@ -490,21 +571,6 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
                     </button>
 
                     <button
-                      onClick={() => setIsEppModalOpen(true)}
-                      className="p-3 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-left transition-all group flex items-start gap-2.5"
-                    >
-                      <div className="p-2 rounded-lg bg-orange-100 text-orange-700 group-hover:bg-orange-100">
-                        <HardHat className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <div className="font-semibold text-slate-900 group-hover:text-orange-700">
-                          + Entregar EPP
-                        </div>
-                        <div className="text-[10px] text-slate-600">Dotación periódica o inicial</div>
-                      </div>
-                    </button>
-
-                    <button
                       onClick={() => handleOpenDocModal()}
                       className="p-3 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-300 text-left transition-all group flex items-start gap-2.5"
                     >
@@ -609,6 +675,113 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
                     </div>
                   </div>
                 </div>
+
+                {/* Ficha del Perfil Sociodemográfico (Estándar 3.1.1) */}
+                {(() => {
+                  const cleanDoc = (worker.docNumber || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+                  const storedResp = getStoredSociodemographicResponses(organization.nit).find(
+                    r => (r.docNumber || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase() === cleanDoc
+                  );
+                  const socio = storedResp?.profile || worker.sociodemographicProfile;
+                  const age = calculateWorkerAge(storedResp?.birthDate || worker.birthDate);
+                  const seniority = calculateSeniorityYears(storedResp?.hireDate || worker.hireDate);
+
+                  return (
+                    <div className="p-4 rounded-xl bg-emerald-50/40 border border-emerald-200 space-y-3">
+                      <div className="flex items-center justify-between border-b border-emerald-200/70 pb-2">
+                        <div>
+                          <h4 className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                            <HeartPulse className="w-4 h-4 text-emerald-700" />
+                            <span>Perfil Sociodemográfico del Trabajador (Estándar 3.1.1)</span>
+                          </h4>
+                          <p className="text-[10px] text-slate-500">
+                            Alimentado automáticamente desde el enlace de encuesta sociodemográfica.
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            socio
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {socio ? `Diligenciado (${socio.surveyCompletedAt || 'Registrado'})` : 'Pendiente por responder'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Edad y Rango Calculado:</span>
+                          <p className="font-bold text-slate-900">
+                            {age !== null ? `${age} años (${getAgeRangeLabel(age)})` : 'Sin fecha nac.'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Antigüedad en la Empresa:</span>
+                          <p className="font-bold text-slate-900">
+                            {seniority !== null ? `${seniority} años (${getSeniorityRangeLabel(seniority)})` : 'N/A'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Género:</span>
+                          <p className="font-semibold text-slate-900">{socio?.gender || 'No registrado'}</p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Estado Civil:</span>
+                          <p className="font-semibold text-slate-900">
+                            {socio?.maritalStatus?.replace(/_/g, ' ') || 'No registrado'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Escolaridad:</span>
+                          <p className="font-semibold text-slate-900">
+                            {storedResp?.educationLevel || worker.educationLevel || 'No registrado'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Estrato Socioeconómico:</span>
+                          <p className="font-semibold text-slate-900">
+                            {socio?.socioeconomicStratum ? `Estrato ${socio.socioeconomicStratum}` : 'No registrado'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Vivienda / Cabeza de Familia:</span>
+                          <p className="font-semibold text-slate-900">
+                            {socio
+                              ? `${(socio.housingType || 'No reg.').replace(/_/g, ' ')} • ${socio.isHeadOfHousehold ? 'Sí cabeza fam.' : 'No cabeza fam.'}`
+                              : 'No registrado'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Personas a Cargo:</span>
+                          <p className="font-semibold text-slate-900">
+                            {socio ? `${socio.dependentsCount ?? 0} persona(s) a cargo` : 'No registrado'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Actividad Física / Hábitos:</span>
+                          <p className="font-semibold text-slate-900">
+                            {socio
+                              ? `Act. Física: ${(socio.physicalActivity || 'No reg.').replace(/_/g, ' ')} • Fuma: ${socio.smokingHabit || 'No reg.'}`
+                              : 'No registrado'}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 text-[11px] block">Transporte al Trabajo:</span>
+                          <p className="font-semibold text-slate-900">
+                            {socio?.commuteTransport?.replace(/_/g, ' ') || 'No registrado'}
+                          </p>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <span className="text-slate-500 text-[11px] block">Riesgo Principal Percibido en su Labor:</span>
+                          <p className="font-semibold text-emerald-800">
+                            {socio?.perceivedPrimaryRisk?.replace(/_/g, ' ') || 'No registrado'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -663,6 +836,87 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
                       <span className="text-slate-600">Jornada Laboral:</span>
                       <p className="font-semibold text-slate-900">{worker.workShift.replace(/_/g, ' ')}</p>
                     </div>
+                  </div>
+                </div>
+
+                {/* Responsabilidades Asignadas en SG-SST */}
+                <div className={`p-4 rounded-xl border transition-all ${
+                  worker.hasSstResponsibilities
+                    ? 'bg-gradient-to-r from-orange-50/90 via-amber-50/50 to-white border-orange-300 shadow-sm'
+                    : 'bg-white/80 border-slate-200'
+                }`}>
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                        worker.hasSstResponsibilities ? 'bg-orange-600 text-white' : 'bg-slate-200 text-slate-600'
+                      }`}>
+                        <Shield className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-xs">
+                          Responsabilidades en Seguridad y Salud en el Trabajo (SG-SST)
+                        </h4>
+                        <p className="text-[10px] text-slate-500">
+                          Dec. 1072/2015 Art. 2.2.4.6.8 Num. 3 y Res. 0312/2019 Estándar 2.3.1 (Rendición Anual de Cuentas)
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onEditWorker(worker)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-orange-50 text-orange-700 border border-orange-300 font-bold text-[11px] flex items-center gap-1.5 transition-colors shadow-sm"
+                    >
+                      <Edit className="w-3 h-3" />
+                      <span>Modificar Responsabilidades</span>
+                    </button>
+                  </div>
+
+                  <div className="pt-3">
+                    {worker.hasSstResponsibilities ? (
+                      <div className="space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <span className="text-slate-500 text-[11px] block">Rol / Denominación SST:</span>
+                            <span className="font-bold text-orange-900 text-sm">
+                              {worker.sstRoleTitle || 'Cargo con Responsabilidades SG-SST'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 text-[11px] block">Nivel Organizacional:</span>
+                            <span className="inline-block px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-semibold text-[11px] border border-orange-200">
+                              {worker.sstRoleCategory?.replace(/_/g, ' ') || 'RESPONSABLE SST'}
+                            </span>
+                          </div>
+                        </div>
+
+                        {worker.sstResponsibilitiesNotes && (
+                          <div className="p-2.5 rounded-lg bg-orange-50/70 border border-orange-200 text-xs text-slate-800">
+                            <span className="font-semibold text-orange-950 block text-[11px] mb-0.5">Alcance formal asignado:</span>
+                            <p className="text-slate-700 text-[11px] leading-relaxed">{worker.sstResponsibilitiesNotes}</p>
+                          </div>
+                        )}
+
+                        <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2 flex items-center gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Habilitado y sincronizado automáticamente en el listado de <strong>Rendición Anual de Cuentas (2.3.1)</strong> y asignaciones del <strong>Plan Anual de Trabajo</strong>.</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-3 text-xs text-slate-600 py-1">
+                        <div>
+                          <p className="font-medium text-slate-800">Este cargo no tiene responsabilidades específicas asignadas en el SG-SST.</p>
+                          <p className="text-[11px] text-slate-500">Aplica únicamente a convocatorias generales (inducciones, capacitaciones y dotación). No rinde cuentas de gestión directiva.</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onEditWorker(worker)}
+                          className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 shadow-sm transition-all"
+                        >
+                          + Asignar Responsabilidades SST
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1071,6 +1325,49 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
             {/* ============================================================ */}
             {activeTab === 'SST' && (
               <div className="space-y-4">
+                {/* Asignación de Responsabilidades SST */}
+                <div className={`p-4 rounded-xl border transition-all ${
+                  worker.hasSstResponsibilities
+                    ? 'bg-gradient-to-r from-orange-50/90 via-amber-50/50 to-white border-orange-300 shadow-sm'
+                    : 'bg-white/80 border-slate-200'
+                }`}>
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                        worker.hasSstResponsibilities ? 'bg-orange-600 text-white' : 'bg-slate-200 text-slate-600'
+                      }`}>
+                        <Shield className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-xs">
+                          Asignación Formal de Responsabilidades en SG-SST (Dec. 1072/15 Art. 2.2.4.6.8 Num. 3)
+                        </h4>
+                        <p className="text-[10px] text-slate-500">
+                          {worker.hasSstResponsibilities
+                            ? `Cargo con rol activo: ${worker.sstRoleTitle || 'Responsable SST'} • Reporta en Rendición de Cuentas (2.3.1)`
+                            : 'Personal Operativo / Administrativo General • Sin rendición de cuentas directiva'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onEditWorker(worker)}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-orange-50 text-orange-700 border border-orange-300 font-bold text-[11px] flex items-center gap-1.5 transition-colors shadow-sm"
+                    >
+                      <Edit className="w-3 h-3" />
+                      <span>{worker.hasSstResponsibilities ? 'Editar Rol SST' : '+ Asignar Rol SST'}</span>
+                    </button>
+                  </div>
+
+                  {worker.hasSstResponsibilities && worker.sstResponsibilitiesNotes && (
+                    <div className="pt-2.5 text-xs text-slate-700">
+                      <span className="font-semibold text-slate-900 text-[11px] block">Responsabilidades formalmente asignadas:</span>
+                      <p className="text-[11px] text-slate-600 mt-0.5">{worker.sstResponsibilitiesNotes}</p>
+                    </div>
+                  )}
+                </div>
+
                 {/* Inducciones & Reinducciones */}
                 <div className="p-4 rounded-xl bg-white/80 border border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -1160,40 +1457,91 @@ export const WorkerDigitalDossierModal: React.FC<WorkerDigitalDossierModalProps>
                   </div>
                 </div>
 
-                {/* Dotaciones de EPP */}
+                {/* Dotaciones de EPP (Asociadas automáticamente desde 4.2.6 Entregas Individuales) */}
                 <div className="p-4 rounded-xl bg-white/80 border border-slate-200 space-y-2.5">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                     <h4 className="font-bold text-slate-900 text-xs flex items-center gap-2">
                       <HardHat className="w-4 h-4 text-orange-700" />
                       <span>Historial de Entrega de EPP (Dotaciones)</span>
                     </h4>
-                    <button
-                      onClick={() => setIsEppModalOpen(true)}
-                      className="px-2 py-1 rounded bg-orange-600 hover:bg-orange-500 text-white font-semibold text-[11px] flex items-center gap-1 transition-colors"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>+ Entregar EPP</span>
-                    </button>
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      Sincronizado desde Matriz y Entregas de EPP (4.2.6)
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {worker.eppDeliveries.length === 0 ? (
-                      <p className="text-slate-600 text-xs italic">No hay entregas registradas.</p>
-                    ) : (
-                      worker.eppDeliveries.map(epp => (
-                        <div key={epp.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
-                          <div className="font-semibold text-slate-900 flex justify-between">
-                            <span>{epp.elementName}</span>
-                            <span className="text-orange-700 font-mono">x{epp.quantity}</span>
+                  {(() => {
+                    const normDoc = (worker.docNumber || '').replace(/\D/g, '');
+                    const normName = `${worker.firstName} ${worker.lastName}`.trim().toLowerCase();
+                    const moduleDeliveries = (preventionControlsGlobalState?.eppDeliveries || []).filter(d => {
+                      const dDoc = (d.workerDocId || '').replace(/\D/g, '');
+                      const dName = (d.workerName || '').trim().toLowerCase();
+                      return (normDoc && dDoc === normDoc) || (normName && dName === normName);
+                    });
+
+                    if (moduleDeliveries.length === 0 && worker.eppDeliveries.length === 0) {
+                      return <p className="text-slate-600 text-xs italic">No hay entregas registradas.</p>;
+                    }
+
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {moduleDeliveries.map(del => (
+                          <div key={del.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-teal-800">{del.consecutive}</span>
+                              <span className="text-slate-500 font-mono text-[10px]">{del.deliveryDate}</span>
+                            </div>
+                            <div className="space-y-0.5">
+                              {del.itemsDelivered.map((it, idx) => (
+                                <div key={idx} className="font-semibold text-slate-900 flex justify-between gap-2">
+                                  <span>{it.eppName}</span>
+                                  <span className="text-orange-700 font-mono shrink-0">
+                                    x{it.quantity}{it.size ? ` • Talla ${it.size}` : ''}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
+                              <div className="flex items-center gap-1.5">
+                                {del.workerSignatureDataUrl ? (
+                                  <img
+                                    src={del.workerSignatureDataUrl}
+                                    alt="Firma"
+                                    className="h-6 w-14 object-contain bg-white border border-slate-200 rounded px-0.5"
+                                  />
+                                ) : null}
+                                <span className="text-emerald-700 font-semibold text-[10px]">
+                                  Firma: ✓
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => exportEppDeliveryReceiptPdf(del, organization)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-teal-300 text-teal-800 hover:bg-teal-50 font-bold text-[10px] cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>PDF</span>
+                              </button>
+                            </div>
                           </div>
-                          <div className="text-slate-600 text-[10px] mt-0.5 flex justify-between">
-                            <span>Fecha: {epp.date} ({epp.deliveryReason})</span>
-                            <span className="text-emerald-700">Firma: {epp.signedReceipt ? '✓' : 'Pendiente'}</span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                        ))}
+                        {moduleDeliveries.length === 0 &&
+                          worker.eppDeliveries.map(epp => (
+                            <div key={epp.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
+                              <div className="font-semibold text-slate-900 flex justify-between">
+                                <span>{epp.elementName}</span>
+                                <span className="text-orange-700 font-mono">
+                                  x{epp.quantity}{epp.size ? ` • Talla ${epp.size}` : ''}
+                                </span>
+                              </div>
+                              <div className="text-slate-600 text-[10px] mt-0.5 flex justify-between">
+                                <span>Fecha: {epp.date} ({epp.deliveryReason})</span>
+                                <span className="text-emerald-700">Firma: {epp.signedReceipt ? '✓' : 'Pendiente'}</span>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Comités y Designaciones (COPASST, Vigía, Convivencia, Brigada) */}

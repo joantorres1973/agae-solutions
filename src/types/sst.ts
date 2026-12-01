@@ -1,6 +1,6 @@
 export type SstStandardCycle = 'PLANEAR' | 'HACER' | 'VERIFICAR' | 'ACTUAR';
 
-export type SstStandardStatus = 'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA_JUSTIFICADO' | 'EN_PROCESO';
+export type SstStandardStatus = 'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA_JUSTIFICADO' | 'EN_PROCESO' | 'NO_EVALUADO';
 
 export interface SstStandardDefinition {
   id: string;
@@ -16,6 +16,13 @@ export interface SstStandardDefinition {
   applicableIn7: boolean;
   applicableIn21: boolean;
   applicableIn60: boolean;
+  applicableIn3?: boolean;
+  applicableArticle?: 'ART_3' | 'ART_7' | 'ART_8' | 'ART_9' | 'ART_15' | 'ART_16';
+  normativeArticleLabel?: string; // e.g. "Artículo 3", "Artículo 7", "Artículo 9", "Artículo 16"
+  normativeReference?: string; // e.g. "Resolución 0312 de 2019, Artículo 3"
+  officialStandardName?: string; // Denominación textual exacta de la Resolución 0312
+  isOfficialNumeral?: boolean; // true solo para Art. 16 (1.1.1 a 7.1.4 de la Tabla de Valores Art. 27)
+  processId?: 'PROC_1_ORGANIZACION' | 'PROC_2_PLANIFICACION' | 'PROC_3_MEDICINA' | 'PROC_4_PELIGROS' | 'PROC_5_CONDICIONES' | 'PROC_6_INCIDENTES' | 'PROC_7_FORMACION' | 'PROC_8_MEJORA';
   modeOfVerification: string; // Modo de verificación según Res. 0312
   status: SstStandardStatus;
   evidenceIds: string[];
@@ -38,8 +45,15 @@ export interface SstResponsibleProfile {
   acceptanceDate: string;
   isFormallyAssigned: boolean;
   hvEvidenceId?: string;
+  hvFileName?: string;
+  hvFileUrl?: string;
   licenseEvidenceId?: string;
+  licenseFileName?: string;
+  licenseFileUrl?: string;
   courseEvidenceId?: string;
+  courseFileName?: string;
+  courseFileUrl?: string;
+  assignmentLetterEvidenceId?: string;
   letterSignedAt?: string;
   signedByManager: boolean;
   signedByResponsible: boolean;
@@ -57,6 +71,17 @@ export type BudgetResourceCategory =
   | 'MEDICO' 
   | 'EPP' 
   | 'EMERGENCIAS';
+
+export interface BudgetItemExecution {
+  id: string;
+  date: string;
+  amount: number;
+  description: string;
+  invoiceNumber?: string;
+  evidenceName?: string;
+  registeredBy: string;
+  role: string;
+}
 
 export interface SstBudgetItem {
   id: string;
@@ -77,6 +102,7 @@ export interface SstBudgetItem {
   observationComment?: string;
   observationResolved?: boolean; // Marcado como subsanado/corregido
   resolvedAt?: string;
+  executions?: BudgetItemExecution[];
 }
 
 export interface BudgetApprovalHistory {
@@ -107,12 +133,35 @@ export interface CopasstBudgetReview {
   timestamp: string;
 }
 
+export interface ArchivedBudgetVersion {
+  id: string;
+  version: number;
+  fiscalYear: number;
+  archivedAt: string;
+  archivedBy: string;
+  reason?: string;
+  totalPlanned: number;
+  totalExecuted: number;
+  items: SstBudgetItem[];
+  signatures: {
+    manager?: DigitalSignatureInfo;
+    financial?: DigitalSignatureInfo;
+    sstLeader?: DigitalSignatureInfo;
+  };
+  copasstReviews: CopasstBudgetReview[];
+}
+
 export interface SstBudgetState {
   fiscalYear: number;
+  version?: number;
   status: 'BORRADOR' | 'EN_REVISION' | 'APROBADO_GERENCIA' | 'RECHAZADO';
+  requiresFinancialReview?: boolean;
   approvalDate?: string;
   approvedBy?: string;
   approvalNotes?: string;
+  reopenReason?: string;
+  reopenedBy?: string;
+  reopenedAt?: string;
   financialRoleTitle: string; // 'Director Financiero' | 'Contador Público' | 'Director Administrativo y Financiero'
   financialOfficerName: string;
   financialOfficerDoc: string;
@@ -123,6 +172,8 @@ export interface SstBudgetState {
   };
   copasstReviews: CopasstBudgetReview[];
   history: BudgetApprovalHistory[];
+  archivedVersions?: ArchivedBudgetVersion[];
 }
 
 export type SimulatedRole = 'GERENCIA' | 'LIDER_SST' | 'DIRECTOR_FINANCIERO' | 'AUDITOR_COPASST';
+

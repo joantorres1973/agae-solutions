@@ -170,7 +170,7 @@ export const initialPons: EmergencyOperationProcedure[] = [
     code: 'PON-SIS-001',
     title: 'Procedimiento Operativo Normalizado para Evacuación ante Movimientos Sísmicos',
     threatRef: 'AMN-NAT-01',
-    version: '3.0',
+    version: 'V001',
     approvedDate: '2026-01-20',
     steps: [
       {
@@ -222,7 +222,7 @@ export const initialPons: EmergencyOperationProcedure[] = [
     code: 'PON-INC-002',
     title: 'Procedimiento Operativo Normalizado para Control de Conflagraciones e Incendios',
     threatRef: 'AMN-TEC-02',
-    version: '3.0',
+    version: 'V001',
     approvedDate: '2026-01-20',
     steps: [
       {
@@ -273,7 +273,7 @@ export const initialPons: EmergencyOperationProcedure[] = [
     code: 'PON-QUI-003',
     title: 'Procedimiento Operativo Normalizado para Fugas de Gas y Derrames Químicos',
     threatRef: 'AMN-TEC-03',
-    version: '2.0',
+    version: 'V001',
     approvedDate: '2026-01-22',
     steps: [
       {
@@ -350,10 +350,10 @@ export const initialEvacuationPlans: EvacuationRoutePlan[] = [
 export const initialBrigadeMembers: BrigadeMember[] = [
   {
     id: 'brg-001',
-    workerIdRef: 'w-002',
-    fullName: 'Javier Ramírez Ochoa',
-    docNumber: 'CC 77.140.230',
-    corporateRole: 'Supervisor de Logística y Despachos',
+    workerIdRef: 'wrk-001',
+    fullName: 'Marcela Rincón Ortiz',
+    docNumber: 'CC 1.020.784.952',
+    corporateRole: 'Líder HSEQ & Coordinadora SG-SST',
     brigadeRole: 'JEFE_DE_BRIGADA',
     headquarters: 'Sede Principal Cali',
     shift: 'DIURNO',
@@ -377,10 +377,10 @@ export const initialBrigadeMembers: BrigadeMember[] = [
   },
   {
     id: 'brg-002',
-    workerIdRef: 'w-005',
-    fullName: 'Diana Marcela Torres',
-    docNumber: 'CC 52.890.114',
-    corporateRole: 'Operadora de Montacargas',
+    workerIdRef: 'wrk-005',
+    fullName: 'Mariana Restrepo Morales',
+    docNumber: 'CC 1.036.920.145',
+    corporateRole: 'Analista de Gestión Ambiental y Huella de Carbono',
     brigadeRole: 'LIDER_PRIMEROS_AUXILIOS',
     headquarters: 'Sede Principal Cali',
     shift: 'DIURNO',
@@ -403,10 +403,10 @@ export const initialBrigadeMembers: BrigadeMember[] = [
   },
   {
     id: 'brg-003',
-    workerIdRef: 'w-007',
-    fullName: 'Carlos Eduardo Ramírez',
-    docNumber: 'CC 79.912.445',
-    corporateRole: 'Mecánico de Mantenimiento Pesado',
+    workerIdRef: 'wrk-003',
+    fullName: 'Andrés Felipe Gómez Restrepo',
+    docNumber: 'CC 1.018.993.411',
+    corporateRole: 'Supervisor de Operaciones y Mantenimiento de Bodega',
     brigadeRole: 'LIDER_CONTRAINCENDIOS',
     headquarters: 'Sede Principal Cali',
     shift: 'ROTATIVO',
@@ -429,10 +429,10 @@ export const initialBrigadeMembers: BrigadeMember[] = [
   },
   {
     id: 'brg-004',
-    workerIdRef: 'w-010',
-    fullName: 'Víctor Hugo Salamanca',
-    docNumber: 'CC 80.334.890',
-    corporateRole: 'Conductor de Tractocamión',
+    workerIdRef: 'wrk-002',
+    fullName: 'Carlos Mario Mendoza Beltrán',
+    docNumber: 'CC 71.284.912',
+    corporateRole: 'Conductor de Carga Pesada - Tractocamión',
     brigadeRole: 'LIDER_EVACUACION_Y_RESCATE',
     headquarters: 'Sede Principal Cali',
     shift: 'ROTATIVO',
@@ -455,10 +455,10 @@ export const initialBrigadeMembers: BrigadeMember[] = [
   },
   {
     id: 'brg-005',
-    workerIdRef: 'w-012',
-    fullName: 'Andrés Felipe Gómez',
-    docNumber: 'CC 16.780.445',
-    corporateRole: 'Auxiliar de Bodega',
+    workerIdRef: 'wrk-006',
+    fullName: 'Carlos Alberto Mendoza Gutiérrez',
+    docNumber: 'CC 79.654.321',
+    corporateRole: 'Director de Operaciones Logísticas y Transporte',
     brigadeRole: 'BRIGADISTA_OPERATIVO',
     headquarters: 'Sede Principal Cali',
     shift: 'DIURNO',
@@ -479,10 +479,10 @@ export const initialBrigadeMembers: BrigadeMember[] = [
   },
   {
     id: 'brg-006',
-    workerIdRef: 'w-015',
-    fullName: 'Julián Andrés Perea',
-    docNumber: 'CC 14.890.112',
-    corporateRole: 'Auxiliar de Bodega y Despachos',
+    workerIdRef: 'wrk-004',
+    fullName: 'Fernando Ortiz Salazar',
+    docNumber: 'CC 79.845.120',
+    corporateRole: 'Gerente General & Representante Legal',
     brigadeRole: 'BRIGADISTA_OPERATIVO',
     headquarters: 'Sede Principal Cali',
     shift: 'DIURNO',
@@ -567,7 +567,7 @@ export const initialEmergencyResources: EmergencyResourceItem[] = [
     nextInspectionDueDate: '2026-03-18',
     expiryOrHydrotestDate: '2026-12-10',
     operationalStatus: 'OPERATIVO_CONFORME',
-    responsibleInspector: 'Carlos Eduardo Ramírez (Líder Contraincendios)'
+    responsibleInspector: 'Andrés Felipe Gómez Restrepo (Líder Contraincendios)'
   },
   {
     id: 'res-003',
@@ -580,7 +580,7 @@ export const initialEmergencyResources: EmergencyResourceItem[] = [
     nextInspectionDueDate: '2026-03-18',
     expiryOrHydrotestDate: '2026-10-30',
     operationalStatus: 'OPERATIVO_CONFORME',
-    responsibleInspector: 'Carlos Eduardo Ramírez (Líder Contraincendios)'
+    responsibleInspector: 'Andrés Felipe Gómez Restrepo (Líder Contraincendios)'
   },
   {
     id: 'res-004',
@@ -593,7 +593,7 @@ export const initialEmergencyResources: EmergencyResourceItem[] = [
     nextInspectionDueDate: '2026-03-20',
     expiryOrHydrotestDate: '2027-01-30',
     operationalStatus: 'OPERATIVO_CONFORME',
-    responsibleInspector: 'Diana Marcela Torres (Líder Primeros Auxilios)'
+    responsibleInspector: 'Mariana Restrepo Morales (Líder Primeros Auxilios)'
   },
   {
     id: 'res-005',
@@ -606,7 +606,7 @@ export const initialEmergencyResources: EmergencyResourceItem[] = [
     nextInspectionDueDate: '2026-03-20',
     expiryOrHydrotestDate: '2028-05-15',
     operationalStatus: 'OPERATIVO_CONFORME',
-    responsibleInspector: 'Diana Marcela Torres (Líder Primeros Auxilios)'
+    responsibleInspector: 'Mariana Restrepo Morales (Líder Primeros Auxilios)'
   },
   {
     id: 'res-006',
@@ -663,7 +663,7 @@ export const initialEmergencyDrills: EmergencyDrillRecord[] = [
       'Reforzar la inducción de 2 minutos sobre emergencias a todo visitante en la garita de portería.'
     ],
     linkedAcpmId: 'ACPM-2025-084',
-    copasstObserverName: 'Javier Ramírez Ochoa (Presidente COPASST)',
+    copasstObserverName: 'Andrés Felipe Gómez Restrepo (COPASST)',
     sstLeaderName: 'Ing. Carlos Mendoza Vélez (Líder SG-SST)',
     externalObserverAgency: 'Defensa Civil Colombiana / Asesor ARL Positiva',
     evaluationReportUrl: 'https://storage.agaesolutions.com/sst/simulacros/INFORME_SIM_2025_NACIONAL.pdf',
@@ -677,7 +677,7 @@ export const initialEmergencyDrills: EmergencyDrillRecord[] = [
 export const initialEmergencyProcedure: EmergencyManagementProcedure = {
   code: 'PR-SGSST-EME-001',
   title: 'Procedimiento Oficial para la Prevención, Preparación y Respuesta ante Emergencias, Organización de Brigadas y Evaluación de Simulacros',
-  version: '3.0',
+  version: 'V001',
   approvalDate: '2026-01-20',
   sections: [
     {

@@ -88,10 +88,10 @@ export const CommercialProposalModal: React.FC<CommercialProposalModalProps> = (
               <h3 className="text-base font-black text-slate-900">{proposal.clientName}</h3>
               <p className="text-slate-600 mt-0.5">NIT: {proposal.clientNit}</p>
               <p className="text-slate-600">
-                {characterization.identification.ciudad}, {characterization.identification.departamento} • CIIU {characterization.identification.codigoCiiu}
+                {characterization.identification.ciudad}{characterization.identification.departamento ? `, ${characterization.identification.departamento}` : ''} • CIIU {characterization.identification.codigoCiiu} {characterization.identification.actividadEconomicaPrincipal ? `(${characterization.identification.actividadEconomicaPrincipal})` : ''}
               </p>
               <p className="text-slate-600 mt-1">
-                Contacto: {characterization.identification.representanteLegal} ({characterization.identification.emailContacto})
+                Contacto: {characterization.identification.representanteLegal || 'Líder HSEQ'} ({characterization.identification.emailContacto})
               </p>
             </div>
 
@@ -136,7 +136,7 @@ export const CommercialProposalModal: React.FC<CommercialProposalModalProps> = (
                   {characterization.calculatedSstStandards} Estándares Mínimos
                 </p>
                 <p className="text-[10px] text-slate-600 mt-1">
-                  Riesgo ARL {characterization.sst.claseRiesgoArl} con {characterization.highRisk.trabajoAlturas ? 'Alturas' : 'Sin alturas'} y {characterization.highRisk.manejoSustanciasQuimicas ? 'Químicos SGA' : 'Sin químicos'}.
+                  Riesgo ARL {characterization.sst.claseRiesgoArl || characterization.identification.claseRiesgoArl || 'I'} con {characterization.highRisk.trabajoAlturas ? 'Alturas' : 'Sin alturas'} y {characterization.highRisk.manejoSustanciasQuimicas ? 'Químicos SGA' : 'Sin químicos'}.
                 </p>
               </div>
 
@@ -147,7 +147,7 @@ export const CommercialProposalModal: React.FC<CommercialProposalModalProps> = (
                 </p>
                 <p className="text-[10px] text-slate-600 mt-1">
                   {characterization.pesv.utilizaVehiculosParaActividades 
-                    ? `Flota de ${characterization.pesv.detallesPesv?.numeroVehiculosTotal || 0} vehículos y ${characterization.pesv.detallesPesv?.numeroConductoresTotal || 0} conductores.`
+                    ? `Flota de ${characterization.pesv.numeroVehiculosTotal ?? characterization.pesv.detallesPesv?.numeroVehiculosTotal ?? 0} vehículos y ${characterization.pesv.numeroConductoresTotal ?? characterization.pesv.detallesPesv?.numeroConductoresTotal ?? 0} conductores.`
                     : 'Sin vehículos en operación.'}
                 </p>
               </div>

@@ -44,6 +44,8 @@ export interface InvestigationTeamMember {
   signatureSigned: boolean;
   signedAt?: string;
   signatureToken?: string;
+  signatureDataUrl?: string;
+  signatureMode?: 'DIGITAL_BOARD' | 'PHYSICAL_PRINT';
 }
 
 export interface InvestigationActionItem {
@@ -53,12 +55,136 @@ export interface InvestigationActionItem {
   responsibleName: string;
   targetDate: string;
   status: 'PENDIENTE' | 'EN_EJECUCION' | 'IMPLEMENTADO' | 'VERIFICADO';
+  relatedCause?: string;
+  resources?: string;
+  evidenceNote?: string;
+  effectivenessVerified?: boolean;
+  effectivenessNotes?: string;
+  linkedAcpmCode?: string;
+}
+
+export type AtelInvestigationStatus =
+  | 'PENDIENTE_INVESTIGACION'
+  | 'EN_INVESTIGACION'
+  | 'INVESTIGACION_FINALIZADA'
+  | 'ACCIONES_PENDIENTES'
+  | 'EN_VERIFICACION_EFICACIA'
+  | 'CASO_CERRADO'
+  | 'PENDIENTE'
+  | 'EN_CURSO'
+  | 'INVESTIGADO_CERRADO';
+
+export interface InvestigationEvidenceItem {
+  id: string;
+  name: string;
+  type: 'FOTOGRAFIA' | 'DOCUMENTO_PDF' | 'TESTIMONIO' | 'INSPECCION' | 'OTRO';
+  url: string; // Base64 data URL or link
+  uploadedAt: string;
+  uploadedBy: string;
+  fileSize?: string;
+  notes?: string;
+}
+
+export interface InvestigationWitnessStatement {
+  id: string;
+  witnessName: string;
+  position: string;
+  phone?: string;
+  interviewDate: string;
+  statement: string;
+}
+
+export interface InvestigationInspectionItem {
+  id: string;
+  date: string;
+  inspectorName: string;
+  findings: string;
+  correctiveNotes?: string;
+}
+
+export interface InvestigationChangeLogItem {
+  id: string;
+  date: string;
+  user: string;
+  action: string;
+  details: string;
+}
+
+export interface WorkerLearnedLesson {
+  description: string;
+  workerCommitment?: string;
+  completionDate?: string;
+  evidenceUrl?: string;
+  evidenceFileName?: string;
+  evidenceFileSize?: string;
+}
+
+export type AtelInterviewFactClassification =
+  | 'HECHO_COMPROBADO'
+  | 'TESTIMONIO'
+  | 'INFORMACION_DOCUMENTAL'
+  | 'HIPOTESIS';
+
+export type AtelInterviewDimension =
+  | 'ACTIVIDAD_TAREA'
+  | 'SECUENCIA_PREVIA'
+  | 'EQUIPOS_AGENTE'
+  | 'CONDICIONES_ENTORNO'
+  | 'TESTIGOS_VERSIONES'
+  | 'PROCEDIMIENTOS_CONTROLES'
+  | 'ACTUACION_POSTERIOR';
+
+export interface AtelInterviewEntry {
+  id: string;
+  dimension: AtelInterviewDimension;
+  dimensionLabel: string;
+  question: string;
+  adaptiveContextHint?: string;
+  answer: string;
+  classification: AtelInterviewFactClassification;
+  informationSource: string;
+  sourceDetail?: string;
+  linkedEvidenceId?: string;
+  linkedAntecedentRef?: string;
+  validatedByInvestigator: boolean;
+  answeredBy?: string;
+  answeredAt: string;
+  participantRole?: 'ACCIDENTADO' | 'TESTIGO' | 'JEFE_INMEDIATO' | 'OTRO';
+  participantName?: string;
+  audioUrl?: string;
+  audioAuthorized?: boolean;
+  isTranscriptValidated?: boolean;
+}
+
+export interface AtelInterviewReconstructionItem {
+  id: string;
+  order: number;
+  timeOrPhase: string;
+  description: string;
+  classification: AtelInterviewFactClassification;
+  informationSource: string;
+  sourceRef?: string;
+  verified: boolean;
+}
+
+export interface AtelAiInterviewSession {
+  startedAt: string;
+  updatedAt: string;
+  entries: AtelInterviewEntry[];
+  chronologicalReconstruction: AtelInterviewReconstructionItem[];
+  consolidatedNarrative: string;
+  citedAntecedentCodes: string[];
+  reconstructionValidated: boolean;
+  validatedBy?: string;
+  validatedAt?: string;
 }
 
 export interface InvestigationRes1401Details {
   investigationCode: string; // e.g. "INV-1401-2026-001"
   investigationDate: string;
+  startDate?: string;
   isWithin15CalendarDays: boolean;
+  leadInvestigator?: string;
   team: {
     immediateSupervisor: InvestigationTeamMember;
     sstLeader: InvestigationTeamMember;
@@ -67,6 +193,12 @@ export interface InvestigationRes1401Details {
   };
   methodology: 'ARBOL_DE_CAUSAS' | 'ISHIKAWA_ESPINA_PESCADO' | '5_PORQUES';
   chronologicalEventSequence: string[];
+  expandedNarrative?: string;
+  witnessStatements?: InvestigationWitnessStatement[];
+  inspections?: InvestigationInspectionItem[];
+  evidences?: InvestigationEvidenceItem[];
+  investigatorNotes?: string;
+  aiInterviewSession?: AtelAiInterviewSession;
   immediateCauses: {
     unsafeActs: string[];
     unsafeConditions: string[];
@@ -75,6 +207,7 @@ export interface InvestigationRes1401Details {
     personalFactors: string[];
     jobFactors: string[];
   };
+  managementControlFailures?: string[];
   ishikawaAnalysis?: {
     manpower: string[];
     machinery: string[];
@@ -84,11 +217,29 @@ export interface InvestigationRes1401Details {
     measurement: string[];
   };
   whysAnalysis?: { question: string; answer: string }[];
+  causalSuggestions?: Array<{
+    id: string;
+    category: 'ACTO_SUBESTANDAR' | 'CONDICION_SUBESTANDAR' | 'FACTOR_PERSONAL' | 'FACTOR_TRABAJO';
+    description: string;
+    justification: string;
+    linkedEvidence: string;
+    status: 'PROPUESTA' | 'ACEPTADA' | 'EDITADA' | 'DESCARTADA';
+  }>;
   rootCauseSummary: string;
+  conclusions?: string;
+  workerLearnedLesson?: WorkerLearnedLesson;
+  workerParticipationNote?: string;
+  socializationEvidenceName?: string;
+  socializationEvidenceUrl?: string;
+  reportVersion?: string;
   actionPlan: InvestigationActionItem[];
   transmittedToArl: boolean;
   arlTransmissionDate?: string;
   arlFilingReference?: string;
+  validatorName?: string;
+  validatorRole?: string;
+  finalizedAt?: string;
+  changeLog?: InvestigationChangeLogItem[];
   closureStatus: 'ABIERTA' | 'EN_IMPLEMENTACION' | 'CERRADA_EFECTIVA';
 }
 
@@ -102,15 +253,27 @@ export interface AtelRecord {
   documentNumber: string;
   position: string;
   area: string;
+  siteName?: string;
   eventDate: string;
   furatNumber: string;
   reportStatus: 'RADICADO_A_TIEMPO' | 'RADICADO_EXTEMPORANEO' | 'PENDIENTE_RADICAR';
-  investigationStatus: 'PENDIENTE' | 'EN_CURSO' | 'INVESTIGADO_CERRADO';
+  investigationStatus: AtelInvestigationStatus;
   daysOfDisability: number;
   furatDetails: FuratFurelDetails;
   investigation?: InvestigationRes1401Details;
   linkedAcpmId?: string;
   repositoryDocId?: string;
+  qrReportId?: string;
+  qrReportCode?: string;
+  // ARL / EPS external filing fields
+  arlFilingNumber?: string;
+  arlFilingDate?: string;
+  arlSupportFileUrl?: string;
+  arlSupportFileName?: string;
+  epsFilingNumber?: string;
+  epsFilingDate?: string;
+  epsSupportFileUrl?: string;
+  reportSyncHistory?: { date: string; summary: string }[];
 }
 
 export interface AtelMonthlyStatistic {

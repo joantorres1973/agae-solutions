@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '@/lib/store';
+import { UniversalSignatureModal } from '@/components/common/UniversalSignatureModal';
 import {
   UserCheck,
   FileText,
@@ -10,20 +11,80 @@ import {
   Printer,
   Shield,
   Award,
-  Calendar,
   X,
   Building,
   Check,
   Paperclip,
-  Users
+  Users,
+  Eye,
+  Trash2,
+  RefreshCw,
+  Clock
 } from 'lucide-react';
 import { SstResponsibleProfile } from '@/types/sst';
 import { MasterWorker } from '@/types/worker';
 import { WorkerSelector } from '@/components/workers/WorkerSelector';
+import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
+import { uploadEvidenceToServerIfAvailable } from '@/lib/cloud-tenant-sync';
 
 interface SstResponsibleModalProps {
   isOpen: boolean;
   onClose: () => void;
+}
+
+const DEMO_EVIDENCE_IDS = new Set([
+  'evi-hv-resp-01',
+  'evi-lic-resp-01',
+  'evi-curso50-resp-01'
+]);
+
+function sanitizeProfileForForm(
+  profile: SstResponsibleProfile,
+  isCleanClientEnvironment: boolean
+): SstResponsibleProfile {
+  if (!isCleanClientEnvironment) return { ...profile };
+
+  const isDemoHv = !profile.hvEvidenceId || DEMO_EVIDENCE_IDS.has(profile.hvEvidenceId);
+  const isDemoLic = !profile.licenseEvidenceId || DEMO_EVIDENCE_IDS.has(profile.licenseEvidenceId);
+  const isDemoCourse = !profile.courseEvidenceId || DEMO_EVIDENCE_IDS.has(profile.courseEvidenceId);
+
+  return {
+    ...profile,
+    fullName:
+      profile.fullName === 'Pendiente de Designación por Gerencia' ||
+      profile.fullName === 'Ing. Carlos Andrés Mendoza'
+        ? ''
+        : profile.fullName || '',
+    docNumber: profile.docNumber === '80.123.456' ? '' : profile.docNumber || '',
+    profession:
+      profile.profession === 'Profesional / Especialista SST' ||
+      profile.profession === 'Ingeniero Industrial - Esp. en Higiene y Seguridad Industrial'
+        ? ''
+        : profile.profession || '',
+    licenseNumber:
+      profile.licenseNumber === 'Pendiente de Designación' ||
+      profile.licenseNumber === 'RES-14589-2021'
+        ? ''
+        : profile.licenseNumber || '',
+    licenseExpDate: profile.licenseExpDate === '2031-08-15' ? '' : profile.licenseExpDate || '',
+    course50hDate: profile.course50hDate === '2023-06-10' ? '' : profile.course50hDate || '',
+    course20hDate: profile.course20hDate === '2026-02-14' ? '' : profile.course20hDate || '',
+    courseEntity:
+      profile.courseEntity === 'Servicio Nacional de Aprendizaje (SENA) / ARL Sura'
+        ? ''
+        : profile.courseEntity || '',
+    managerDocNumber:
+      profile.managerDocNumber === '79.456.123 de Bogotá' ? '' : profile.managerDocNumber || '',
+    hvEvidenceId: isDemoHv ? undefined : profile.hvEvidenceId,
+    hvFileName: isDemoHv ? undefined : profile.hvFileName,
+    hvFileUrl: isDemoHv ? undefined : profile.hvFileUrl,
+    licenseEvidenceId: isDemoLic ? undefined : profile.licenseEvidenceId,
+    licenseFileName: isDemoLic ? undefined : profile.licenseFileName,
+    licenseFileUrl: isDemoLic ? undefined : profile.licenseFileUrl,
+    courseEvidenceId: isDemoCourse ? undefined : profile.courseEvidenceId,
+    courseFileName: isDemoCourse ? undefined : profile.courseFileName,
+    courseFileUrl: isDemoCourse ? undefined : profile.courseFileUrl
+  };
 }
 
 export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen, onClose }) => {
@@ -31,14 +92,44 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
     organization,
     sstResponsible,
     updateSstResponsible,
+    evidences,
     addEvidence,
+    attachEvidenceToStandard,
     updateStandardStatus,
+    isCleanClientEnvironment,
     showNotification
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'PROFILE' | 'LETTER'>('PROFILE');
-  const [formData, setFormData] = useState<SstResponsibleProfile>({ ...sstResponsible });
+  const [formData, setFormData] = useState<SstResponsibleProfile>(() =>
+    sanitizeProfileForForm(sstResponsible, isCleanClientEnvironment)
+  );
   const [isSigning, setIsSigning] = useState(false);
+  const [isLetterSignModalOpen, setIsLetterSignModalOpen] = useState(false);
+  const [uploadingDocType, setUploadingDocType] = useState<'HV' | 'LICENCIA' | 'CURSO50' | null>(null);
+  const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
+
+  const hvInputRef = useRef<HTMLInputElement | null>(null);
+  const licInputRef = useRef<HTMLInputElement | null>(null);
+  const courseInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setFormData(sanitizeProfileForForm(sstResponsible, isCleanClientEnvironment));
+      setShowSavedConfirmation(false);
+      try {
+        const raw = sessionStorage.getItem('agae_doc_deeplink');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.ts && Date.now() - parsed.ts < 10000 && (parsed.code === 'FT-SGSST-GEN-001' || parsed.subView === 'LETTER')) {
+            setActiveTab('LETTER');
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [isOpen, sstResponsible, isCleanClientEnvironment]);
 
   const handleSelectMasterWorker = (w: MasterWorker | null) => {
     if (!w) return;
@@ -67,91 +158,259 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
-    updateSstResponsible(formData);
-    showNotification('Información del Responsable del SG-SST actualizada exitosamente');
+    const updatedProfile: SstResponsibleProfile = {
+      ...formData,
+      appointmentDate: formData.appointmentDate || new Date().toISOString().split('T')[0]
+    };
+    setFormData(updatedProfile);
+    updateSstResponsible(updatedProfile);
+    setShowSavedConfirmation(true);
+    setTimeout(() => {
+      setShowSavedConfirmation(false);
+    }, 3500);
+    showNotification('¡Cambios guardados con éxito! Información del Responsable del SG-SST actualizada.', 'success');
   };
 
-  const handleSimulateFileUpload = (type: 'HV' | 'LICENCIA' | 'CURSO50') => {
-    const titles = {
-      HV: `Hoja de Vida Actualizada - ${formData.fullName}`,
-      LICENCIA: `Licencia de SST ${formData.licenseNumber} - ${formData.fullName}`,
-      CURSO50: `Certificado Curso 50 Horas / 20 Horas SST - ${formData.fullName}`
-    };
+  const handleRealFileUpload = async (
+    type: 'HV' | 'LICENCIA' | 'CURSO50',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
 
-    const filenames = {
-      HV: `HV_${formData.fullName.replace(/\s+/g, '_')}_2026.pdf`,
-      LICENCIA: `Licencia_SST_${formData.licenseNumber}.pdf`,
-      CURSO50: `Certificado_50h_${formData.docNumber}.pdf`
-    };
-
-    const newEvidence = addEvidence({
-      title: titles[type],
-      fileType: 'CERTIFICATE',
-      fileName: filenames[type],
-      fileSize: '1.8 MB',
-      uploadedBy: formData.fullName,
-      url: 'https://images.unsplash.com/photo-1586281380349-632531db7ed4?auto=format&fit=crop&w=800&q=80',
-      tags: ['SST', 'ESTANDAR_1.1.1', 'RESPONSABLE', type]
-    });
-
-    const fieldMap: Record<'HV' | 'LICENCIA' | 'CURSO50', keyof SstResponsibleProfile> = {
-      HV: 'hvEvidenceId',
-      LICENCIA: 'licenseEvidenceId',
-      CURSO50: 'courseEvidenceId'
-    };
-
-    const updated = { ...formData, [fieldMap[type]]: newEvidence.id };
-    setFormData(updated);
-    updateSstResponsible(updated);
-
-    if (type === 'CURSO50') {
-      updateStandardStatus('std-1.2.3', 'CUMPLE', `Certificado Curso 50h/20h cargado por el Líder SST (${formData.fullName}). Articulado con Estándar 1.1.1.`);
+    const maxBytes = 12 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showNotification('El archivo supera el límite permitido de 12 MB.', 'warning');
+      return;
     }
 
-    showNotification(`Soporte de ${type} cargado y registrado en el Motor de Evidencias.`);
-  };
+    setUploadingDocType(type);
 
-  const handleSignLetter = () => {
-    setIsSigning(true);
-    setTimeout(() => {
-      const now = new Date().toISOString().replace('T', ' ').substring(0, 16);
+    try {
+      const dataUrl: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo seleccionado'));
+        reader.readAsDataURL(file);
+      });
+
+      const responsibleLabel = formData.fullName?.trim() || 'Responsable SG-SST';
+      const titles: Record<'HV' | 'LICENCIA' | 'CURSO50', string> = {
+        HV: `Hoja de Vida Responsable SG-SST - ${responsibleLabel}`,
+        LICENCIA: `Licencia de SST ${formData.licenseNumber || 'Vigente'} - ${responsibleLabel}`,
+        CURSO50: `Certificado Curso Virtual 50h / 20h SST - ${responsibleLabel}`
+      };
+
+      const finalUrl = await uploadEvidenceToServerIfAvailable(file.name, dataUrl);
+      const sizeStr =
+        file.size >= 1024 * 1024
+          ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+          : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+      const isImage = file.type.startsWith('image/');
+      const newEvidence = addEvidence({
+        title: titles[type],
+        fileType: isImage ? 'IMAGE' : type === 'CURSO50' ? 'CERTIFICATE' : 'DOCUMENT',
+        fileName: file.name,
+        fileSize: sizeStr,
+        uploadedBy: responsibleLabel,
+        url: finalUrl,
+        tags: ['SST', type === 'CURSO50' ? 'ESTANDAR_1.2.3' : 'ESTANDAR_1.1.1', 'RESPONSABLE', type]
+      });
+
       const updated: SstResponsibleProfile = {
         ...formData,
-        signedByManager: true,
-        signedByResponsible: true,
-        letterSignedAt: now,
-        isFormallyAssigned: true
+        ...(type === 'HV'
+          ? {
+              hvEvidenceId: newEvidence.id,
+              hvFileName: file.name,
+              hvFileUrl: finalUrl
+            }
+          : type === 'LICENCIA'
+            ? {
+                licenseEvidenceId: newEvidence.id,
+                licenseFileName: file.name,
+                licenseFileUrl: finalUrl
+              }
+            : {
+                courseEvidenceId: newEvidence.id,
+                courseFileName: file.name,
+                courseFileUrl: finalUrl
+              })
       };
+
       setFormData(updated);
       updateSstResponsible(updated);
 
+      attachEvidenceToStandard('std-1.1.1', newEvidence.id);
+      if (type === 'CURSO50') {
+        attachEvidenceToStandard('std-1.2.3', newEvidence.id);
+        updateStandardStatus(
+          'std-1.2.3',
+          'CUMPLE',
+          `Certificado Curso 50h/20h (${file.name}) cargado y verificado para ${responsibleLabel}.`
+        );
+      }
+
+      showNotification(`Documento "${file.name}" cargado exitosamente y vinculado al estándar.`, 'success');
+    } catch {
+      showNotification('No fue posible procesar el documento seleccionado. Intenta nuevamente.', 'warning');
+    } finally {
+      setUploadingDocType(null);
+    }
+  };
+
+  const handleRemoveDocument = (type: 'HV' | 'LICENCIA' | 'CURSO50') => {
+    const updated: SstResponsibleProfile = {
+      ...formData,
+      ...(type === 'HV'
+        ? { hvEvidenceId: undefined, hvFileName: undefined, hvFileUrl: undefined }
+        : type === 'LICENCIA'
+          ? { licenseEvidenceId: undefined, licenseFileName: undefined, licenseFileUrl: undefined }
+          : { courseEvidenceId: undefined, courseFileName: undefined, courseFileUrl: undefined })
+    };
+    setFormData(updated);
+    updateSstResponsible(updated);
+    showNotification('Documento retirado. Puedes cargar un nuevo archivo cuando lo requieras.', 'info');
+  };
+
+  const handleOpenDocument = (url?: string, evidenceId?: string) => {
+    const resolvedUrl = url || evidences.find(ev => ev.id === evidenceId)?.url;
+    if (!resolvedUrl || resolvedUrl === '#') {
+      showNotification('No se encontró la vista previa del archivo. Por favor selecciónalo nuevamente desde tu equipo.', 'warning');
+      return;
+    }
+    const win = window.open();
+    if (win) {
+      if (resolvedUrl.startsWith('data:application/pdf')) {
+        win.document.write(
+          `<iframe src="${resolvedUrl}" style="width:100%;height:100vh;border:none;" title="Documento SST"></iframe>`
+        );
+      } else if (resolvedUrl.startsWith('data:image/')) {
+        win.document.write(
+          `<div style="display:flex;justify-content:center;align-items:center;min-height:100vh;background:#0f172a;margin:0;"><img src="${resolvedUrl}" style="max-width:95%;max-height:95vh;object-fit:contain;" /></div>`
+        );
+      } else {
+        win.location.href = resolvedUrl;
+      }
+    }
+  };
+
+  const handleSignLetter = () => {
+    if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
+      showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
+      setActiveTab('PROFILE');
+      return;
+    }
+    setIsSigning(true);
+    setTimeout(() => {
+      const now = new Date().toISOString().replace('T', ' ').substring(0, 16);
+      const todayIso = now.split(' ')[0];
+
       // Register official letter as an approved Evidence
-      addEvidence({
+      const letterEvidence = addEvidence({
         title: `Carta Oficial de Asignación Responsable SG-SST - ${formData.fullName}`,
         fileType: 'DOCUMENT',
-        fileName: `Carta_Asignacion_SST_${organization.nit.replace(/[^0-9]/g, '')}_2026.pdf`,
-        fileSize: '1.2 MB',
-        uploadedBy: formData.managerName,
-        url: 'https://images.unsplash.com/photo-1450133064473-71024230f91b?auto=format&fit=crop&w=800&q=80',
+        fileName: `Carta_Asignacion_SST_${organization.nit.replace(/[^0-9]/g, '') || 'Empresa'}_${todayIso}.pdf`,
+        fileSize: '340 KB',
+        uploadedBy: formData.managerName || 'Representante Legal',
+        url: '#',
         tags: ['SST', 'ESTANDAR_1.1.1', 'DEC_1072', 'ASIGNACION', 'LEGAL']
       });
 
-      // Update Standard 1.1.1 status to CUMPLE
-      updateStandardStatus('std-1.1.1', 'CUMPLE', `Carta de asignación formal firmada electrónicamente el ${now}`);
+      const updated: SstResponsibleProfile = {
+        ...formData,
+        appointmentDate: formData.appointmentDate || todayIso,
+        signedByManager: true,
+        signedByResponsible: true,
+        letterSignedAt: now,
+        isFormallyAssigned: true,
+        assignmentLetterEvidenceId: letterEvidence.id
+      };
+      setFormData(updated);
+      updateSstResponsible(updated);
+      attachEvidenceToStandard('std-1.1.1', letterEvidence.id);
+      updateStandardStatus(
+        'std-1.1.1',
+        'CUMPLE',
+        `Carta de asignación formal de ${formData.fullName} firmada electrónicamente el ${now}.`
+      );
 
       setIsSigning(false);
-      showNotification('¡Carta firmada exitosamente! Se registró como evidencia oficial del SG-SST y el Estándar 1.1.1 quedó en CUMPLE.');
-    }, 800);
+      showNotification('¡Carta firmada exitosamente! Se actualizó el cumplimiento en el Dashboard Principal e Indicadores SG-SST.');
+    }, 500);
   };
 
   const handlePrint = () => {
+    document.body.classList.add('printing-isolated-report');
     window.print();
+    const cleanup = () => {
+      document.body.classList.remove('printing-isolated-report');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    setTimeout(cleanup, 2000);
   };
+
+  const hasValidHv = Boolean(
+    formData.hvEvidenceId &&
+      (!isCleanClientEnvironment || !DEMO_EVIDENCE_IDS.has(formData.hvEvidenceId))
+  );
+  const hasValidLic = Boolean(
+    formData.licenseEvidenceId &&
+      (!isCleanClientEnvironment || !DEMO_EVIDENCE_IDS.has(formData.licenseEvidenceId))
+  );
+  const hasValidCourse = Boolean(
+    formData.courseEvidenceId &&
+      (!isCleanClientEnvironment || !DEMO_EVIDENCE_IDS.has(formData.courseEvidenceId))
+  );
+
+  const hvEvidenceObj = hasValidHv ? evidences.find(e => e.id === formData.hvEvidenceId) : undefined;
+  const licEvidenceObj = hasValidLic ? evidences.find(e => e.id === formData.licenseEvidenceId) : undefined;
+  const courseEvidenceObj = hasValidCourse ? evidences.find(e => e.id === formData.courseEvidenceId) : undefined;
+
+  const formattedLetterDate = (() => {
+    const raw = formData.appointmentDate || new Date().toISOString().split('T')[0];
+    const parts = raw.split('-');
+    if (parts.length === 3) {
+      const months = [
+        'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+        'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'
+      ];
+      const mIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+      return `${parseInt(parts[2], 10)} días del mes de ${months[mIdx]} de ${parts[0]}`;
+    }
+    return raw;
+  })();
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="bg-slate-50 border border-slate-300 rounded-2xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 print:max-h-none print:h-auto print:border-none print:shadow-none print:bg-white print:overflow-visible">
         
+        {/* Hidden Real File Inputs */}
+        <input
+          ref={hvInputRef}
+          type="file"
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+          className="hidden"
+          onChange={(e) => handleRealFileUpload('HV', e)}
+        />
+        <input
+          ref={licInputRef}
+          type="file"
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+          className="hidden"
+          onChange={(e) => handleRealFileUpload('LICENCIA', e)}
+        />
+        <input
+          ref={courseInputRef}
+          type="file"
+          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+          className="hidden"
+          onChange={(e) => handleRealFileUpload('CURSO50', e)}
+        />
+
         {/* Modal Header */}
         <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-white/80 shrink-0 print:hidden">
           <div className="flex items-center gap-3">
@@ -254,9 +513,9 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Nombre Completo del Responsable *</label>
                     <input
                       type="text"
-                      required
                       value={formData.fullName}
                       onChange={(e) => handleInputChange('fullName', e.target.value)}
+                      placeholder="Ej: Ing. María Fernanda López"
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500"
                     />
                   </div>
@@ -278,9 +537,9 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Número de Identificación *</label>
                     <input
                       type="text"
-                      required
                       value={formData.docNumber}
                       onChange={(e) => handleInputChange('docNumber', e.target.value)}
+                      placeholder="Ej: 1.020.456.789"
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500 font-mono"
                     />
                   </div>
@@ -305,6 +564,7 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                       type="text"
                       value={formData.profession}
                       onChange={(e) => handleInputChange('profession', e.target.value)}
+                      placeholder="Ej: Profesional en Seguridad y Salud en el Trabajo"
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500"
                     />
                   </div>
@@ -323,10 +583,9 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Número de Licencia de SST *</label>
                     <input
                       type="text"
-                      required
                       value={formData.licenseNumber}
                       onChange={(e) => handleInputChange('licenseNumber', e.target.value)}
-                      placeholder="Ej: LIC-SST-2023-08941"
+                      placeholder="Ej: RES-2024-08941"
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500 font-mono"
                     />
                   </div>
@@ -335,7 +594,6 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Vencimiento de Licencia *</label>
                     <input
                       type="date"
-                      required
                       value={formData.licenseExpDate}
                       onChange={(e) => handleInputChange('licenseExpDate', e.target.value)}
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500"
@@ -346,7 +604,6 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Fecha Curso 50 Horas SST *</label>
                     <input
                       type="date"
-                      required
                       value={formData.course50hDate}
                       onChange={(e) => handleInputChange('course50hDate', e.target.value)}
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500"
@@ -369,7 +626,7 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                       type="text"
                       value={formData.courseEntity}
                       onChange={(e) => handleInputChange('courseEntity', e.target.value)}
-                      placeholder="Ej: SENA / ARL Sura / Ministerio del Trabajo"
+                      placeholder="Ej: SENA / ARL Positiva / ARL Sura / MinTrabajo"
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500"
                     />
                   </div>
@@ -389,7 +646,7 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   <div>
                     <strong className="block text-purple-950">Articulación Normativa Unificada (Estándares 1.1.1 y 1.2.3 - Res. 0312 / Dec. 1072):</strong>
                     <span className="text-[11px] text-purple-800 leading-relaxed block mt-0.5">
-                      La documentación requerida para el responsable del SG-SST (Hoja de vida, Licencia de SST y Certificación del curso virtual de 50 horas o actualización de 20 horas) se gestiona de manera centralizada en este módulo. Al vincular el certificado a continuación, el <strong>Estándar 1.2.3</strong> se certifica y audita automáticamente sin duplicar trámites.
+                      Selecciona y carga desde tu equipo los soportes en formato PDF, Word o Imagen. Al adjuntar el certificado de 50h/20h, el <strong>Estándar 1.2.3</strong> y el avance del <strong>Dashboard Principal</strong> se actualizan automáticamente.
                     </span>
                   </div>
                 </div>
@@ -398,9 +655,21 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   {/* Hoja de Vida */}
                   <div className="p-3.5 rounded-xl bg-white border border-slate-200 flex flex-col justify-between space-y-3">
                     <div>
-                      <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
-                        Hoja de Vida
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                          Hoja de Vida
+                        </span>
+                        {hasValidHv ? (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            Cargado
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 flex items-center gap-1">
+                            <Clock className="w-2.5 h-2.5" />
+                            Sin cargar
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs font-semibold text-slate-900 mt-1">
                         HV del Responsable
                       </p>
@@ -409,19 +678,50 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                       </p>
                     </div>
 
-                    {formData.hvEvidenceId ? (
-                      <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Cargada satisfactoriamente</span>
+                    {hasValidHv ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                          <span className="truncate font-medium" title={formData.hvFileName || hvEvidenceObj?.fileName || 'Hoja de Vida cargada'}>
+                            {formData.hvFileName || hvEvidenceObj?.fileName || 'Hoja de Vida cargada'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDocument(formData.hvFileUrl, formData.hvEvidenceId)}
+                            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-semibold border border-slate-300 transition-colors"
+                          >
+                            <Eye className="w-3 h-3 text-teal-700" />
+                            <span>Ver</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => hvInputRef.current?.click()}
+                            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-800 text-[11px] font-semibold border border-orange-200 transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Cambiar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDocument('HV')}
+                            title="Quitar documento"
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleSimulateFileUpload('HV')}
-                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-semibold border border-slate-300 transition-colors"
+                        disabled={uploadingDocType === 'HV'}
+                        onClick={() => hvInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
                       >
-                        <Upload className="w-3.5 h-3.5 text-teal-700" />
-                        <span>Cargar Hoja de Vida</span>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{uploadingDocType === 'HV' ? 'Subiendo archivo...' : 'Subir Hoja de Vida (PDF/Img)'}</span>
                       </button>
                     )}
                   </div>
@@ -429,9 +729,21 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   {/* Fotocopia Licencia */}
                   <div className="p-3.5 rounded-xl bg-white border border-slate-200 flex flex-col justify-between space-y-3">
                     <div>
-                      <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
-                        Licencia SST
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                          Licencia SST
+                        </span>
+                        {hasValidLic ? (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            Cargado
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 flex items-center gap-1">
+                            <Clock className="w-2.5 h-2.5" />
+                            Sin cargar
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs font-semibold text-slate-900 mt-1">
                         Fotocopia de Licencia Vigente
                       </p>
@@ -440,19 +752,50 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                       </p>
                     </div>
 
-                    {formData.licenseEvidenceId ? (
-                      <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Cargada ({formData.licenseNumber})</span>
+                    {hasValidLic ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                          <span className="truncate font-medium" title={formData.licenseFileName || licEvidenceObj?.fileName || 'Licencia SST cargada'}>
+                            {formData.licenseFileName || licEvidenceObj?.fileName || `Licencia (${formData.licenseNumber || 'Vigente'})`}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDocument(formData.licenseFileUrl, formData.licenseEvidenceId)}
+                            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-semibold border border-slate-300 transition-colors"
+                          >
+                            <Eye className="w-3 h-3 text-emerald-700" />
+                            <span>Ver</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => licInputRef.current?.click()}
+                            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-800 text-[11px] font-semibold border border-orange-200 transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Cambiar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDocument('LICENCIA')}
+                            title="Quitar documento"
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleSimulateFileUpload('LICENCIA')}
-                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-semibold border border-slate-300 transition-colors"
+                        disabled={uploadingDocType === 'LICENCIA'}
+                        onClick={() => licInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
                       >
-                        <Upload className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>Cargar Licencia SST</span>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{uploadingDocType === 'LICENCIA' ? 'Subiendo archivo...' : 'Subir Licencia SST (PDF/Img)'}</span>
                       </button>
                     )}
                   </div>
@@ -460,9 +803,21 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   {/* Certificado Curso 50h */}
                   <div className="p-3.5 rounded-xl bg-white border border-slate-200 flex flex-col justify-between space-y-3">
                     <div>
-                      <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider block">
-                        Capacitación Virtual
-                      </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                          Capacitación Virtual
+                        </span>
+                        {hasValidCourse ? (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            Cargado
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 flex items-center gap-1">
+                            <Clock className="w-2.5 h-2.5" />
+                            Sin cargar
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs font-semibold text-slate-900 mt-1">
                         Certificado 50h / 20h
                       </p>
@@ -471,19 +826,50 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                       </p>
                     </div>
 
-                    {formData.courseEvidenceId ? (
-                      <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Certificado Vinculado</span>
+                    {hasValidCourse ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                          <span className="truncate font-medium" title={formData.courseFileName || courseEvidenceObj?.fileName || 'Certificado 50h/20h cargado'}>
+                            {formData.courseFileName || courseEvidenceObj?.fileName || 'Certificado 50h/20h cargado'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDocument(formData.courseFileUrl, formData.courseEvidenceId)}
+                            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-semibold border border-slate-300 transition-colors"
+                          >
+                            <Eye className="w-3 h-3 text-purple-700" />
+                            <span>Ver</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => courseInputRef.current?.click()}
+                            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-800 text-[11px] font-semibold border border-orange-200 transition-colors"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Cambiar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDocument('CURSO50')}
+                            title="Quitar documento"
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleSimulateFileUpload('CURSO50')}
-                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-semibold border border-slate-300 transition-colors"
+                        disabled={uploadingDocType === 'CURSO50'}
+                        onClick={() => courseInputRef.current?.click()}
+                        className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-50"
                       >
-                        <Upload className="w-3.5 h-3.5 text-purple-700" />
-                        <span>Cargar Certificado 50h</span>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{uploadingDocType === 'CURSO50' ? 'Subiendo archivo...' : 'Subir Certificado 50h/20h'}</span>
                       </button>
                     )}
                   </div>
@@ -502,7 +888,6 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Nombre del Representante Legal *</label>
                     <input
                       type="text"
-                      required
                       value={formData.managerName}
                       onChange={(e) => handleInputChange('managerName', e.target.value)}
                       className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-slate-800 focus:outline-none focus:border-orange-500"
@@ -513,7 +898,6 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <label className="font-semibold text-slate-700 block mb-1">Cédula y Lugar de Expedición *</label>
                     <input
                       type="text"
-                      required
                       value={formData.managerDocNumber}
                       onChange={(e) => handleInputChange('managerDocNumber', e.target.value)}
                       placeholder="Ej: 79.845.120 de Bogotá D.C."
@@ -522,6 +906,32 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   </div>
                 </div>
               </div>
+
+              {/* Aviso visual de cambios guardados con éxito */}
+              {showSavedConfirmation && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/30 backdrop-blur-[1px] animate-in fade-in duration-200">
+                  <div className="bg-white rounded-2xl border-2 border-emerald-500 shadow-2xl px-7 py-5 max-w-sm w-full mx-4 text-center space-y-3 animate-in zoom-in-95 duration-200">
+                    <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
+                      <CheckCircle2 className="w-7 h-7" />
+                    </div>
+                    <div>
+                      <h4 className="text-base font-black text-slate-900">
+                        ¡Cambios guardados con éxito!
+                      </h4>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        El perfil, los datos del representante legal y los documentos del Responsable del SG-SST han sido actualizados y sincronizados con el Dashboard.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowSavedConfirmation(false)}
+                      className="w-full py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow transition-colors"
+                    >
+                      Entendido
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Submit Buttons */}
               <div className="flex items-center justify-between pt-2">
@@ -544,9 +954,20 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold shadow-lg shadow-orange-600/30 transition-all"
+                    className={`px-5 py-2.5 rounded-xl text-white text-xs font-bold shadow-lg transition-all flex items-center gap-1.5 ${
+                      showSavedConfirmation
+                        ? 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/30'
+                        : 'bg-orange-600 hover:bg-orange-500 shadow-orange-600/30'
+                    }`}
                   >
-                    Guardar Cambios del Perfil
+                    {showSavedConfirmation ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>¡Cambios Guardados con Éxito!</span>
+                      </>
+                    ) : (
+                      <span>Guardar Cambios del Perfil</span>
+                    )}
                   </button>
                 </div>
               </div>
@@ -576,15 +997,34 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   </button>
 
                   {!formData.signedByManager || !formData.signedByResponsible ? (
-                    <button
-                      type="button"
-                      disabled={isSigning}
-                      onClick={handleSignLetter}
-                      className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{isSigning ? 'Firmando y Guardando...' : 'Firmar Electrónicamente & Guardar en Evidencias'}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={isSigning}
+                        onClick={() => {
+                          if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
+                            showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
+                            setActiveTab('PROFILE');
+                            return;
+                          }
+                          setIsLetterSignModalOpen(true);
+                        }}
+                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all disabled:opacity-50 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isSigning ? 'Firmando y Guardando...' : 'Firmar (Tablero / Físico) & Guardar'}</span>
+                      </button>
+                      <UniversalSignatureModal
+                        isOpen={isLetterSignModalOpen}
+                        title="Firma de Asignación de Responsable SG-SST (1.1.1)"
+                        signerName={formData.managerName || 'Representante Legal'}
+                        signerRole="Representante Legal"
+                        docKey={`responsible_${organization?.nit || 'default'}`}
+                        onClose={() => setIsLetterSignModalOpen(false)}
+                        onConfirmDigital={() => handleSignLetter()}
+                        onConfirmPhysical={() => handleSignLetter()}
+                      />
+                    </>
                   ) : (
                     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -598,23 +1038,26 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
               <div id="printable-document" className="bg-white text-slate-900 rounded-2xl p-6 sm:p-10 shadow-2xl font-serif text-sm leading-relaxed border border-slate-300 print:shadow-none print:border-none print:p-0 print:m-0">
                 
                 {/* Header */}
-                <div className="border-b-2 border-slate-200 pb-4 mb-6 flex justify-between items-start">
-                  <div>
-                    <h1 className="text-lg font-black tracking-tight uppercase text-slate-950">
-                      {organization.name}
-                    </h1>
-                    <p className="text-xs font-mono text-slate-600 mt-0.5">
-                      NIT: {organization.nit} • Actividad Económica: {organization.ciiu}
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      Sede Principal: {organization.sites[0]?.address || 'Calle 17 # 96-45'}, {organization.sites[0]?.city || 'Bogotá D.C.'}
-                    </p>
+                <div className="border-b-2 border-slate-900 pb-4 mb-6 flex flex-col sm:flex-row justify-between items-start gap-4">
+                  <div className="flex items-center gap-4">
+                    <CompanyDocumentLogo showCompanyName={false} align="left" size="md" />
+                    <div>
+                      <h1 className="text-lg font-black tracking-tight uppercase text-slate-950 font-sans">
+                        {organization.name}
+                      </h1>
+                      <p className="text-xs font-mono text-slate-600 mt-0.5">
+                        NIT: {organization.nit} • Actividad Económica: {organization.ciiu}
+                      </p>
+                      <p className="text-xs text-slate-600 font-sans">
+                        Sede Principal: {organization.sites[0]?.address || 'Sede Principal'}, {organization.sites[0]?.city || 'Colombia'}
+                      </p>
+                    </div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right sm:self-start shrink-0">
                     <span className="inline-block px-2.5 py-1 bg-slate-100 text-slate-800 border border-slate-300 rounded font-sans text-[10px] font-bold tracking-wider">
                       CÓDIGO: FT-SST-001
                     </span>
-                    <span className="block text-[10px] font-sans text-slate-600 mt-1">Versión 03 — 2026</span>
+                    <span className="block text-[10px] font-sans text-slate-600 mt-1">Versión V001 — 2026</span>
                   </div>
                 </div>
 
@@ -631,7 +1074,7 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                 {/* Body Content */}
                 <div className="space-y-4 text-justify font-sans text-xs leading-normal text-slate-800">
                   <p>
-                    En la ciudad de <strong>{organization.sites[0]?.city || 'Bogotá D.C.'}</strong>, a los <strong>15 días del mes de enero de 2026</strong>, la empresa <strong>{organization.name}</strong>, identificada con NIT <strong>{organization.nit}</strong>, a través de su Representante Legal, <strong>{formData.managerName}</strong>, identificado con cédula de ciudadanía No. <strong>{formData.managerDocNumber}</strong>:
+                    En la ciudad de <strong>{organization.sites[0]?.city || 'Bogotá D.C.'}</strong>, a los <strong>{formattedLetterDate}</strong>, la empresa <strong>{organization.name}</strong>, identificada con NIT <strong>{organization.nit}</strong>, a través de su Representante Legal, <strong>{formData.managerName || 'Representante Legal'}</strong>, identificado con cédula de ciudadanía No. <strong>{formData.managerDocNumber || 'N/A'}</strong>:
                   </p>
 
                   <h3 className="font-bold uppercase text-slate-950 text-center tracking-wider pt-1">
@@ -643,11 +1086,11 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                   </p>
 
                   <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1 font-mono text-xs">
-                    <p><strong>Nombres y Apellidos:</strong> {formData.fullName}</p>
-                    <p><strong>Documento de Identidad:</strong> {formData.docType} No. {formData.docNumber}</p>
-                    <p><strong>Formación Académica:</strong> {formData.profession}</p>
-                    <p><strong>Licencia de SST No.:</strong> {formData.licenseNumber} (Vigencia hasta: {formData.licenseExpDate})</p>
-                    <p><strong>Certificación Curso Virtual:</strong> Curso 50 Horas SST ({formData.course50hDate}) / Actualización 20 Horas ({formData.course20hDate || 'Vigente'}) expedido por {formData.courseEntity}</p>
+                    <p><strong>Nombres y Apellidos:</strong> {formData.fullName || 'Pendiente por registrar'}</p>
+                    <p><strong>Documento de Identidad:</strong> {formData.docType} No. {formData.docNumber || 'Pendiente por registrar'}</p>
+                    <p><strong>Formación Académica:</strong> {formData.profession || 'Pendiente por registrar'}</p>
+                    <p><strong>Licencia de SST No.:</strong> {formData.licenseNumber || 'Pendiente'} (Vigencia hasta: {formData.licenseExpDate || 'Pendiente'})</p>
+                    <p><strong>Certificación Curso Virtual:</strong> Curso 50 Horas SST ({formData.course50hDate || 'Pendiente'}) / Actualización 20 Horas ({formData.course20hDate || 'Vigente'}) expedido por {formData.courseEntity || 'Entidad Certificadora'}</p>
                   </div>
 
                   <p>
@@ -684,9 +1127,9 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                         <div className="h-8 flex items-end text-slate-600 italic">Pendiente de firma</div>
                       )}
                     </div>
-                    <p className="font-bold text-slate-900 leading-tight">{formData.managerName}</p>
+                    <p className="font-bold text-slate-900 leading-tight">{formData.managerName || 'Representante Legal'}</p>
                     <p className="text-[11px] text-slate-600">Representante Legal</p>
-                    <p className="text-[10px] text-slate-600 font-mono">C.C. {formData.managerDocNumber}</p>
+                    <p className="text-[10px] text-slate-600 font-mono">C.C. {formData.managerDocNumber || 'Pendiente'}</p>
                     <p className="text-[10px] text-slate-600">{organization.name}</p>
                   </div>
 
@@ -702,10 +1145,10 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                         <div className="h-8 flex items-end text-slate-600 italic">Pendiente de aceptación</div>
                       )}
                     </div>
-                    <p className="font-bold text-slate-900 leading-tight">{formData.fullName}</p>
+                    <p className="font-bold text-slate-900 leading-tight">{formData.fullName || 'Responsable SG-SST'}</p>
                     <p className="text-[11px] text-slate-600">Responsable Asignado del SG-SST</p>
-                    <p className="text-[10px] text-slate-600 font-mono">{formData.docType} No. {formData.docNumber}</p>
-                    <p className="text-[10px] text-slate-600 font-mono">Licencia SST: {formData.licenseNumber}</p>
+                    <p className="text-[10px] text-slate-600 font-mono">{formData.docType} No. {formData.docNumber || 'Pendiente'}</p>
+                    <p className="text-[10px] text-slate-600 font-mono">Licencia SST: {formData.licenseNumber || 'Pendiente'}</p>
                   </div>
                 </div>
 

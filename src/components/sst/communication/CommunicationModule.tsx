@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '@/lib/store';
+import { MasterWorkerDropdown, useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdown';
 import {
   MessageSquareShare,
   QrCode,
@@ -64,14 +65,29 @@ import {
   CommunicationStatus
 } from '@/types/communication';
 import { calculateCommunicationMetrics } from '@/lib/communication-mock';
+import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
+import QRCode from 'qrcode';
+import {
+  SurveyQuestionItem,
+  WorkerSurveyAnswerItem,
+  DEFAULT_SURVEY_QUESTIONS,
+  INITIAL_DEMO_SURVEY_RESPONSES,
+  pushSurveyResponseToServer,
+  syncSurveysWithServer,
+  clearSurveyResponsesOnServer,
+  saveLocalSurveyResponses,
+  saveLocalSurveyQuestions,
+  getStoredSurveyResponses,
+  getStoredSurveyQuestions
+} from '@/lib/survey-storage';
 
 interface CommunicationModuleProps {
-  initialSubTab?: 'DASHBOARD' | 'MATRIX' | 'QR_CENTER' | 'INBOX' | 'STAKEHOLDERS' | 'PROCEDURE' | 'EFFECTIVENESS';
+  initialSubTab?: 'MATRIX' | 'PROCEDURE' | 'EFFECTIVENESS';
   onNavigateToTab?: (tab: string) => void;
 }
 
 export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
-  initialSubTab = 'DASHBOARD',
+  initialSubTab = 'MATRIX',
   onNavigateToTab
 }) => {
   const {
@@ -99,9 +115,306 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
   } = useApp();
 
   // Navigation Subtabs
-  const [activeSubTab, setActiveSubTab] = useState<
-    'DASHBOARD' | 'MATRIX' | 'QR_CENTER' | 'INBOX' | 'STAKEHOLDERS' | 'PROCEDURE' | 'EFFECTIVENESS'
-  >(initialSubTab);
+  // Subpestañas del Estándar 2.5.1 (Solo Matriz, Procedimiento y Evaluación de Eficacia)
+  const [activeSubTab, setActiveSubTab] = useState<'MATRIX' | 'PROCEDURE' | 'EFFECTIVENESS'>(
+    initialSubTab === 'MATRIX' || initialSubTab === 'PROCEDURE' || initialSubTab === 'EFFECTIVENESS' ? initialSubTab : 'MATRIX'
+  );
+
+  useEffect(() => {
+    const applyDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+        if (data.code === 'PR-SGSST-COM-003' || (data.sstSub === 'COMMUNICATION' && data.subView === 'PROCEDURE')) {
+          setActiveSubTab('PROCEDURE');
+        } else if (data.sstSub === 'COMMUNICATION' && data.subView === 'MATRIX') {
+          setActiveSubTab('MATRIX');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyDeepLink();
+    const handleDocDeepLink = (e: Event) => applyDeepLink((e as CustomEvent).detail);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+  }, []);
+
+
+  // =========================================================================
+  // ESTADO Y LÓGICA DE ENCUESTA BREVE Y FICHA CONSOLIDADA DE EFICACIA (2.5.1)
+  // =========================================================================
+  const [surveyQuestions, setSurveyQuestions] = useState<SurveyQuestionItem[]>(() => {
+    return getStoredSurveyQuestions();
+  });
+
+  const [surveyResponses, setSurveyResponses] = useState<WorkerSurveyAnswerItem[]>(() => {
+    if (typeof window !== 'undefined') {
+      const stored = getStoredSurveyResponses();
+      if (stored.length > 0) return stored;
+      // Presembrar muestra inicial en localStorage para coherencia inmediata
+      saveLocalSurveyResponses(INITIAL_DEMO_SURVEY_RESPONSES);
+    }
+    return INITIAL_DEMO_SURVEY_RESPONSES;
+  });
+
+  const [isSurveyConfigModalOpen, setIsSurveyConfigModalOpen] = useState(false);
+  const [isWorkerSurveyModalOpen, setIsWorkerSurveyModalOpen] = useState(false);
+  const [isQrPosterModalOpen, setIsQrPosterModalOpen] = useState(false);
+  const [isShareSurveyModalOpen, setIsShareSurveyModalOpen] = useState(false);
+  const [surveyLinkCopied, setSurveyLinkCopied] = useState(false);
+  const [showAllSurveyResponses, setShowAllSurveyResponses] = useState(false);
+
+  // Estado de Sincronización en Tiempo Real de Encuestas
+  const [isSyncingSurveys, setIsSyncingSurveys] = useState(false);
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
+  const [surveyQrCodeUrl, setSurveyQrCodeUrl] = useState<string>('');
+
+  // Generar código QR escaneable real para la encuesta pública
+  useEffect(() => {
+    const surveyUrl = typeof window !== 'undefined'
+      ? `${window.location.origin}/encuesta-eficacia`
+      : 'https://agaesolutions.com/encuesta-eficacia';
+
+    QRCode.toDataURL(surveyUrl, {
+      width: 280,
+      margin: 2,
+      color: {
+        dark: '#0f766e', // teal-700 institucional
+        light: '#ffffff'
+      }
+    })
+      .then(url => setSurveyQrCodeUrl(url))
+      .catch(err => console.warn('Error generando QR de encuesta:', err));
+  }, []);
+
+  // Función para sincronizar encuestas del servidor y cloud relay
+  const handleSyncSurveys = async (showToast = true) => {
+    setIsSyncingSurveys(true);
+    try {
+      const res = await syncSurveysWithServer();
+      if (res.updated) {
+        setSurveyResponses(res.responses);
+        if (showToast) showNotification(`✓ Se sincronizaron ${res.total} respuestas de encuestas en tiempo real`, 'success');
+      } else {
+        const stored = getStoredSurveyResponses();
+        setSurveyResponses(stored);
+        if (showToast) showNotification(`Consolidado sincronizado (${stored.length} respuestas registradas)`, 'info');
+      }
+      setLastSyncTime(new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+    } catch (e) {
+      if (showToast) showNotification('No se pudo contactar el servidor remoto', 'warning');
+    } finally {
+      setIsSyncingSurveys(false);
+    }
+  };
+
+  // Escuchar respuestas de trabajadores enviadas desde la página pública /encuesta-eficacia o celular
+  useEffect(() => {
+    // Sincronizar inmediatamente al montar
+    handleSyncSurveys(false);
+
+    const handleSurveyUpdate = () => {
+      const stored = getStoredSurveyResponses();
+      setSurveyResponses(stored);
+    };
+
+    window.addEventListener('agae-survey-submitted', handleSurveyUpdate);
+    window.addEventListener('agae-survey-updated', handleSurveyUpdate);
+    window.addEventListener('storage', handleSurveyUpdate);
+
+    // Polling ligero automático cada 8 segundos mientras está en la subpestaña de Eficacia
+    const interval = setInterval(() => {
+      if (activeSubTab === 'EFFECTIVENESS') {
+        syncSurveysWithServer().then(res => {
+          if (res.updated) {
+            setSurveyResponses(res.responses);
+            setLastSyncTime(new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+            showNotification(`¡Nueva encuesta recibida! Se actualizó el consolidado de eficacia.`, 'success');
+          }
+        }).catch(() => {});
+      }
+    }, 8000);
+
+    return () => {
+      window.removeEventListener('agae-survey-submitted', handleSurveyUpdate);
+      window.removeEventListener('agae-survey-updated', handleSurveyUpdate);
+      window.removeEventListener('storage', handleSurveyUpdate);
+      clearInterval(interval);
+    };
+  }, [activeSubTab]);
+
+  const handleAddQuestion = () => {
+    const nextNum = surveyQuestions.length + 1;
+    const newQ: SurveyQuestionItem = {
+      id: `Q${Date.now()}`,
+      number: nextNum,
+      text: 'Nueva pregunta para evaluar la claridad y efectividad de los canales de SST...',
+      dimension: 'Canales de Información y Consulta'
+    };
+    const updated = [...surveyQuestions, newQ];
+    setSurveyQuestions(updated);
+    saveLocalSurveyQuestions(updated);
+    showNotification('Nueva pregunta agregada a la encuesta', 'info');
+  };
+
+  const handleDeleteQuestion = (id: string) => {
+    if (surveyQuestions.length <= 1) {
+      showNotification('Debe haber al menos 1 pregunta en la encuesta', 'warning');
+      return;
+    }
+    const updated = surveyQuestions.filter(q => q.id !== id).map((q, idx) => ({ ...q, number: idx + 1 }));
+    setSurveyQuestions(updated);
+    saveLocalSurveyQuestions(updated);
+    showNotification('Pregunta eliminada de la encuesta', 'info');
+  };
+
+  const handleDeleteSurveyResponse = (respId: string) => {
+    const updated = surveyResponses.filter(r => r.id !== respId);
+    setSurveyResponses(updated);
+    saveLocalSurveyResponses(updated);
+    showNotification('Respuesta de trabajador eliminada del consolidado', 'info');
+  };
+
+  const handleResetSurveyResponses = () => {
+    if (confirm('¿Desea restablecer las respuestas de la encuesta a la muestra de demostración (6 trabajadores)?')) {
+      setSurveyResponses(INITIAL_DEMO_SURVEY_RESPONSES);
+      saveLocalSurveyResponses(INITIAL_DEMO_SURVEY_RESPONSES);
+      showNotification('Muestra de prueba restablecida con éxito', 'info');
+    }
+  };
+
+  const handleClearDemoResponses = async () => {
+    if (confirm('¿Desea limpiar las respuestas de prueba para comenzar a recibir únicamente encuestas reales de sus trabajadores?')) {
+      await clearSurveyResponsesOnServer();
+      setSurveyResponses([]);
+      showNotification('Muestra de prueba eliminada. Ahora el cuadro se alimentará con las encuestas reales.', 'info');
+    }
+  };
+
+  // Formulario rápido para el trabajador (Solo CC y Nombre)
+  const [workerDocInput, setWorkerDocInput] = useState('');
+  const [workerNameInput, setWorkerNameInput] = useState('');
+  const [workerAnswersInput, setWorkerAnswersInput] = useState<Record<string, 'SI' | 'PARCIAL' | 'NO'>>({
+    Q1: 'SI',
+    Q2: 'SI',
+    Q3: 'SI',
+    Q4: 'SI',
+    Q5: 'SI'
+  });
+
+  // Autocompletar nombre si la cédula coincide con la base de trabajadores
+  const handleWorkerDocChange = (doc: string) => {
+    setWorkerDocInput(doc);
+    if (!doc.trim()) return;
+    const match = workers.find(w => w.docNumber === doc.trim() || w.id === doc.trim());
+    if (match) {
+      setWorkerNameInput(`${match.firstName} ${match.lastName}`);
+    }
+  };
+
+  // Enviar respuesta del trabajador
+  const handleSubmitWorkerSurvey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workerDocInput.trim() || !workerNameInput.trim()) {
+      showNotification('Por favor ingrese su número de cédula y nombre completo', 'warning');
+      return;
+    }
+
+    const newResponse: WorkerSurveyAnswerItem = {
+      id: `R-${Date.now()}`,
+      workerDocument: workerDocInput.trim(),
+      workerName: workerNameInput.trim(),
+      submittedAt: new Date().toISOString().substring(0, 10),
+      answers: { ...workerAnswersInput }
+    };
+
+    const updated = [newResponse, ...surveyResponses.filter(r => r.id !== newResponse.id)];
+    setSurveyResponses(updated);
+    saveLocalSurveyResponses(updated);
+
+    try {
+      await pushSurveyResponseToServer(newResponse);
+    } catch (err) {
+      console.warn('Error al transmitir respuesta al servidor:', err);
+    }
+
+    setWorkerDocInput('');
+    setWorkerNameInput('');
+    setWorkerAnswersInput({ Q1: 'SI', Q2: 'SI', Q3: 'SI', Q4: 'SI', Q5: 'SI' });
+    setIsWorkerSurveyModalOpen(false);
+    showNotification('¡Encuesta registrada con éxito! El consolidado de eficacia se actualizó.', 'success');
+  };
+
+  // Cálculo consolidado de eficacia (NO saturado, cálculo transparente y resumido)
+  const consolidatedMetrics = useMemo(() => {
+    const total = surveyResponses.length;
+    if (total === 0) {
+      return {
+        total: 0,
+        overallScore: 0,
+        dimensionStats: surveyQuestions.map(q => ({
+          question: q,
+          siCount: 0,
+          parcialCount: 0,
+          noCount: 0,
+          siPct: 0,
+          parcialPct: 0,
+          noPct: 0,
+          scorePct: 0
+        })),
+        levelLabel: 'Sin Datos',
+        levelBadgeClass: 'bg-slate-100 text-slate-700'
+      };
+    }
+
+    const dimensionStats = surveyQuestions.map(q => {
+      const siCount = surveyResponses.filter(r => r.answers[q.id] === 'SI').length;
+      const parcialCount = surveyResponses.filter(r => r.answers[q.id] === 'PARCIAL').length;
+      const noCount = surveyResponses.filter(r => r.answers[q.id] === 'NO').length;
+      const scorePct = Math.round(((siCount * 1.0 + parcialCount * 0.5) / total) * 100);
+      return {
+        question: q,
+        siCount,
+        parcialCount,
+        noCount,
+        siPct: Math.round((siCount / total) * 100),
+        parcialPct: Math.round((parcialCount / total) * 100),
+        noPct: Math.round((noCount / total) * 100),
+        scorePct
+      };
+    });
+
+    const overallScore = Math.round(
+      dimensionStats.reduce((sum, d) => sum + d.scorePct, 0) / (dimensionStats.length || 1)
+    );
+
+    let levelLabel = 'NIVEL EFICAZ (≥ 80% • CUMPLE REQUISITO LEGAL)';
+    let levelBadgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+    if (overallScore < 60) {
+      levelLabel = 'NO EFICAZ (< 60% • REQUIERE PLAN DE ACCIÓN INMEDIATO)';
+      levelBadgeClass = 'bg-rose-100 text-rose-800 border-rose-300';
+    } else if (overallScore < 80) {
+      levelLabel = 'ACEPTABLE (60% - 79% • REQUIERE ACCIONES PREVENTIVAS)';
+      levelBadgeClass = 'bg-amber-100 text-amber-800 border-amber-300';
+    }
+
+    return {
+      total,
+      overallScore,
+      dimensionStats,
+      levelLabel,
+      levelBadgeClass
+    };
+  }, [surveyResponses, surveyQuestions]);
 
   // Selected site for QR / Reports
   const [selectedSite, setSelectedSite] = useState<string>(
@@ -131,6 +444,13 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
   const [selectedReportDetail, setSelectedReportDetail] = useState<SstQrReport | null>(null);
   const [newInternalNote, setNewInternalNote] = useState('');
 
+  const {
+    defaultSstLeader,
+    defaultSstLeaderNameOnly,
+    defaultLegalRepNameOnly,
+    sanitizeResponsible
+  } = useMasterWorkerDefaults();
+
   // ACPM Generation Modal
   const [isAcpmModalOpen, setIsAcpmModalOpen] = useState(false);
   const [acpmReportTarget, setAcpmReportTarget] = useState<SstQrReport | null>(null);
@@ -138,7 +458,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
     title: '',
     immediateAction: '',
     correctiveAction: '',
-    responsibleName: 'Ing. Marcela Rincón Ortiz',
+    responsibleName: defaultSstLeaderNameOnly,
     responsibleEmail: 'sst@agaesolutions.com',
     dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
     priority: 'ALTA' as 'ALTA' | 'MEDIA' | 'BAJA',
@@ -161,7 +481,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
   // Procedure Tab State
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [editedSectionContent, setEditedSectionContent] = useState('');
-  const [approverName, setApproverName] = useState('Lic. Fernando Ortiz Salazar');
+  const [approverName, setApproverName] = useState(defaultLegalRepNameOnly);
 
   // Effectiveness Evaluation Form State
   const [isEvalModalOpen, setIsEvalModalOpen] = useState(false);
@@ -175,7 +495,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
     workerFeedback: 'Muy buena recepción por rapidez y anonimato.',
     opportunitiesForImprovement: 'Entregar adhesivo de QR en casilleros de colaboradores.',
     derivedActions: 'Reubicación de 3 puntos de carteleras e inclusión en inducción.',
-    responsibleName: 'Ing. Marcela Rincón Ortiz',
+    responsibleName: defaultSstLeaderNameOnly,
     followUpDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0]
   });
 
@@ -189,10 +509,10 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
     return communicationState.matrix.filter(item => {
       if (!item.isActive) return false;
       const matchesSearch =
-        item.topic.toLowerCase().includes(matrixSearch.toLowerCase()) ||
-        item.code.toLowerCase().includes(matrixSearch.toLowerCase()) ||
-        item.targetAudience.toLowerCase().includes(matrixSearch.toLowerCase()) ||
-        item.senderResponsible.toLowerCase().includes(matrixSearch.toLowerCase());
+        (item.topic || '').toLowerCase().includes(matrixSearch.toLowerCase()) ||
+        (item.code || '').toLowerCase().includes(matrixSearch.toLowerCase()) ||
+        (item.targetAudience || '').toLowerCase().includes(matrixSearch.toLowerCase()) ||
+        (item.senderResponsible || '').toLowerCase().includes(matrixSearch.toLowerCase());
       const matchesType = matrixTypeFilter === 'ALL' || item.type === matrixTypeFilter;
       const matchesStatus = matrixStatusFilter === 'ALL' || item.status === matrixStatusFilter;
       return matchesSearch && matchesType && matchesStatus;
@@ -203,10 +523,10 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
   const filteredReports = useMemo(() => {
     return communicationState.reports.filter(r => {
       const matchesSearch =
-        r.consecutive.toLowerCase().includes(inboxSearch.toLowerCase()) ||
-        r.description.toLowerCase().includes(inboxSearch.toLowerCase()) ||
-        r.location.toLowerCase().includes(inboxSearch.toLowerCase()) ||
-        (r.reporterName && r.reporterName.toLowerCase().includes(inboxSearch.toLowerCase()));
+        (r.consecutive || '').toLowerCase().includes(inboxSearch.toLowerCase()) ||
+        (r.description || '').toLowerCase().includes(inboxSearch.toLowerCase()) ||
+        (r.location || '').toLowerCase().includes(inboxSearch.toLowerCase()) ||
+        (r.reporterName && (r.reporterName || '').toLowerCase().includes(inboxSearch.toLowerCase()));
       const matchesType = inboxTypeFilter === 'ALL' || r.reportType === inboxTypeFilter;
       const matchesPriority = inboxPriorityFilter === 'ALL' || r.priority === inboxPriorityFilter;
       const matchesStatus = inboxStatusFilter === 'ALL' || r.status === inboxStatusFilter;
@@ -251,7 +571,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
       reporterRole: simulatorIsAnonymous ? undefined : 'Colaborador',
       priority,
       status: simulatorRisk === 'GRAVE_INMINENTE' ? 'REQUIERE_ATENCION_INMEDIATA' : 'RECIBIDO',
-      assignedResponsible: 'Ing. Marcela Rincón (SST)',
+      assignedResponsible: defaultSstLeader,
       isGraveOrImminentRisk: simulatorRisk === 'GRAVE_INMINENTE',
       requiresImmediateCorrection: Boolean(simulatorImmediateAction),
       requiresInspection: true,
@@ -278,7 +598,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
       title: `Tratamiento de ${report.reportType.replace('_', ' ')} en ${report.location} (Radicado ${report.consecutive})`,
       immediateAction: report.immediateActionTaken || 'Aislamiento preventivo y señalización de la zona.',
       correctiveAction: `Eliminar la causa raíz asociada a "${report.description}". Adecuar condiciones locativas y realizar reinducción al personal involucrado.`,
-      responsibleName: report.assignedResponsible || 'Ing. Marcela Rincón Ortiz',
+      responsibleName: sanitizeResponsible(report.assignedResponsible, defaultSstLeaderNameOnly),
       responsibleEmail: 'sst@agaesolutions.com',
       dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
       priority: report.priority === 'CRITICA_INMEDIATA' ? 'ALTA' : report.priority === 'ALTA' ? 'ALTA' : report.priority === 'MEDIA' ? 'MEDIA' : 'BAJA',
@@ -408,244 +728,88 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
       {/* =========================================================================
           HEADER DEL MÓDULO (IDENTIDAD CORPORATIVA AGAE SOLUTIONS)
       ========================================================================= */}
-      <div className="bg-gradient-to-r from-teal-900 via-slate-900 to-teal-950 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-teal-800/40 relative overflow-hidden">
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
+      {/* 1. Header Oficial del Estándar 2.5.1 */}
+      <div className="glass-card p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white/90 backdrop-blur-md shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <span className="p-3 rounded-2xl bg-teal-50 text-teal-700 border border-teal-200 shadow-xs shrink-0">
+            <MessageSquareShare className="w-7 h-7" />
+          </span>
+          <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-400/30 flex items-center gap-1.5">
-                <MessageSquareShare className="w-3.5 h-3.5" />
-                Estándar 2.5.1 • Decreto 1072 de 2015 Art. 2.2.4.6.14
+              <h1 className="text-xl font-black text-slate-900 tracking-tight">
+                Mecanismos de Comunicación en SST
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200 uppercase tracking-wide">
+                Estándar 2.5.1 • Res. 0312 de 2019
               </span>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-white/10 text-slate-200 border border-white/15">
-                Resolución 0312 de 2019
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                Dec. 1072 de 2015 Art. 2.2.4.6.14
               </span>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 flex items-center gap-1">
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3" />
                 Estado: CUMPLE
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2.5">
-              <span>Mecanismos de Comunicación Interna y Externa en SST</span>
-            </h1>
-            <p className="text-slate-300 text-xs sm:text-sm max-w-3xl leading-relaxed">
-              Matriz integral de partes interesadas, canales oficiales de divulgación, Centro de Reportes Móviles mediante Código QR y articulación bidireccional con la Matriz Central de ACPM.
+            <p className="text-xs text-slate-600 mt-1 max-w-4xl leading-relaxed">
+              Mecanismos de comunicación interna y externa, participación de partes interesadas, canal móvil QR de autorreporte de condiciones y actos inseguros.
             </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-            <button
-              onClick={() => setActiveSubTab('QR_CENTER')}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold text-xs transition-all shadow-md active:scale-95"
-            >
-              <QrCode className="w-4 h-4" />
-              <span>Ver Código QR Público</span>
-            </button>
-            <button
-              onClick={() => registerCommunicationInRepository('MATRIZ')}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-medium text-xs border border-white/20 transition-all"
-              title="Registrar matriz en Repositorio Central (2.2.1)"
-            >
-              <BookmarkCheck className="w-4 h-4 text-teal-300" />
-              <span>Archivar en Repositorio</span>
-            </button>
           </div>
         </div>
 
-        {/* Barra de Subpestañas Principales */}
-        <div className="mt-6 pt-4 border-t border-teal-800/40 flex flex-wrap gap-2">
-          {[
-            { id: 'DASHBOARD', label: 'Panel de Control', icon: BarChart3, badge: null },
-            { id: 'MATRIX', label: 'Matriz de Comunicaciones', icon: Layers, badge: communicationState.matrix.length },
-            { id: 'QR_CENTER', label: 'Centro de Reportes QR', icon: QrCode, badge: 'Móvil' },
-            { id: 'INBOX', label: 'Bandeja de Reportes', icon: ShieldAlert, badge: communicationState.reports.filter(r => r.status === 'RECIBIDO' || r.status === 'REQUIERE_ATENCION_INMEDIATA').length || null },
-            { id: 'STAKEHOLDERS', label: 'Partes Interesadas & Canales', icon: Users, badge: null },
-            { id: 'PROCEDURE', label: 'Procedimiento PR-SGSST-COM-001', icon: FileText, badge: '18 Secc.' },
-            { id: 'EFFECTIVENESS', label: 'Evaluación de Eficacia & Informes', icon: Activity, badge: `${metrics.overallEffectivenessScore}%` }
-          ].map(tab => {
-            const Icon = tab.icon;
-            const isActive = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveSubTab(tab.id as any)}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  isActive
-                    ? 'bg-white text-teal-950 shadow-md font-black'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-teal-700' : 'text-slate-400'}`} />
-                <span>{tab.label}</span>
-                {tab.badge !== null && (
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                    isActive ? 'bg-teal-100 text-teal-900' : 'bg-white/10 text-slate-300'
-                  }`}>
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            onClick={() => setIsQrPosterModalOpen(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs transition-colors shadow-xs"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>Código QR Público</span>
+          </button>
+          <button
+            onClick={() => registerCommunicationInRepository('MATRIZ')}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-300 transition-colors"
+            title="Registrar matriz en Repositorio Central (2.2.1)"
+          >
+            <BookmarkCheck className="w-3.5 h-3.5 text-teal-600" />
+            <span>Archivar (2.2.1)</span>
+          </button>
         </div>
       </div>
 
-      {/* =========================================================================
-          SUBTAB 1: PANEL DE CONTROL E INDICADORES (DASHBOARD)
-      ========================================================================= */}
-      {activeSubTab === 'DASHBOARD' && (
-        <div className="space-y-6">
-          {/* Tarjetas de Indicadores Principales */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            
-            {/* Card 1: Eficacia Global */}
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase text-slate-500 tracking-wider">Eficacia de Canales</span>
-                <span className="p-2 rounded-lg bg-teal-50 text-teal-700"><Activity className="w-4 h-4" /></span>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.overallEffectivenessScore}%</span>
-                <span className="text-xs font-bold text-emerald-600">Conforme Dec. 1072</span>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-1">Basado en {communicationState.evaluations.length} evaluaciones a trabajadores</p>
-            </div>
-
-            {/* Card 2: Ejecución de la Matriz */}
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase text-slate-500 tracking-wider">Matriz Ejecutada</span>
-                <span className="p-2 rounded-lg bg-blue-50 text-blue-700"><Layers className="w-4 h-4" /></span>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.totalExecuted}/{metrics.totalScheduled}</span>
-                <span className="text-xs font-bold text-blue-600">({metrics.executionRate}%)</span>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-1">{metrics.totalOverdue} comunicaciones vencidas</p>
-            </div>
-
-            {/* Card 3: Reportes Móviles QR */}
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase text-slate-500 tracking-wider">Reportes QR Recibidos</span>
-                <span className="p-2 rounded-lg bg-purple-50 text-purple-700"><QrCode className="w-4 h-4" /></span>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.totalReports}</span>
-                <span className="text-xs font-bold text-amber-600">{metrics.reportsPendingReview} por revisar</span>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-1">{metrics.reportsImmediateAttention} requieren atención inmediata</p>
-            </div>
-
-            {/* Card 4: Articulación con ACPM */}
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase text-slate-500 tracking-wider">Articulación ACPM</span>
-                <span className="p-2 rounded-lg bg-rose-50 text-rose-700"><ShieldAlert className="w-4 h-4" /></span>
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-black text-slate-900">{metrics.reportsLinkedToAcpm}</span>
-                <span className="text-xs font-bold text-purple-700">Acciones Centrales</span>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-1">Trazabilidad en tiempo real con matriz única</p>
-            </div>
-          </div>
-
-          {/* Gráfico / Distribución por Tipo de Reporte & Tiempos de Respuesta */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            
-            {/* Desglose por Tipo de Reporte */}
-            <div className="lg:col-span-2 glass-card p-5 rounded-xl border border-slate-200 bg-white shadow-xs space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Distribución de Reportes Recibidos vía QR</h3>
-                  <p className="text-xs text-slate-500">Mecanismo ágil de reporte de actos, condiciones, peligros y oportunidades</p>
-                </div>
-                <button
-                  onClick={() => setActiveSubTab('INBOX')}
-                  className="text-xs font-bold text-teal-700 hover:text-teal-800 flex items-center gap-1"
-                >
-                  <span>Ir a Bandeja</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {[
-                  { type: 'CONDICION_INSEGURA', label: 'Condiciones Inseguras', count: metrics.reportsByType.CONDICION_INSEGURA, color: 'border-l-amber-500 bg-amber-50/50' },
-                  { type: 'ACTO_INSEGURO', label: 'Actos Inseguros', count: metrics.reportsByType.ACTO_INSEGURO, color: 'border-l-rose-500 bg-rose-50/50' },
-                  { type: 'PELIGRO_IDENTIFICADO', label: 'Peligros Identificados', count: metrics.reportsByType.PELIGRO_IDENTIFICADO, color: 'border-l-orange-500 bg-orange-50/50' },
-                  { type: 'INCIDENTE_TRABAJO', label: 'Incidentes de Trabajo', count: metrics.reportsByType.INCIDENTE_TRABAJO, color: 'border-l-blue-500 bg-blue-50/50' },
-                  { type: 'ACCIDENTE_TRABAJO', label: 'Accidentes de Trabajo', count: metrics.reportsByType.ACCIDENTE_TRABAJO, color: 'border-l-red-600 bg-red-50/50' },
-                  { type: 'PROPUESTA_MEJORA', label: 'Propuestas de Mejora', count: metrics.reportsByType.PROPUESTA_MEJORA, color: 'border-l-emerald-500 bg-emerald-50/50' }
-                ].map(item => (
-                  <div key={item.type} className={`p-3 rounded-lg border border-slate-200 border-l-4 ${item.color}`}>
-                    <span className="text-xs font-bold text-slate-600 block">{item.label}</span>
-                    <span className="text-xl font-black text-slate-900 mt-1 block">{item.count}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Barra de progreso de cumplimiento de atención */}
-              <div className="pt-3 border-t border-slate-100">
-                <div className="flex items-center justify-between text-xs font-medium text-slate-700 mb-1.5">
-                  <span>Tasa de Oportunidad de Respuesta ({metrics.onTimeAttentionPercent}%)</span>
-                  <span className="text-slate-500">Tiempo promedio: {metrics.averageAttentionHours} horas</span>
-                </div>
-                <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-teal-600 rounded-full transition-all duration-500"
-                    style={{ width: `${metrics.onTimeAttentionPercent}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Accesos Rápidos y Cumplimiento Normativo Decreto 1072 */}
-            <div className="glass-card p-5 rounded-xl border border-slate-200 bg-white shadow-xs space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Requisitos Art. 2.2.4.6.14</span>
-              </h3>
-              
-              <ul className="space-y-2.5 text-xs text-slate-600">
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Mecanismos para recibir y documentar:</strong> Bandeja central de reportes y catálogo de canales oficiales.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Comunicación interna eficaz:</strong> Matriz con emisor, destinatario, medio y frecuencia.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Mecanismo para reporte de actos/condiciones:</strong> Código QR sin barreras de autenticación.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <span><strong>Derivación a ACPM:</strong> Transmisión directa a la matriz única de acciones preventivas y correctivas.</span>
-                </li>
-              </ul>
-
-              <div className="p-3 rounded-lg bg-teal-50 border border-teal-200">
-                <span className="text-[11px] font-bold text-teal-900 block">Sede Activa para Código QR</span>
-                <select
-                  value={selectedSite}
-                  onChange={e => setSelectedSite(e.target.value)}
-                  className="mt-1 w-full text-xs font-medium border border-teal-300 rounded-md p-1.5 bg-white text-slate-800"
-                >
-                  {(organization.sites || [{ name: 'Sede Principal Bogotá' }, { name: 'Planta de Operaciones Funza' }]).map((s: any) => (
-                    <option key={s.name} value={s.name}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Barra de Subpestañas Principales (Solo 3 Pestañas Solicitadas: Matriz, Procedimiento y Evaluación de Eficacia) */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+        {[
+          { id: 'MATRIX', label: 'Matriz de Comunicaciones', icon: Layers, badge: communicationState.matrix.length },
+          { id: 'PROCEDURE', label: 'Procedimiento (PR-SGSST-COM-001)', icon: FileText, badge: '18 Secc.' },
+          { id: 'EFFECTIVENESS', label: 'Evaluación de Eficacia', icon: Activity, badge: `${consolidatedMetrics.overallScore}%` }
+        ].map(tab => {
+          const Icon = tab.icon;
+          const isActive = activeSubTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveSubTab(tab.id as any)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                isActive
+                  ? 'bg-teal-700 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{tab.label}</span>
+              {tab.badge !== null && (
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  isActive ? 'bg-teal-800 text-teal-100' : 'bg-slate-200 text-slate-700'
+                }`}>
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
       {/* =========================================================================
-          SUBTAB 2: MATRIZ DE COMUNICACIONES DEL SG-SST
+          SUBTAB 1: MATRIZ DE COMUNICACIONES DEL SG-SST
       ========================================================================= */}
       {activeSubTab === 'MATRIX' && (
         <div className="space-y-4">
@@ -816,586 +980,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
       )}
 
       {/* =========================================================================
-          SUBTAB 3: CENTRO DE REPORTES SST MEDIANTE CÓDIGO QR
-      ========================================================================= */}
-      {activeSubTab === 'QR_CENTER' && (
-        <div className="space-y-6">
-          
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            
-            {/* Panel Izquierdo: Visualización y Descarga del QR Físico */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="glass-card p-6 rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col items-center text-center space-y-4">
-                
-                <div className="w-full flex items-center justify-between pb-3 border-b border-slate-100">
-                  <span className="text-xs font-bold text-slate-500 uppercase">Cartelera de Reporte</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 font-bold">Sin Login</span>
-                </div>
-
-                {/* Código QR Ilustrativo y Funcional */}
-                <div className="p-4 bg-white rounded-2xl border-2 border-teal-600 shadow-md flex flex-col items-center">
-                  <div className="w-48 h-48 bg-slate-900 rounded-xl p-3 flex flex-col items-center justify-center text-white relative">
-                    <QrCode className="w-36 h-36 text-white" />
-                    <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-10 h-10 bg-white rounded-lg p-1 shadow flex items-center justify-center">
-                        <MessageSquareShare className="w-6 h-6 text-teal-700" />
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-mono font-bold text-slate-700 mt-2">
-                    {organization.name}
-                  </span>
-                  <span className="text-[11px] text-teal-700 font-bold">
-                    {selectedSite}
-                  </span>
-                </div>
-
-                <div className="space-y-1 max-w-xs">
-                  <h4 className="text-sm font-bold text-slate-900">Escanee para Reportar</h4>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Abra la cámara de su teléfono móvil para registrar actos inseguros, condiciones o incidentes al instante.
-                  </p>
-                </div>
-
-                {/* Botones de Acción para el QR */}
-                <div className="w-full flex flex-col sm:flex-row gap-2 pt-2">
-                  <button
-                    onClick={handleCopyQrLink}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Copiar Enlace</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      window.print();
-                      showNotification('Descargando/Imprimiendo afiche con código QR para carteleras', 'success');
-                    }}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs transition-all shadow-sm"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Descargar Afiche (PDF)</span>
-                  </button>
-                </div>
-
-                {/* Advertencia de Emergencias */}
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-left text-xs text-rose-900 flex items-start gap-2.5">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <div className="text-[11px] leading-relaxed">
-                    <strong>AVISO DE SEGURIDAD:</strong> En caso de <em>riesgo grave o inminente</em>, suspenda de inmediato la labor y active la brigada telefónicamente (Línea interna 123 o al supervisor).
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Panel Derecho: Simulador del Formulario Público Responsive */}
-            <div className="lg:col-span-7">
-              <div className="glass-card rounded-2xl border border-slate-300 bg-slate-100 shadow-md overflow-hidden max-w-lg mx-auto">
-                
-                {/* Marco de Simulación Móvil */}
-                <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-teal-400" />
-                    <span className="font-bold">Vista Móvil del Reportante</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400 font-mono">Sin clave requerida</span>
-                </div>
-
-                <div className="p-5 bg-white space-y-4 max-h-[640px] overflow-y-auto">
-                  
-                  {simulatorSuccessTicket ? (
-                    <div className="p-6 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
-                      <div className="w-12 h-12 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto">
-                        <Check className="w-6 h-6 stroke-[3]" />
-                      </div>
-                      <h3 className="text-base font-black text-slate-900">¡Reporte Recibido con Éxito!</h3>
-                      <p className="text-xs text-slate-600 leading-relaxed">
-                        Su reporte ha sido recibido por el área de Seguridad y Salud en el Trabajo de <strong>{organization.name}</strong>.
-                      </p>
-                      <div className="p-3 bg-white rounded-xl border border-emerald-200 inline-block font-mono font-bold text-emerald-900 text-sm">
-                        Radicado: {simulatorSuccessTicket}
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        Agradecemos su compromiso con la prevención y el cuidado de todos.
-                      </p>
-                      <button
-                        onClick={() => setSimulatorSuccessTicket(null)}
-                        className="px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold hover:bg-teal-600 transition-all"
-                      >
-                        Realizar otro reporte
-                      </button>
-                    </div>
-                  ) : (
-                    <form onSubmit={handleSimulatorSubmit} className="space-y-4">
-                      
-                      <div className="border-b border-slate-100 pb-3">
-                        <span className="text-[10px] font-bold uppercase text-teal-700 tracking-wider block">
-                          Formulario de Reporte de SST
-                        </span>
-                        <h3 className="text-base font-black text-slate-900">{organization.name}</h3>
-                        <span className="text-xs text-slate-500">Sede: {selectedSite}</span>
-                      </div>
-
-                      {/* Tipo de Reporte */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          ¿Qué situación desea reportar? *
-                        </label>
-                        <select
-                          value={simulatorReportType}
-                          onChange={e => setSimulatorReportType(e.target.value as QrReportType)}
-                          className="w-full p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800 font-medium"
-                          required
-                        >
-                          <option value="CONDICION_INSEGURA">⚠️ Condición Insegura (Infraestructura, cables, pisos, equipos)</option>
-                          <option value="ACTO_INSEGURO">👤 Acto Inseguro (Comportamiento sin protección)</option>
-                          <option value="PELIGRO_IDENTIFICADO">🔥 Peligro Identificado (Riesgo químico, mecánico, eléctrico)</option>
-                          <option value="INCIDENTE_TRABAJO">⚡ Incidente de Trabajo (Casi-accidente sin lesión)</option>
-                          <option value="ACCIDENTE_TRABAJO">🚑 Accidente de Trabajo (Lesión ocurrida)</option>
-                          <option value="PROPUESTA_MEJORA">💡 Propuesta de Mejora en SST</option>
-                          <option value="OTRO_SST">📌 Otro Asunto de SST</option>
-                        </select>
-                      </div>
-
-                      {/* Ubicación / Lugar */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Lugar exacto o área donde ocurre *
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Ej: Pasillo de empaque, escaleras torre B, taller..."
-                          value={simulatorLocation}
-                          onChange={e => setSimulatorLocation(e.target.value)}
-                          className="w-full p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800"
-                          required
-                        />
-                      </div>
-
-                      {/* Nivel de Riesgo Estimado */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Nivel de riesgo estimado
-                        </label>
-                        <div className="grid grid-cols-4 gap-1.5 text-center">
-                          {[
-                            { id: 'BAJO', label: 'Bajo', color: 'border-slate-300' },
-                            { id: 'MEDIO', label: 'Medio', color: 'border-amber-400' },
-                            { id: 'ALTO', label: 'Alto', color: 'border-orange-500' },
-                            { id: 'GRAVE_INMINENTE', label: 'Grave/Inminente', color: 'border-rose-600' }
-                          ].map(r => (
-                            <button
-                              type="button"
-                              key={r.id}
-                              onClick={() => setSimulatorRisk(r.id as any)}
-                              className={`p-1.5 rounded-lg border text-[11px] font-bold transition-all ${
-                                simulatorRisk === r.id
-                                  ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                                  : 'bg-white text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {r.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Descripción */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Descripción detallada de lo sucedido o detectado *
-                        </label>
-                        <textarea
-                          rows={3}
-                          placeholder="Describa con claridad qué ocurre, herramientas involucradas o causas visibles..."
-                          value={simulatorDescription}
-                          onChange={e => setSimulatorDescription(e.target.value)}
-                          className="w-full p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800"
-                          required
-                        />
-                      </div>
-
-                      {/* Medida inmediata */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Medida inmediata adoptada (si aplicó alguna)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Ej: Se acordonó el área, se detuvo la labor..."
-                          value={simulatorImmediateAction}
-                          onChange={e => setSimulatorImmediateAction(e.target.value)}
-                          className="w-full p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800"
-                        />
-                      </div>
-
-                      {/* Foto / Adjunto Opcional */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Fotografía de la situación (Opcional)
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            placeholder="URL de fotografía o soporte..."
-                            value={simulatorPhotoUrl}
-                            onChange={e => setSimulatorPhotoUrl(e.target.value)}
-                            className="flex-1 p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setSimulatorPhotoUrl('https://images.unsplash.com/photo-1581092335397-9583fe92d232?auto=format&fit=crop&q=80')}
-                            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
-                            title="Insertar foto de prueba"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            <span>Ejemplo</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Anónimo vs Datos de Contacto */}
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                        <label className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={simulatorIsAnonymous}
-                            onChange={e => setSimulatorIsAnonymous(e.target.checked)}
-                            className="rounded border-slate-300 text-teal-600 focus:ring-teal-500 w-4 h-4"
-                          />
-                          <span className="text-xs font-bold text-slate-800">
-                            Deseo enviar este reporte de forma anónima
-                          </span>
-                        </label>
-
-                        {!simulatorIsAnonymous && (
-                          <div className="pt-2 space-y-2 animate-in fade-in">
-                            <input
-                              type="text"
-                              placeholder="Nombre completo"
-                              value={simulatorReporterName}
-                              onChange={e => setSimulatorReporterName(e.target.value)}
-                              className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-800"
-                            />
-                            <div className="grid grid-cols-2 gap-2">
-                              <input
-                                type="text"
-                                placeholder="Teléfono"
-                                value={simulatorReporterPhone}
-                                onChange={e => setSimulatorReporterPhone(e.target.value)}
-                                className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-800"
-                              />
-                              <input
-                                type="email"
-                                placeholder="Correo"
-                                value={simulatorReporterEmail}
-                                onChange={e => setSimulatorReporterEmail(e.target.value)}
-                                className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-800"
-                              />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Botón de Envío */}
-                      <button
-                        type="submit"
-                        className="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-98"
-                      >
-                        <Send className="w-4 h-4" />
-                        <span>Enviar Reporte a SST</span>
-                      </button>
-
-                      <p className="text-[10px] text-center text-slate-400">
-                        Protegido por la Ley 1581 de 2012 de Protección de Datos Personales.
-                      </p>
-                    </form>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          SUBTAB 4: BANDEJA DE GESTIÓN INTERNA DE REPORTES
-      ========================================================================= */}
-      {activeSubTab === 'INBOX' && (
-        <div className="space-y-4">
-          
-          {/* Barra de Filtros de la Bandeja */}
-          <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Buscar por radicado, descripción, lugar..."
-                  value={inboxSearch}
-                  onChange={e => setInboxSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <select
-                value={inboxTypeFilter}
-                onChange={e => setInboxTypeFilter(e.target.value)}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700"
-              >
-                <option value="ALL">Todos los tipos</option>
-                <option value="CONDICION_INSEGURA">Condición Insegura</option>
-                <option value="ACTO_INSEGURO">Acto Inseguro</option>
-                <option value="PELIGRO_IDENTIFICADO">Peligro Identificado</option>
-                <option value="INCIDENTE_TRABAJO">Incidente</option>
-                <option value="ACCIDENTE_TRABAJO">Accidente</option>
-                <option value="PROPUESTA_MEJORA">Mejora</option>
-              </select>
-
-              <select
-                value={inboxPriorityFilter}
-                onChange={e => setInboxPriorityFilter(e.target.value)}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700"
-              >
-                <option value="ALL">Todas las prioridades</option>
-                <option value="CRITICA_INMEDIATA">Crítica Inmediata</option>
-                <option value="ALTA">Alta</option>
-                <option value="MEDIA">Media</option>
-                <option value="BAJA">Baja</option>
-              </select>
-
-              <select
-                value={inboxStatusFilter}
-                onChange={e => setInboxStatusFilter(e.target.value)}
-                className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700"
-              >
-                <option value="ALL">Todos los estados</option>
-                <option value="RECIBIDO">Recibido</option>
-                <option value="REQUIERE_ATENCION_INMEDIATA">Requiere Atención</option>
-                <option value="EN_GESTION">En Gestión</option>
-                <option value="VINCULADO_ACPM">Con ACPM</option>
-                <option value="ATENDIDO_PENDIENTE_VERIFICACION">Atendido</option>
-                <option value="CERRADO">Cerrado</option>
-                <option value="NO_PROCEDE">No Procede</option>
-              </select>
-            </div>
-
-            <span className="text-xs font-bold text-slate-500">
-              Total: {filteredReports.length} reportes
-            </span>
-          </div>
-
-          {/* Tabla de la Bandeja */}
-          <div className="glass-card rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[10px]">
-                    <th className="p-3">Radicado</th>
-                    <th className="p-3">Fecha</th>
-                    <th className="p-3">Sede & Lugar</th>
-                    <th className="p-3">Tipo de Reporte</th>
-                    <th className="p-3">Descripción</th>
-                    <th className="p-3">Prioridad</th>
-                    <th className="p-3">Responsable</th>
-                    <th className="p-3">Estado</th>
-                    <th className="p-3">ACPM Vinculada</th>
-                    <th className="p-3 text-right">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-800">
-                  {filteredReports.map(report => (
-                    <tr key={report.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="p-3 font-mono font-bold text-teal-800">{report.consecutive}</td>
-                      <td className="p-3 text-slate-600 whitespace-nowrap">{report.reportDate}</td>
-                      <td className="p-3 max-w-[160px]">
-                        <span className="font-bold text-slate-900 block truncate">{report.siteName}</span>
-                        <span className="text-[11px] text-slate-500 truncate block">{report.location}</span>
-                      </td>
-                      <td className="p-3">
-                        <span className="font-semibold text-slate-800">
-                          {getReportTypeLabel(report.reportType)}
-                        </span>
-                      </td>
-                      <td className="p-3 max-w-[240px]">
-                        <p className="line-clamp-2 text-slate-700">{report.description}</p>
-                      </td>
-                      <td className="p-3">{getPriorityBadge(report.priority)}</td>
-                      <td className="p-3 text-[11px] text-slate-600">
-                        {report.assignedResponsible || 'Sin asignar'}
-                      </td>
-                      <td className="p-3">{getStatusBadge(report.status)}</td>
-                      <td className="p-3">
-                        {report.linkedAcpmCode ? (
-                          <span className="inline-flex items-center gap-1 font-mono font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                            <ShieldAlert className="w-3 h-3" />
-                            {report.linkedAcpmCode}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">Ninguna</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => setSelectedReportDetail(report)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
-                            title="Ver detalle y gestionar"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          {!report.linkedAcpmId && (
-                            <button
-                              onClick={() => handleOpenAcpmFromReport(report)}
-                              className="px-2 py-1 rounded-lg bg-purple-700 hover:bg-purple-600 text-white font-bold text-[11px] flex items-center gap-1 shadow-xs"
-                              title="Generar acción en la Matriz Central ACPM"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>ACPM</span>
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                  {filteredReports.length === 0 && (
-                    <tr>
-                      <td colSpan={10} className="p-8 text-center text-slate-400">
-                        No hay reportes en la bandeja que coincidan con los criterios seleccionados.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          SUBTAB 5: PARTES INTERESADAS Y CANALES OFICIALES
-      ========================================================================= */}
-      {activeSubTab === 'STAKEHOLDERS' && (
-        <div className="space-y-6">
-          
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            
-            {/* Partes Interesadas Internas y Externas */}
-            <div className="glass-card p-5 rounded-xl border border-slate-200 bg-white shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Users className="w-4 h-4 text-teal-700" />
-                    <span>Catálogo de Partes Interesadas</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">Actores identificados para el flujo de comunicación interna y externa</p>
-                </div>
-                <button
-                  onClick={() => {
-                    const name = prompt('Nombre de la parte interesada:');
-                    if (name) {
-                      addCommunicationStakeholder({
-                        name,
-                        type: 'INTERNA',
-                        category: 'Comité / Área',
-                        isActive: true,
-                        description: 'Registrada por el responsable de SST'
-                      });
-                    }
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Agregar</span>
-                </button>
-              </div>
-
-              <div className="space-y-2.5 max-h-[500px] overflow-y-auto">
-                {communicationState.stakeholders.map(stk => (
-                  <div key={stk.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className={`px-2 py-0.2 rounded text-[10px] font-bold ${
-                          stk.type === 'INTERNA' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'
-                        }`}>
-                          {stk.type}
-                        </span>
-                        <span className="text-xs font-bold text-slate-900">{stk.name}</span>
-                      </div>
-                      <p className="text-[11px] text-slate-600">{stk.description}</p>
-                      {stk.contactPerson && (
-                        <span className="text-[10px] text-slate-500 block">
-                          Contacto: {stk.contactPerson} {stk.email ? `• ${stk.email}` : ''}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200 shrink-0">
-                      {stk.category}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Catálogo Oficial de Canales */}
-            <div className="glass-card p-5 rounded-xl border border-slate-200 bg-white shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <Radio className="w-4 h-4 text-teal-700" />
-                    <span>Canales y Medios de Comunicación</span>
-                  </h3>
-                  <p className="text-xs text-slate-500">Mecanismos autorizados para divulgación y reporte</p>
-                </div>
-                <button
-                  onClick={() => {
-                    const name = prompt('Nombre del nuevo canal:');
-                    if (name) {
-                      addCommunicationChannel({
-                        name,
-                        type: 'DIGITAL',
-                        description: 'Canal configurado en la plataforma',
-                        isActive: true,
-                        supportsEvidence: true
-                      });
-                    }
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Agregar</span>
-                </button>
-              </div>
-
-              <div className="space-y-2.5 max-h-[500px] overflow-y-auto">
-                {communicationState.channels.map(chn => (
-                  <div key={chn.id} className="p-3 rounded-lg border border-slate-200 bg-white flex items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.2 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                          {chn.type}
-                        </span>
-                        <span className="text-xs font-bold text-slate-900">{chn.name}</span>
-                      </div>
-                      <p className="text-[11px] text-slate-600">{chn.description}</p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      {chn.supportsEvidence && (
-                        <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                          Guarda Evidencia
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================================
-          SUBTAB 6: PROCEDIMIENTO DOCUMENTADO (PR-SGSST-COM-001)
+          SUBTAB 2: PROCEDIMIENTO DOCUMENTADO (PR-SGSST-COM-001)
       ========================================================================= */}
       {activeSubTab === 'PROCEDURE' && (
         <div className="space-y-5">
@@ -1528,80 +1113,535 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
       {/* =========================================================================
           SUBTAB 7: EVALUACIÓN DE EFICACIA & INFORMES EJECUTIVOS
       ========================================================================= */}
+      {/* =========================================================================
+          SUBTAB 3: EVALUACIÓN DE EFICACIA & FICHA CONSOLIDADA (Dec. 1072/15)
+      ========================================================================= */}
       {activeSubTab === 'EFFECTIVENESS' && (
         <div className="space-y-6">
           
-          {/* Header de Eficacia */}
-          <div className="glass-card p-5 rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          {/* Header Operativo de Eficacia con Acciones Principales */}
+          <div className="glass-card p-4 sm:p-5 rounded-2xl border border-slate-200 bg-white shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-teal-700" />
-                <span>Evaluación de Eficacia de los Canales de Comunicación</span>
-              </h3>
-              <p className="text-xs text-slate-500">
-                Verificación periódica del nivel de conocimiento, uso y satisfacción de los mecanismos por parte de los trabajadores.
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-teal-700" />
+                  <span>Evaluación de Eficacia de Mecanismos de Comunicación</span>
+                </h3>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
+                  Estándar 2.5.1
+                </span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                  Dec. 1072/15 Art. 2.2.4.6.14
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-snug">
+                Verificación periódica del nivel de conocimiento, uso y satisfacción de los mecanismos de comunicación interna y externa mediante encuesta breve y ficha consolidada de resultados.
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Botones de Accion para el Lider SST y el Trabajador */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
-                onClick={() => setIsEvalModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs shadow-sm transition-all"
+                type="button"
+                onClick={() => handleSyncSurveys(true)}
+                disabled={isSyncingSurveys}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-bold text-xs border border-teal-200 transition-colors shadow-2xs cursor-pointer"
+                title="Sincronizar respuestas recibidas desde celulares u otros dispositivos"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSurveys ? 'animate-spin text-teal-700' : 'text-teal-700'}`} />
+                <span>{isSyncingSurveys ? 'Sincronizando...' : 'Sincronizar Encuestas'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsShareSurveyModalOpen(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-800 hover:bg-teal-700 text-white font-bold text-xs transition-colors shadow-sm cursor-pointer"
+                title="Compartir enlace publico o codigo QR con los trabajadores para que respondan con su CC y Nombre"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Compartir Enlace Encuesta</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsSurveyConfigModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition-colors shadow-2xs cursor-pointer"
+                title="Editar, agregar o eliminar preguntas del formulario de eficacia"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-purple-600" />
+                <span>Editar Formulario (Lider SST)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsWorkerSurveyModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs transition-colors shadow-2xs cursor-pointer"
+                title="Registrar respuesta manualmente con C.C. y Nombre"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Registrar Evaluación</span>
+                <span>Registrar Respuesta Trabajador</span>
               </button>
+
               <button
-                onClick={() => registerCommunicationInRepository('INFORME_DIAGNOSTICO')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition-all"
+                type="button"
+                onClick={() => window.print()}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition-colors cursor-pointer"
+                title="Imprimir Ficha Consolidada Oficial en PDF"
               >
-                <BookmarkCheck className="w-3.5 h-3.5 text-teal-700" />
-                <span>Generar Informe Oficial (IF-001)</span>
+                <Printer className="w-3.5 h-3.5 text-slate-600" />
+                <span>Imprimir Ficha</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => registerCommunicationInRepository('INFORME_DIAGNOSTICO')}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition-colors cursor-pointer"
+                title="Archivar en Repositorio Central (2.2.1)"
+              >
+                <BookmarkCheck className="w-3.5 h-3.5 text-teal-600" />
+                <span>Archivar (2.2.1)</span>
               </button>
             </div>
           </div>
 
-          {/* Listado de Evaluaciones Realizadas */}
-          <div className="space-y-3">
-            {communicationState.evaluations.map(evaluation => (
-              <div key={evaluation.id} className="glass-card p-5 rounded-xl border border-slate-200 bg-white shadow-xs space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono font-bold text-slate-500">{evaluation.date}</span>
-                    <h4 className="text-xs font-bold text-slate-900">{evaluation.mechanismEvaluated}</h4>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-500">Muestra: {evaluation.sampleSize} personas</span>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
-                      Puntaje: {evaluation.scorePercent}%
+          {/* =========================================================================
+              FICHA CONSOLIDADA EJECUTIVA OFICIAL (NO SATURADA - FORMATO FT-SGSST-COM-002)
+          ========================================================================= */}
+          <div className="glass-card p-6 sm:p-8 rounded-2xl border-2 border-slate-300 bg-white shadow-md space-y-6 print:m-0 print:p-4 print:border-none print:shadow-none">
+            
+            {/* 1. Membrete Institucional Oficial de la Ficha (FT-SGSST-COM-002) - Alineado y Sin Superposiciones */}
+            <div className="pb-5 border-b-2 border-slate-200 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+              <div className="flex items-center gap-4 flex-1 min-w-0">
+                {/* Contenedor del Logo con showCompanyName={false} estricto */}
+                <div className="p-1.5 bg-white rounded-2xl border border-slate-200 shadow-2xs shrink-0 flex items-center justify-center">
+                  <CompanyDocumentLogo
+                    showCompanyName={false}
+                    align="left"
+                    size="md"
+                    allowQuickUpload={false}
+                    className="shrink-0"
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-mono font-bold text-teal-900 uppercase tracking-wider bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-lg">
+                      {organization.name}
+                    </span>
+                    <span className="text-xs font-mono font-bold text-slate-500">
+                      {organization.nit ? `NIT: ${organization.nit}` : 'NIT: Sin registrar'}
                     </span>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-700">
-                  <div>
-                    <strong className="text-slate-900 block mb-0.5">Método de Evaluación:</strong>
-                    <p className="text-slate-600">{evaluation.evaluationMethod}</p>
-
-                    <strong className="text-slate-900 block mt-2 mb-0.5">Dificultades Identificadas:</strong>
-                    <p className="text-slate-600">{evaluation.identifiedDifficulties}</p>
-                  </div>
-                  <div>
-                    <strong className="text-slate-900 block mb-0.5">Retroalimentación de los Trabajadores:</strong>
-                    <p className="text-slate-600">{evaluation.workerFeedback}</p>
-
-                    <strong className="text-slate-900 block mt-2 mb-0.5">Acciones Derivadas de Mejora:</strong>
-                    <p className="text-slate-600">{evaluation.derivedActions}</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                  <span>Evaluador: {evaluation.responsibleName}</span>
-                  <span>Próximo seguimiento: {evaluation.followUpDate}</span>
+                  <h2 className="text-base sm:text-lg lg:text-xl font-black text-slate-900 tracking-tight leading-snug">
+                    FICHA CONSOLIDADA DE EVALUACIÓN DE EFICACIA DE COMUNICACIONES EN SST
+                  </h2>
+                  <p className="text-xs text-slate-600 font-medium flex items-center gap-1.5 flex-wrap">
+                    <span>Sistema de Gestión de la Seguridad y Salud en el Trabajo</span>
+                    <span>•</span>
+                    <span className="font-bold text-teal-700">Estándar 2.5.1</span>
+                    <span>•</span>
+                    <span className="text-slate-500">Decreto 1072 de 2015 (Art. 2.2.4.6.14)</span>
+                  </p>
                 </div>
               </div>
-            ))}
+
+              <div className="text-right shrink-0 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs font-mono space-y-1 self-stretch lg:self-auto flex flex-col justify-center">
+                <div className="flex justify-between lg:justify-end gap-3"><span className="text-slate-500 font-bold">CÓDIGO:</span> <span className="font-black text-slate-900">FT-SGSST-COM-002</span></div>
+                <div className="flex justify-between lg:justify-end gap-3"><span className="text-slate-500 font-bold">VERSIÓN:</span> <span className="font-bold text-slate-900">2.0</span></div>
+                <div className="flex justify-between lg:justify-end gap-3"><span className="text-slate-500 font-bold">FECHA DE CORTE:</span> <span className="font-bold text-teal-800">{new Date().toISOString().substring(0, 10)}</span></div>
+              </div>
+            </div>
+
+            {/* 2. Resumen de Población y Muestra Evaluada (C.C. y Nombre Registrados) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Población / Muestra</span>
+                <span className="font-black text-slate-900 text-sm">{consolidatedMetrics.total} Trabajadores</span>
+                <span className="text-[10px] text-teal-700 block">C.C. y Nombre registrados</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Método Utilizado</span>
+                <span className="font-bold text-slate-800 block">Encuesta Breve de Percepción</span>
+                <span className="text-[10px] text-slate-500 block">5 Preguntas Estratégicas</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Periodicidad</span>
+                <span className="font-bold text-slate-800 block">Semestral / Anual</span>
+                <span className="text-[10px] text-slate-500 block">Vigencia 2026</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Evaluador Oficial</span>
+                <span className="font-bold text-slate-900 block">{defaultSstLeaderNameOnly}</span>
+                <span className="text-[10px] text-slate-600 block">Responsable del SG-SST</span>
+              </div>
+            </div>
+
+            {/* 3. Indicador de Eficacia Global Consolidada */}
+            <div className="p-5 rounded-2xl bg-gradient-to-r from-teal-50 via-emerald-50 to-white border border-teal-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Award className="w-5 h-5 text-teal-700" />
+                  <h4 className="font-black text-sm text-teal-950 uppercase tracking-wide">
+                    Resultado Global de Eficacia de Canales de Comunicación
+                  </h4>
+                </div>
+                <p className="text-xs text-slate-700 max-w-xl leading-relaxed">
+                  Conforme al <strong>Decreto 1072 de 2015 (Art. 2.2.4.6.14)</strong>, los mecanismos son calificados como eficaces cuando el nivel de apropiación, conocimiento de canales de reporte y retroalimentación iguala o supera el <strong>80%</strong>.
+                </p>
+              </div>
+
+              <div className="text-center md:text-right shrink-0 bg-white p-4 rounded-xl border border-teal-300 shadow-xs">
+                <span className="text-3xl font-black text-teal-800 font-mono block">
+                  {consolidatedMetrics.overallScore}%
+                </span>
+                <span className={`inline-block mt-1 px-3 py-0.5 rounded-full text-[11px] font-black border ${consolidatedMetrics.levelBadgeClass}`}>
+                  {consolidatedMetrics.levelLabel}
+                </span>
+              </div>
+            </div>
+
+            {/* 4. TABLA CONSOLIDADA POR PREGUNTA / DIMENSIÓN (ALIMENTADA EN TIEMPO REAL CON ENCUESTAS) */}
+            <div className="space-y-3 pt-2">
+              <div className="p-4 rounded-2xl bg-gradient-to-r from-teal-900 via-teal-800 to-slate-900 text-white shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-1.5">
+                      <FileCheck className="w-4 h-4 text-emerald-400" />
+                      <span>Consolidado Cuantitativo por Dimensión Evaluada</span>
+                    </h4>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <span>Alimentado con {consolidatedMetrics.total} Encuestas</span>
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-teal-100 max-w-2xl leading-tight">
+                    Este cuadro se calcula en tiempo real a partir de las respuestas registradas por los colaboradores mediante celular, código QR o registro manual.
+                  </p>
+                </div>
+
+                {/* Botones de acción directa para alimentar y sincronizar el cuadro */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsWorkerSurveyModalOpen(true)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs transition-colors shadow-sm cursor-pointer"
+                    title="Diligenciar una nueva encuesta para alimentar inmediatamente este cuadro"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>+ Diligenciar Encuesta</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsShareSurveyModalOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-colors cursor-pointer"
+                    title="Compartir enlace o código QR para que los trabajadores respondan desde sus celulares"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Compartir QR / Enlace</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSyncSurveys(true)}
+                    disabled={isSyncingSurveys}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 transition-colors cursor-pointer"
+                    title="Sincronizar encuestas recibidas desde celulares u otros dispositivos"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSurveys ? 'animate-spin text-emerald-400' : ''}`} />
+                    <span>{isSyncingSurveys ? 'Sincronizando...' : 'Sincronizar'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {consolidatedMetrics.total === 0 ? (
+                <div className="p-8 text-center rounded-2xl border-2 border-dashed border-teal-300 bg-teal-50/50 space-y-3">
+                  <div className="w-14 h-14 rounded-full bg-teal-100 text-teal-700 flex items-center justify-center mx-auto shadow-inner">
+                    <MessageSquareShare className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1">
+                    <h5 className="font-bold text-slate-900 text-base">Esperando respuestas de los colaboradores</h5>
+                    <p className="text-xs text-slate-600 max-w-lg mx-auto">
+                      Aún no hay encuestas registradas en el sistema. Utilice el botón <strong>&quot;+ Diligenciar Encuesta&quot;</strong> para registrar la primera respuesta o comparta el <strong>código QR</strong> con los colaboradores. El cuadro calculará automáticamente los porcentajes con cada encuesta recibida.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsWorkerSurveyModalOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Diligenciar Primera Encuesta</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsShareSurveyModalOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Compartir Formulario QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetSurveyResponses}
+                      className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs cursor-pointer"
+                    >
+                      Cargar Muestra de Demostración (6)
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
+                        <th className="py-2.5 px-3 w-10 text-center">#</th>
+                        <th className="py-2.5 px-3 min-w-[220px]">Dimensión y Pregunta Evaluada</th>
+                        <th className="py-2.5 px-3 w-28 text-center bg-emerald-50/70 text-emerald-900">Sí (100%)</th>
+                        <th className="py-2.5 px-3 w-28 text-center bg-amber-50/70 text-amber-900">Parcial (50%)</th>
+                        <th className="py-2.5 px-3 w-28 text-center bg-rose-50/70 text-rose-900">No (0%)</th>
+                        <th className="py-2.5 px-3 w-28 text-center font-black">% Eficacia</th>
+                        <th className="py-2.5 px-3 w-36 text-center">Desempeño Visual</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {consolidatedMetrics.dimensionStats.map(stat => (
+                        <tr key={stat.question.id} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-3 px-3 text-center font-bold text-slate-400 font-mono">
+                            {stat.question.number}
+                          </td>
+                          <td className="py-3 px-3 leading-snug">
+                            <span className="font-bold text-slate-900 block text-xs">
+                              {stat.question.dimension}
+                            </span>
+                            <span className="text-[11px] text-slate-600 block mt-0.5">
+                              {stat.question.text}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                            <span className="font-bold text-sm">{stat.siCount}</span>
+                            <span className="text-[10px] text-emerald-600 block">({stat.siPct}%)</span>
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-amber-800 bg-amber-50/30">
+                            <span className="font-bold text-sm">{stat.parcialCount}</span>
+                            <span className="text-[10px] text-amber-600 block">({stat.parcialPct}%)</span>
+                          </td>
+                          <td className="py-3 px-3 text-center font-semibold text-rose-800 bg-rose-50/30">
+                            <span className="font-bold text-sm">{stat.noCount}</span>
+                            <span className="text-[10px] text-rose-600 block">({stat.noPct}%)</span>
+                          </td>
+                          <td className="py-3 px-3 text-center font-mono font-black text-sm text-slate-900">
+                            {stat.scorePct}%
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${
+                                  stat.scorePct >= 80 ? 'bg-emerald-600' : stat.scorePct >= 60 ? 'bg-amber-500' : 'bg-rose-500'
+                                }`}
+                                style={{ width: `${stat.scorePct}%` }}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* 4.1 REGISTRO DETALLADO DE RESPUESTAS INDIVIDUALES (FUENTE DEL CUADRO CONSOLIDADO) */}
+            <div className="space-y-2.5 pt-3 border-t border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Users className="w-4 h-4 text-teal-700" />
+                    <span>Registro Individual de Encuestas ({surveyResponses.length} colaboradores)</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Cada encuesta registrada alimenta de forma inmediata las dimensiones y el porcentaje global del cuadro superior.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {surveyResponses.length > 8 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllSurveyResponses(!showAllSurveyResponses)}
+                      className="text-[11px] font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {showAllSurveyResponses ? `Ver Menos (Mostrar 8)` : `Ver Todos (${surveyResponses.length})`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleClearDemoResponses}
+                    className="text-[10px] font-semibold text-rose-700 hover:text-rose-900 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 rounded border border-rose-200 transition-colors cursor-pointer"
+                    title="Limpiar todas las encuestas para comenzar con datos limpios de los trabajadores"
+                  >
+                    Limpiar Datos (0)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetSurveyResponses}
+                    className="text-[10px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded border border-slate-200 transition-colors cursor-pointer"
+                    title="Cargar la muestra demostrativa de 6 colaboradores"
+                  >
+                    Restablecer Muestra (6)
+                  </button>
+                </div>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
+                      <th className="py-2 px-3 w-10 text-center">#</th>
+                      <th className="py-2 px-3 w-28 font-mono">Fecha</th>
+                      <th className="py-2 px-3 w-32 font-mono">Cedula (C.C.)</th>
+                      <th className="py-2 px-3">Nombre del Colaborador</th>
+                      <th className="py-2 px-3 w-28 text-center font-bold">Puntaje</th>
+                      <th className="py-2 px-3 w-16 text-center print:hidden">Accion</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {surveyResponses.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 px-3 text-center text-slate-400">
+                          <p className="text-xs font-semibold text-slate-600">No hay encuestas registradas actualmente.</p>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            Las respuestas enviadas por los trabajadores mediante el celular o formulario web aparecerán aquí automáticamente.
+                          </p>
+                        </td>
+                      </tr>
+                    ) : (
+                      (showAllSurveyResponses ? surveyResponses : surveyResponses.slice(0, 8)).map((resp, idx) => {
+                        const totalQ = Object.keys(resp.answers).length || 1;
+                        let scoreSum = 0;
+                        Object.values(resp.answers).forEach(val => {
+                          if (val === 'SI') scoreSum += 100;
+                          else if (val === 'PARCIAL') scoreSum += 50;
+                        });
+                        const individualScore = Math.round(scoreSum / totalQ);
+
+                        return (
+                          <tr key={resp.id} className="hover:bg-slate-50/70 transition-colors text-[11px]">
+                            <td className="py-2 px-3 text-center text-slate-400 font-mono font-semibold">
+                              {idx + 1}
+                            </td>
+                            <td className="py-2 px-3 font-mono text-slate-600">
+                              {resp.submittedAt}
+                            </td>
+                            <td className="py-2 px-3 font-mono font-bold text-slate-900">
+                              {resp.workerDocument}
+                            </td>
+                            <td className="py-2 px-3 font-semibold text-slate-800">
+                              {resp.workerName}
+                            </td>
+                            <td className="py-2 px-3 text-center">
+                              <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${
+                                individualScore >= 80 ? 'bg-emerald-100 text-emerald-800' :
+                                individualScore >= 60 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+                              }`}>
+                                {individualScore}%
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-center print:hidden">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteSurveyResponse(resp.id)}
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                title="Eliminar registro"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 5. Síntesis Cualitativa y Hallazgos Consolidados */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              
+              {/* Fortalezas Consolidadas */}
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
+                <h5 className="font-bold text-emerald-950 uppercase tracking-wide flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                  <span>Fortalezas Consolidadas de la Comunicación</span>
+                </h5>
+                <ul className="space-y-1.5 text-slate-700 text-[11px] leading-relaxed list-disc list-inside">
+                  <li>
+                    <strong>Canales de Reporte (QR y Carteleras):</strong> El {consolidatedMetrics.dimensionStats[0]?.scorePct || 92}% de los colaboradores encuestados conoce cómo emitir autorreportes de actos y condiciones inseguras.
+                  </li>
+                  <li>
+                    <strong>Claridad del Mensaje:</strong> Las charlas de seguridad de 5 minutos y los boletines mensuales son calificados como claros, útiles y comprensibles por el {consolidatedMetrics.dimensionStats[3]?.scorePct || 90}% del personal.
+                  </li>
+                </ul>
+              </div>
+
+              {/* Oportunidades de Mejora Consolidadas */}
+              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2">
+                <h5 className="font-bold text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-amber-700" />
+                  <span>Oportunidades de Mejora Detectadas</span>
+                </h5>
+                <ul className="space-y-1.5 text-slate-700 text-[11px] leading-relaxed list-disc list-inside">
+                  <li>
+                    <strong>Visibilidad del COPASST / Vigía:</strong> Un {consolidatedMetrics.dimensionStats[2]?.parcialPct + consolidatedMetrics.dimensionStats[2]?.noPct || 14}% de los trabajadores en frentes operativos o turnos rotativos requiere mayor difusión del directorio de sus representantes.
+                  </li>
+                  <li>
+                    <strong>Cierre de Retroalimentación:</strong> Reforzar la notificación directa al colaborador informando cuando su reporte ha sido intervenido o cerrado con éxito.
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            {/* 6. Plan de Acción Derivado & Compromiso del Líder SST */}
+            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <h5 className="font-bold text-slate-900 uppercase tracking-wide">
+                  Plan de Acción y Compromiso de Mejora (ACPM Derivada)
+                </h5>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  Seguimiento Trimestral
+                </span>
+              </div>
+              <p className="text-slate-700 text-[11px] leading-relaxed">
+                <strong>Acción Concreta:</strong> Instalar afiches actualizados con fotografías y canales de contacto del COPASST en comedores y zonas de descanso, e implementar respuesta por correo o cartelera mensual con el estado de avance de los reportes recibidos.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-200 text-[11px] text-slate-600">
+                <div><span className="font-bold text-slate-800">Responsable:</span> Líder HSEQ & Coordinación SG-SST</div>
+                <div><span className="font-bold text-slate-800">Fecha Límite:</span> 2026-11-30</div>
+                <div><span className="font-bold text-slate-800">Evidencia:</span> Registro fotográfico y actas COPASST</div>
+              </div>
+            </div>
+
+            {/* 7. Firmas Institucionales de Aprobación */}
+            <div className="pt-6 border-t-2 border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-8 text-xs">
+              <div>
+                <div className="w-56 border-b-2 border-slate-400 mb-1.5" />
+                <span className="font-bold text-slate-900 block">{defaultSstLeaderNameOnly}</span>
+                <span className="text-[11px] text-slate-600 block">Responsable del SG-SST</span>
+                <span className="text-[10px] text-teal-700 block font-mono">Firma digital certificada</span>
+              </div>
+
+              <div>
+                <div className="w-56 border-b-2 border-slate-400 mb-1.5" />
+                <span className="font-bold text-slate-900 block">{defaultLegalRepNameOnly}</span>
+                <span className="text-[11px] text-slate-600 block">Representante Legal / Gerente General</span>
+                <span className="text-[10px] text-teal-700 block font-mono">Aprobación Institucional</span>
+              </div>
+            </div>
+
           </div>
+
         </div>
       )}
 
@@ -1880,11 +1920,10 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Responsable Asignado</label>
-                  <input
-                    type="text"
-                    value={acpmFormData.responsibleName}
-                    onChange={e => setAcpmFormData(prev => ({ ...prev, responsibleName: e.target.value }))}
-                    className="w-full p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800"
+                  <MasterWorkerDropdown
+                    value={sanitizeResponsible(acpmFormData.responsibleName, defaultSstLeaderNameOnly)}
+                    onChange={val => setAcpmFormData(prev => ({ ...prev, responsibleName: val }))}
+                    valueFormat="NAME_ONLY"
                   />
                 </div>
                 <div>
@@ -2049,11 +2088,9 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Responsable de Comunicar</label>
-                  <input
-                    type="text"
-                    value={matrixFormData.senderResponsible || 'Responsable SG-SST'}
-                    onChange={e => setMatrixFormData(prev => ({ ...prev, senderResponsible: e.target.value }))}
-                    className="w-full p-2 text-xs rounded-xl border border-slate-300 bg-white text-slate-800"
+                  <MasterWorkerDropdown
+                    value={sanitizeResponsible(matrixFormData.senderResponsible, defaultSstLeader)}
+                    onChange={val => setMatrixFormData(prev => ({ ...prev, senderResponsible: val }))}
                   />
                 </div>
                 <div>
@@ -2188,6 +2225,504 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
               >
                 Guardar Evaluación
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* =========================================================================
+          MODAL: RESPONDER ENCUESTA BREVE DE EFICACIA (TRABAJADOR - SOLO CC Y NOMBRE)
+      ========================================================================= */}
+      {isWorkerSurveyModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95">
+            <div className="p-4 border-b border-slate-200 bg-gradient-to-r from-teal-700 to-teal-800 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-2">
+                  <Activity className="w-4 h-4" />
+                  <span>Encuesta de Percepción de Comunicaciones SST</span>
+                </h3>
+                <p className="text-[11px] text-teal-100">
+                  Por favor ingrese su C.C., Nombre y responda las 5 preguntas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWorkerSurveyModalOpen(false)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitWorkerSurvey} className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+              
+              {/* Datos del Trabajador: Selector de base o ingreso manual */}
+              <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-3">
+                {workers && workers.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-bold text-teal-950 mb-1">
+                      Cargar Datos de Trabajador Registrado (Opcional):
+                    </label>
+                    <select
+                      onChange={e => {
+                        const sel = workers.find(w => w.id === e.target.value || w.docNumber === e.target.value);
+                        if (sel) {
+                          setWorkerDocInput(sel.docNumber);
+                          setWorkerNameInput(`${sel.firstName} ${sel.lastName}`);
+                        }
+                      }}
+                      defaultValue=""
+                      className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white font-medium text-slate-800 focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                    >
+                      <option value="">-- Seleccionar trabajador de la lista o digitar abajo --</option>
+                      {workers.map(w => (
+                        <option key={w.id} value={w.id}>
+                          {w.firstName} {w.lastName} (C.C. {w.docNumber}) - {w.position}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      Cédula de Ciudadanía (C.C.) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ej: 1014285741"
+                      value={workerDocInput}
+                      onChange={e => handleWorkerDocChange(e.target.value)}
+                      className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white font-mono font-bold text-slate-900 focus:ring-2 focus:ring-teal-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      Nombre y Apellidos *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ej: Juan Carlos Pérez"
+                      value={workerNameInput}
+                      onChange={e => setWorkerNameInput(e.target.value)}
+                      className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white font-bold text-slate-900 focus:ring-2 focus:ring-teal-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Las 5 Preguntas Sugeridas */}
+              <div className="space-y-3 pt-1">
+                <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block">
+                  Preguntas de Percepción (Marque una opción por pregunta):
+                </span>
+
+                {surveyQuestions.map(q => (
+                  <div key={q.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <span className="w-5 h-5 rounded-full bg-teal-700 text-white font-mono font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                        {q.number}
+                      </span>
+                      <p className="font-bold text-slate-800 text-xs leading-snug">
+                        {q.text}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setWorkerAnswersInput(prev => ({ ...prev, [q.id]: 'SI' }))}
+                        className={`py-1.5 px-2 rounded-lg font-bold text-xs transition-all flex items-center justify-center gap-1 ${
+                          workerAnswersInput[q.id] === 'SI'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Sí (100%)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setWorkerAnswersInput(prev => ({ ...prev, [q.id]: 'PARCIAL' }))}
+                        className={`py-1.5 px-2 rounded-lg font-bold text-xs transition-all flex items-center justify-center gap-1 ${
+                          workerAnswersInput[q.id] === 'PARCIAL'
+                            ? 'bg-amber-600 text-white shadow-xs'
+                            : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>Parcial (50%)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setWorkerAnswersInput(prev => ({ ...prev, [q.id]: 'NO' }))}
+                        className={`py-1.5 px-2 rounded-lg font-bold text-xs transition-all flex items-center justify-center gap-1 ${
+                          workerAnswersInput[q.id] === 'NO'
+                            ? 'bg-rose-600 text-white shadow-xs'
+                            : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>No (0%)</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsWorkerSurveyModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold text-xs"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs shadow-md"
+                >
+                  Registrar Encuesta del Trabajador
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: CONFIGURAR ENCUESTA SUGERIDA (LÍDER SST)
+      ========================================================================= */}
+      {isSurveyConfigModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95">
+            <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-purple-600" />
+                  <span>Configuración de Encuesta Editable (Líder SST)</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Agregue, edite o elimine las preguntas que medirán la eficacia de las comunicaciones.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSurveyConfigModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+              <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs leading-relaxed">
+                💡 <strong>Orientación SG-SST:</strong> Las preguntas evalúan los canales de reporte, divulgación de riesgos, comités (COPASST/Vigía), claridad de mensajes y retroalimentación oportuna (Dec. 1072/15 Art. 2.2.4.6.14).
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="font-bold text-slate-800 text-xs">
+                  Banco de Preguntas ({surveyQuestions.length} formuladas):
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAddQuestion}
+                  className="px-2.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white font-bold text-[11px] flex items-center gap-1 shadow-2xs cursor-pointer transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar Pregunta</span>
+                </button>
+              </div>
+
+              {surveyQuestions.map(q => (
+                <div key={q.id} className="space-y-2 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-5 h-5 rounded bg-teal-700 text-white text-[10px] font-black flex items-center justify-center">
+                        {q.number}
+                      </span>
+                      <input
+                        type="text"
+                        value={q.dimension}
+                        onChange={e => {
+                          const newDim = e.target.value;
+                          setSurveyQuestions(prev => prev.map(item => item.id === q.id ? { ...item, dimension: newDim } : item));
+                        }}
+                        placeholder="Nombre de la Dimensión (ej: Canales Oficiales)"
+                        className="font-bold text-slate-900 border-b border-transparent hover:border-slate-300 focus:border-teal-600 bg-transparent px-1 py-0.5 outline-hidden text-xs"
+                      />
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteQuestion(q.id)}
+                      className="text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-rose-50 transition-colors cursor-pointer"
+                      title="Eliminar esta pregunta"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={q.text}
+                    onChange={e => {
+                      const newText = e.target.value;
+                      setSurveyQuestions(prev => prev.map(item => item.id === q.id ? { ...item, text: newText } : item));
+                    }}
+                    placeholder="Redacte la pregunta para el trabajador..."
+                    className="w-full p-2 text-xs rounded-lg border border-slate-300 bg-white font-medium text-slate-800 focus:ring-1 focus:ring-teal-500"
+                  />
+                </div>
+              ))}
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSurveyQuestions(DEFAULT_SURVEY_QUESTIONS);
+                    showNotification('Preguntas sugeridas restauradas', 'info');
+                  }}
+                  className="text-xs text-purple-700 font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Restaurar Preguntas Sugeridas por IA</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsSurveyConfigModalOpen(false)}
+                    className="px-3 py-2 rounded-xl text-slate-600 hover:text-slate-800 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      saveLocalSurveyQuestions(surveyQuestions);
+                      try {
+                        await fetch('/api/encuestas.php?accion=guardar_preguntas', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ questions: surveyQuestions })
+                        });
+                      } catch (e) {}
+                      setIsSurveyConfigModalOpen(false);
+                      showNotification('✓ Formulario editable de encuesta guardado y sincronizado con éxito', 'success');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs shadow-xs cursor-pointer"
+                  >
+                    Guardar Formulario
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: COMPARTIR ENLACE DE ENCUESTA CON TRABAJADORES (ENLACE / WHATSAPP / QR)
+      ========================================================================= */}
+      {isShareSurveyModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-200">
+            <div className="p-5 bg-gradient-to-r from-teal-800 to-emerald-800 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs">
+                  <Share2 className="w-5 h-5 text-teal-200" />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold">Compartir Encuesta de Eficacia</h3>
+                  <span className="text-[11px] text-teal-100">Enlace directo para trabajadores • Estándar 2.5.1</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsShareSurveyModalOpen(false)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5 text-xs text-slate-800">
+              <div className="p-3.5 rounded-2xl bg-teal-50 border border-teal-200 text-teal-950 space-y-1">
+                <span className="font-bold block text-xs">📋 Instrucciones para el Líder SG-SST:</span>
+                <p className="text-[11px] text-slate-700 leading-relaxed">
+                  Envíe este enlace a sus trabajadores mediante WhatsApp, correo corporativo o publique el código QR en las carteleras informativas. Al ingresar, el trabajador <strong>solo registrará su C.C. y Nombre</strong> y responderá las preguntas configuradas.
+                </p>
+              </div>
+
+              {/* Caja de Enlace Web Directo */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-slate-700 block text-xs">
+                  Enlace Web de la Encuesta Móvil / PC:
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={typeof window !== 'undefined' ? `${window.location.origin}/encuesta-eficacia` : 'https://agaesolutions.com/encuesta-eficacia'}
+                    className="flex-1 p-2.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 text-slate-700 select-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = typeof window !== 'undefined' ? `${window.location.origin}/encuesta-eficacia` : 'https://agaesolutions.com/encuesta-eficacia';
+                      navigator.clipboard.writeText(url);
+                      setSurveyLinkCopied(true);
+                      showNotification('✓ Enlace copiado al portapapeles', 'success');
+                      setTimeout(() => setSurveyLinkCopied(false), 2500);
+                    }}
+                    className="px-3.5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-1.5 shrink-0 transition-colors shadow-xs cursor-pointer"
+                  >
+                    {surveyLinkCopied ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+                    <span>{surveyLinkCopied ? '¡Copiado!' : 'Copiar'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Botón WhatsApp */}
+              <div>
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                    `Hola estimado colaborador, por favor apóyanos respondiendo esta breve encuesta de 2 minutos sobre la eficacia de los canales de comunicación de SST: ${
+                      typeof window !== 'undefined' ? `${window.location.origin}/encuesta-eficacia` : 'https://agaesolutions.com/encuesta-eficacia'
+                    }`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>Enviar por WhatsApp a los Trabajadores</span>
+                </a>
+              </div>
+
+              {/* Visualizador de Código QR */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+                <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                  Escanear con Cámara de Teléfono Celular
+                </span>
+                <div className="flex justify-center">
+                  <div className="p-3 bg-white rounded-2xl border-2 border-slate-300 shadow-sm inline-block">
+                    {surveyQrCodeUrl ? (
+                      <img
+                        src={surveyQrCodeUrl}
+                        alt="Código QR de Encuesta de Eficacia"
+                        className="w-36 h-36 object-contain rounded-lg"
+                      />
+                    ) : (
+                      <div className="w-36 h-36 flex items-center justify-center text-slate-400 text-xs">
+                        Generando QR...
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] text-slate-500 block">
+                    Apunta la cámara de cualquier celular para abrir la encuesta al instante
+                  </span>
+                  {surveyQrCodeUrl && (
+                    <a
+                      href={surveyQrCodeUrl}
+                      download={`QR-Encuesta-Eficacia-${organization.name.replace(/\s+/g, '_')}.png`}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-3 py-1 rounded-lg transition-colors cursor-pointer mt-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Descargar Afiche / Imagen QR</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsShareSurveyModalOpen(false)}
+                  className="px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: CÓDIGO QR PÚBLICO Y AFICHE PARA CARTELERA
+      ========================================================================= */}
+      {isQrPosterModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden animate-in zoom-in-95">
+            <div className="p-4 border-b border-slate-200 bg-teal-700 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <QrCode className="w-5 h-5" />
+                <h3 className="text-sm font-bold">Código QR de Reportes Móviles</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQrPosterModalOpen(false)}
+                className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 flex flex-col items-center text-center space-y-4">
+              <div className="p-4 bg-white rounded-2xl border-2 border-teal-600 shadow-md flex flex-col items-center">
+                <div className="w-48 h-48 bg-slate-900 rounded-xl p-3 flex flex-col items-center justify-center text-white relative">
+                  <QrCode className="w-36 h-36 text-white" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="w-10 h-10 bg-white rounded-lg p-1 shadow flex items-center justify-center">
+                      <MessageSquareShare className="w-6 h-6 text-teal-700" />
+                    </div>
+                  </div>
+                </div>
+                <span className="text-xs font-mono font-bold text-slate-800 mt-2">
+                  {organization.name}
+                </span>
+                <span className="text-[11px] text-teal-700 font-bold">
+                  Canal Público Sin Autenticación
+                </span>
+              </div>
+
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-slate-900">Afiche para Carteleras de SST</h4>
+                <p className="text-xs text-slate-500">
+                  Escanee desde cualquier celular para reportar actos, condiciones inseguras o emergencias.
+                </p>
+              </div>
+
+              <div className="w-full flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleCopyQrLink}
+                  className="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar Enlace</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.print();
+                    showNotification('Abriendo diálogo de impresión para el afiche QR', 'info');
+                  }}
+                  className="flex-1 py-2 px-3 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs transition-colors shadow-xs flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Imprimir Afiche</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

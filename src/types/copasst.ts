@@ -83,6 +83,40 @@ export interface VigiaActuation {
 // --------------------------------------------------
 // Proceso Electoral COPASST (>= 10 trabajadores)
 // --------------------------------------------------
+export type CopasstNominationModality = 'AUTOPOSTULACION' | 'COMPANERO' | 'ADMINISTRATIVA';
+
+export type CopasstCandidateWorkflowStatus =
+  | 'POSTULADO'
+  | 'PENDIENTE_ACEPTACION'
+  | 'ACEPTADO'
+  | 'RECHAZADO'
+  | 'CANDIDATO_HABILITADO';
+
+export interface CopasstConvocationConfig {
+  id: string;
+  title: string;
+  openDate: string;
+  closeDate: string;
+  periodStart: string;
+  periodEnd: string;
+  requirements: string;
+  principalsCount: number;
+  substitutesCount: number;
+  isPublished: boolean;
+  publishedAt?: string;
+}
+
+export interface CopasstProcessHistoryItem {
+  id: string;
+  mechanismType: CopasstMechanismType;
+  periodStart: string;
+  periodEnd: string;
+  conformedAt: string;
+  actCode: string;
+  summary: string;
+  membersSummary: string[];
+}
+
 export interface CopasstCandidate {
   id: string;
   workerId: string;
@@ -91,6 +125,16 @@ export interface CopasstCandidate {
   registrationDate: string;
   proposalBrief?: string;
   status: 'POSTULADO' | 'ACEPTADO' | 'RETIRADO';
+  workflowStatus?: CopasstCandidateWorkflowStatus;
+  nominationModality?: CopasstNominationModality;
+  nominatedByWorkerId?: string;
+  nominatedByName?: string;
+  acceptanceDate?: string;
+  rejectionReason?: string;
+  requirementsVerified?: boolean;
+  documentsNotes?: string;
+  notificationSentAt?: string;
+  acceptanceToken?: string;
   votesCount: number;
   isElected: boolean;
   electedRole?: 'PRINCIPAL' | 'SUPLENTE';
@@ -106,9 +150,16 @@ export interface CopasstElectionState {
   periodStart: string; // e.g. "2025" o "2026-03"
   periodEnd: string; // 2 años
   convocationDate: string;
+  nominationStartDate?: string;
+  nominationEndDate?: string;
   candidatesPublicationDate: string;
   votingStartDate: string;
   votingEndDate: string;
+  scrutinyDate?: string;
+  convocation?: CopasstConvocationConfig;
+  nominationsClosed?: boolean;
+  nominationsClosedAt?: string;
+  publicNominationUrlToken?: string;
   isVotingOpen: boolean;
   isClosed: boolean;
   closedAt?: string;
@@ -151,6 +202,8 @@ export interface CopasstMeetingMemberSignature {
   signed?: boolean;
   isSigned?: boolean;
   signedAt?: string;
+  signatureDataUrl?: string;
+  signatureMethod?: 'TABLERO_TACTIL' | 'MANUAL_FISICA';
   signatureToken?: string;
   auditToken?: string;
 }
@@ -165,6 +218,7 @@ export interface CopasstMeetingAgendaDetail {
 export interface CopasstMeeting {
   id: string;
   meetingNumber: number; // e.g. 1, 2, 3...
+  meetingType?: 'ORDINARIA' | 'EXTRAORDINARIA';
   actaCode: string; // e.g. "ACTA-COP-2026-01"
   date: string; // YYYY-MM-DD
   time?: string;
@@ -245,6 +299,101 @@ export interface CopasstTrainingCourse {
   status: 'PROGRAMADA' | 'EJECUTADA';
 }
 
+export interface CopasstDocumentSignature {
+  id: string;
+  workerId: string;
+  workerName: string;
+  docNumber: string;
+  position?: string;
+  role: string;
+  signatureDataUrl: string;
+  signedAt: string;
+  signatureToken?: string;
+}
+
+export interface CopasstDocumentCustomContent {
+  customTitle?: string;
+  expandedContent?: string;
+  observations?: string;
+  additionalClauses?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface CopasstHybridDocSignature {
+  id: string;
+  workerId: string;
+  workerName: string;
+  docNumber: string;
+  position?: string;
+  role: string;
+  signatureDataUrl: string;
+  signedAt: string;
+  consentAccepted: boolean;
+  consentText: string;
+  deviceInfo?: string;
+  versionSigned: string;
+  signatureToken: string;
+}
+
+export interface CopasstHybridDocument {
+  id: string;
+  docType: string;
+  committeeType: CopasstMechanismType;
+  code: string;
+  version: string;
+  versionNumber: number;
+  status: 'BORRADOR' | 'APROBADO' | 'FIRMADO';
+  periodStart: string;
+  periodEnd: string;
+  meetingId?: string;
+  title: string;
+  date: string;
+  sections: {
+    objective?: string;
+    development?: string;
+    participantsText?: string;
+    interventions?: string;
+    decisions?: string;
+    conclusions?: string;
+    commitmentsText?: string;
+    annexes?: string;
+    observations?: string;
+  };
+  structuredSections?: Array<{
+    id: string;
+    heading: string;
+    content: string;
+    table?: {
+      headers: string[];
+      rows: string[][];
+    };
+  }>;
+  signatures: CopasstHybridDocSignature[];
+  previousVersions?: Array<{
+    version: string;
+    updatedAt: string;
+    reason: string;
+    signedCount: number;
+    snapshotTitle?: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CopasstUploadedProcessDoc {
+  id: string;
+  name: string;
+  category: string;
+  date: string;
+  periodStart: string;
+  periodEnd: string;
+  fileType: string;
+  fileSize?: string;
+  dataUrl: string;
+  uploadedBy?: string;
+}
+
 // --------------------------------------------------
 // Estado Global del Componente COPASST / Vigía
 // --------------------------------------------------
@@ -274,7 +423,16 @@ export interface CopasstGlobalState {
   installationActNotes?: string;
   electionActNotes?: string;
   vigiaDesignationNotes?: string;
+  employerDesignationDate?: string;
+  employerDesignationActNumber?: string;
+  closureActDate?: string;
+  closureActNotes?: string;
+  processHistory?: CopasstProcessHistoryItem[];
   documentNotes?: Record<string, string>;
+  documentCustomContent?: Record<string, CopasstDocumentCustomContent>;
+  documentSignatures?: Record<string, CopasstDocumentSignature[]>;
+  hybridDocuments?: CopasstHybridDocument[];
+  uploadedDocuments?: CopasstUploadedProcessDoc[];
   
   // Actividades periódicas
   meetings: CopasstMeeting[];

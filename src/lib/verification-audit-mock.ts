@@ -367,8 +367,8 @@ export const initialAuditPrograms: InternalAuditProgram[] = [
       'Dr. Fernando Serrano Salazar (Auditor Líder)'
     ],
     copasstObservers: [
-      'Javier Ramírez Ochoa (Presidente COPASST)',
-      'Diana Marcela Torres (Secretaria COPASST)'
+      'Marcela Rincón Ortiz (Líder HSEQ / COPASST)',
+      'Andrés Felipe Gómez Restrepo (Secretario COPASST)'
     ],
     auditScope: 'Evaluación integral y exhaustiva de los 14 aspectos obligatorios del Artículo 2.2.4.6.30 del Decreto 1072 de 2015 en la Sede Principal Cali, talleres, bodegas y flota de transporte.',
     auditObjectives: 'Verificar la conformidad del SG-SST frente a los requisitos legales colombianos (Decreto 1072/15 y Res. 0312/19), evaluar la eficacia operativa y determinar el nivel de preparación para la revisión por la dirección.',
@@ -540,7 +540,7 @@ export const initialManagementReviews: AnnualManagementReview[] = [
     generalManagerRole: 'Representante Legal / Gerente General',
     sstLeaderName: 'Ing. Carlos Mendoza Vélez',
     sstLeaderRole: 'Líder del SG-SST',
-    copasstPresidentName: 'Javier Ramírez Ochoa',
+    copasstPresidentName: 'Marcela Rincón Ortiz',
     financialManagerName: 'Dra. Claudia Patricia Rivas',
     attendeesCount: 5,
     meetingDurationHours: 4.5,
@@ -634,7 +634,7 @@ export const initialManagementReviews: AnnualManagementReview[] = [
 export const initialVerificationProcedure: VerificationProcedure = {
   code: 'PR-SGSST-VER-001',
   title: 'Procedimiento Oficial para la Definición y Medición de Indicadores de Estructura, Proceso y Resultado, Auditoría Interna Anual y Revisión por la Alta Dirección',
-  version: '3.0',
+  version: 'V001',
   approvalDate: '2026-01-20',
   sections: [
     {
@@ -781,7 +781,7 @@ export const initialVerificationProcedure: VerificationProcedure = {
       signatureHash: 'SHA256-SST-MENDOZA-4512-VER-2026'
     },
     copasstPresident: {
-      name: 'Javier Ramírez Ochoa',
+      name: 'Marcela Rincón Ortiz',
       role: 'Presidente del COPASST',
       signed: true,
       date: '2026-01-20',

@@ -32,6 +32,60 @@ export type PatActivityVerificationStatus =
   | 'NO_VERIFICADA'
   | 'NO_APLICA';
 
+export type ResponsibilityComplianceStatus =
+  | 'SIN_EVALUAR'
+  | 'CUMPLIDO'
+  | 'PARCIAL'
+  | 'NO_CUMPLIDO'
+  | 'NO_APLICA';
+
+export interface AccountabilityChecklistEvidence {
+  id: string;
+  fileName: string;
+  fileUrl?: string;
+  fileSize?: string;
+  title?: string;
+  uploadedAt: string;
+  uploadedBy: string;
+  notes?: string;
+}
+
+export interface AccountabilityChecklistItem {
+  id: string;
+  code: string;                                  // e.g. "RESP-01"
+  responsibilityText: string;                    // Responsabilidad específica asignada al cargo/rol
+  legalReference?: string;                       // e.g. "Dec. 1072/2015 Art. 2.2.4.6.8 Num. 3"
+  complianceStatus: ResponsibilityComplianceStatus;
+  observations: string;                          // Obligatorio cuando es PARCIAL o NO_CUMPLIDO
+  pendingActionPlan?: string;                    // Plan/compromiso de seguimiento si está Parcial o No cumplido
+  pendingDueDate?: string;                       // Fecha límite para subsanar pendiente
+  pendingFollowUpStatus?: 'PENDIENTE' | 'EN_GESTION' | 'CERRADA';
+  evidences: AccountabilityChecklistEvidence[];  // Soportes adjuntos al ítem
+  respondedAt?: string;                          // Fecha de respuesta del responsable
+  respondedBy?: string;                          // Nombre de quien registra el cumplimiento
+  verifiedBySst?: boolean;                       // Validado por el Responsable del SG-SST
+  verifiedAt?: string;                           // Fecha de validación por el Responsable del SG-SST
+  verifierName?: string;                         // Nombre del Responsable del SG-SST validador
+  verificationNote?: string;                     // Observación de verificación SST
+}
+
+export interface ChecklistComplianceMetrics {
+  totalItems: number;
+  evaluatedCount: number;
+  fulfilledCount: number;
+  partialCount: number;
+  notFulfilledCount: number;
+  notApplicableCount: number;
+  exigibleCount: number;
+  compliancePercentage: number;
+  complianceDisplay: string;
+  evidenceCount: number;
+  verifiedCount: number;
+  pendingFollowUpCount: number;
+  missingMandatoryCommentsCount: number;
+  isCompleteToSubmit: boolean;
+}
+
 // --------------------------------------------------
 // 1. Actividad del Plan Anual de Trabajo (PAT)
 // --------------------------------------------------
@@ -102,6 +156,8 @@ export interface AccountabilityReport {
   roleCategory: AccountabilityRoleCategory;
   sstRoleTitle: string;                    // e.g. "Responsable del SG-SST (Licencia 1020784)"
   assignedResponsibilities: string[];      // Responsabilidades formales SST comunicadas
+  checklistItems?: AccountabilityChecklistItem[]; // Checklist inteligente por responsable y cargo
+  lastSavedAt?: string;                    // Último guardado de avance
   status: AccountabilityStatus;
   dueDate: string;
   completedAt?: string;

@@ -10,7 +10,19 @@
  * - Resolución 0312 de 2019, Estándares 3.1.1 al 3.1.9 (Ponderación total: 12.0%)
  */
 
-export type MedicalExamType = 'INGRESO' | 'PERIODICO' | 'EGRESO' | 'POST_INCAPACIDAD' | 'CAMBIO_CARGO';
+export type MedicalExamType = 'INGRESO' | 'PERIODICO' | 'EGRESO' | 'POST_INCAPACIDAD' | 'CAMBIO_CARGO' | 'OTRA';
+
+export interface RecommendationLetterVersion {
+  id: string;
+  versionNumber: number;
+  issuedDate: string;
+  communicatedBy: string;
+  communicatedRole: string;
+  administrativeInstructions: string;
+  workerReceivedConfirmed?: boolean;
+  workerReceivedDate?: string;
+  deliveryEvidenceFileName?: string;
+}
 
 export type MedicalAptitudeConcept = 
   | 'APTO' 
@@ -60,6 +72,26 @@ export interface OccupationalMedicalExamRecord {
   restrictionsSummary?: string;
   paraclinicalTests: ParaclinicalTestDetail[];
   certificateFileUrl?: string;
+  complementaryFiles?: string[];
+  recommendationsValidity?: string;
+  administrativeMeasures?: string;
+  followUpResponsible?: string;
+  followUpStatus?: 'PENDIENTE' | 'EN_SEGUIMIENTO' | 'CUMPLIDO' | 'CERRADO';
+  nextReviewDate?: string;
+  workerCommunicated?: boolean;
+  workerCommunicationDate?: string;
+  communicationEvidenceFile?: string;
+  linkedAcpmId?: string;
+  letterHistory?: RecommendationLetterVersion[];
+  followUpHistory?: {
+    id: string;
+    date: string;
+    author: string;
+    status: string;
+    note: string;
+    evidenceFile?: string;
+    evidenceFileUrl?: string;
+  }[];
   status: 'VIGENTE' | 'POR_VENCER' | 'VENCIDO';
 }
 
@@ -79,6 +111,12 @@ export interface ProfesiogramItem {
   ppeRequired: string[];
   formalTransmissionDate: string;
   ipsAcknowledgementReceived: boolean;
+  version?: string;
+  lastUpdatedDate?: string;
+  validatedByDoctor?: string;
+  doctorLicense?: string;
+  approvedDocumentFile?: string;
+  needsUpdate?: boolean;
 }
 
 export interface HealthDiagnosticSociodemographic {
@@ -107,9 +145,16 @@ export interface HealthDiagnosticSociodemographic {
   };
   executiveSummary: string;
   conclusions: string[];
+  consolidatedPdfFileName?: string;
+  generalInterventionNeeds?: string;
+  lastUpdatedAt?: string;
 }
 
 export interface MedicalRecordCustodyRecord {
+  id?: string;
+  year?: number;
+  registeredAt?: string;
+  documentCode?: string;
   ipsName: string;
   ipsNit: string;
   ipsSstLicense: string;
@@ -117,7 +162,9 @@ export interface MedicalRecordCustodyRecord {
   agreementDate: string;
   validUntil: string;
   protocolReference: string;
-  verifiedStatus: 'VIGENTE' | 'POR_RENOVAR';
+  verifiedStatus: 'VIGENTE' | 'POR_RENOVAR' | 'HISTORICO';
+  contractFileName?: string;
+  contractFileUrl?: string;
 }
 
 export interface MedicalRestrictionCase {
@@ -137,8 +184,46 @@ export interface MedicalRestrictionCase {
   supervisorAcknowledged: boolean;
   supervisorName: string;
   workerAcknowledged: boolean;
-  followUpStatus: 'EN_SEGUIMIENTO' | 'REUBICADO_ADAPTADO' | 'SUBSANADO_ALTA' | 'ACPM_ABIERTA';
+  followUpStatus: 'EN_SEGUIMIENTO' | 'REUBICADO_ADAPTADO' | 'SUBSANADO_ALTA' | 'ACPM_ABIERTA' | 'PENDIENTE' | 'CUMPLIDO' | 'CERRADO';
   linkedAcpmId?: string;
+  sourceExamId?: string;
+  examDate?: string;
+  recommendationType?: 'RECOMENDACION_MEDICA' | 'RESTRICCION_LABORAL' | 'AMBAS';
+  validityPeriod?: string;
+  evidenceFileName?: string;
+  communicationDate?: string;
+  letterGenerated?: boolean;
+  followUpHistory?: {
+    id: string;
+    date: string;
+    author: string;
+    status: string;
+    note: string;
+    evidenceFile?: string;
+    evidenceFileUrl?: string;
+  }[];
+}
+
+export interface PreventiveHealthActivity {
+  id: string;
+  name: string;
+  activityType:
+    | 'ESTILOS_VIDA_SALUDABLE'
+    | 'PROMOCION_Y_PREVENCION'
+    | 'CAMPANA_PREVENCION'
+    | 'HIGIENE_Y_SANEAMIENTO'
+    | 'CONTROL_AGUA_POTABLE'
+    | 'INTERVENCION_DIAGNOSTICO_SALUD';
+  objective: string;
+  scheduledDate: string;
+  executedDate?: string;
+  responsible: string;
+  targetPopulation: string;
+  executionStatus: 'PROGRAMADA' | 'EN_EJECUCION' | 'EJECUTADA';
+  evidenceFileName?: string;
+  evidenceUrl?: string;
+  observations?: string;
+  linkedTrainingId?: string;
 }
 
 export interface HealthPromotionProgram {
@@ -232,8 +317,10 @@ export interface OccupationalHealthState {
   exams: OccupationalMedicalExamRecord[];
   profesiograms: ProfesiogramItem[];
   custody: MedicalRecordCustodyRecord;
+  custodyHistory?: MedicalRecordCustodyRecord[];
   restrictions: MedicalRestrictionCase[];
   promotions: HealthPromotionProgram[];
+  preventiveActivities?: PreventiveHealthActivity[];
   hygiene: HygieneSanitationInspection[];
   waste: WasteManagementRecord;
   procedure: HealthProcedure18Sections;

@@ -2,6 +2,17 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
+import { useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdown';
+import { buildCclOfficialPdf, CclOfficialDocType } from '@/lib/ccl-pdf-generator';
+import { CopasstTouchSignatureModal } from '@/components/sst/copasst/CopasstTouchSignatureModal';
+import { CclHybridDocumentModal } from '@/components/sst/ccl/CclHybridDocumentModal';
+import {
+  CCL_HYBRID_DOC_TEMPLATES,
+  buildCclRealDraftSections,
+  buildCclStructuredPdf,
+  exportCclStructuredWord
+} from '@/lib/ccl-word-export';
+import type { CopasstHybridDocument } from '@/types/copasst';
 import {
   HeartHandshake,
   Scale,
@@ -48,8 +59,13 @@ import {
   Printer,
   Edit3,
   Save,
-  ExternalLink
+  ExternalLink,
+  Trash2,
+  Copy,
+  Database,
+  Pencil
 } from 'lucide-react';
+import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
 import {
   CclComplaintCase,
   CclComplaintStatus,
@@ -62,7 +78,7 @@ import {
 } from '@/types/ccl';
 
 interface CclModuleProps {
-  initialTab?: 'DASHBOARD' | 'CASES' | 'ELECTIONS' | 'CONFORMATION' | 'MEETINGS' | 'REGULATION' | 'REPORTS';
+  initialTab?: 'DASHBOARD' | 'CASES' | 'ELECTIONS' | 'CONFORMATION' | 'MEETINGS' | 'FUNCTIONING' | 'REGULATION' | 'REPORTS';
 }
 
 export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }) => {
@@ -70,6 +86,15 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
     organization,
     workers,
     cclState,
+    cclSyncStatus,
+    updateCclProcessConfig,
+    saveCclHybridDocument,
+    deleteCclHybridDocument,
+    addCclUploadedDocument,
+    removeCclUploadedDocument,
+    createCclFinding,
+    addCclTraining,
+    addCclActuation,
     registerCclComplaint,
     updateCclComplaintStage,
     recordCclHearing,
@@ -81,6 +106,9 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
     registerCclCandidate,
     castCclVote,
     closeCclElection,
+    reopenCclNominations,
+    openCclVoting,
+    syncCclVotesFromServer,
     setEmployerCclRepresentatives,
     signCclConfidentiality,
     signCclMeetingMember,
@@ -92,16 +120,301 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
     updateCclDocumentNotes,
     updateCclProtocol,
     showNotification,
-    setActiveTab
+    setActiveTab,
+    trainingState,
+    createManualAcpm
   } = useApp();
 
-  // Navigation subtabs inside CCL
+  const { defaultSstLeaderNameOnly, defaultLegalRepNameOnly, defaultCopasstRepNameOnly } = useMasterWorkerDefaults();
+  const cclPresidentName = useMemo(() => {
+    const pres = cclState.members.find(m => m.role === 'PRESIDENTE' || m.party === 'EMPLEADOR');
+    const w = pres ? workers.find(wk => wk.id === pres.workerId) : undefined;
+    return w ? `${w.firstName} ${w.lastName}`.trim() : defaultSstLeaderNameOnly;
+  }, [cclState.members, workers, defaultSstLeaderNameOnly]);
+  const cclSecretaryName = useMemo(() => {
+    const sec = cclState.members.find(m => m.role === 'SECRETARIO' || m.party === 'TRABAJADORES');
+    const w = sec ? workers.find(wk => wk.id === sec.workerId) : undefined;
+    return w ? `${w.firstName} ${w.lastName}`.trim() : defaultCopasstRepNameOnly;
+  }, [cclState.members, workers, defaultCopasstRepNameOnly]);
+
+  // Navigation subtabs inside CCL (homólogo a COPASST + pestaña de Casos de Acoso Laboral)
   const [activeTab, setActiveTabLocal] = useState<
-    'DASHBOARD' | 'CASES' | 'ELECTIONS' | 'CONFORMATION' | 'MEETINGS' | 'REGULATION' | 'REPORTS'
-  >(initialTab);
+    'DASHBOARD' | 'CASES' | 'ELECTIONS' | 'CONFORMATION' | 'MEETINGS' | 'FUNCTIONING' | 'REGULATION' | 'REPORTS'
+  >(initialTab === 'DASHBOARD' ? 'ELECTIONS' : initialTab);
+
+  // Control de acceso restringido por rol autorizado para Gestión Confidencial de Casos (por defecto bloqueado)
+  const [cclAuthorizedAccess, setCclAuthorizedAccess] = useState(false);
+  const [selectedAuthorizedMemberId, setSelectedAuthorizedMemberId] = useState('');
+  const [cclAccessLog, setCclAccessLog] = useState<Array<{ date: string; user: string; action: string }>>([]);
+  const [conformationSubView, setConformationSubView] = useState<'MEMBERS' | 'ELECTIONS' | 'REGULATION'>('MEMBERS');
+  const [touchSigCclMeetingId, setTouchSigCclMeetingId] = useState<string | null>(null);
+  const [cclPdfPreview, setCclPdfPreview] = useState<{ uri: string; fileName: string } | null>(null);
+  const [acpmPreventiveInput, setAcpmPreventiveInput] = useState('');
+  const [linkMode, setLinkMode] = useState<'postulacion' | 'votacion'>('postulacion');
+  const [isProcessConfigOpen, setIsProcessConfigOpen] = useState(false);
+  const [cfgPeriodStart, setCfgPeriodStart] = useState(cclState.periodStart || '');
+  const [cfgPeriodEnd, setCfgPeriodEnd] = useState(cclState.periodEnd || '');
+  const [cfgConvDate, setCfgConvDate] = useState(cclState.election.convocationDate || '');
+  const [cfgNomStart, setCfgNomStart] = useState(cclState.election.nominationStartDate || '');
+  const [cfgNomEnd, setCfgNomEnd] = useState(cclState.election.nominationEndDate || '');
+  const [cfgVoteStart, setCfgVoteStart] = useState(cclState.election.votingStartDate || '');
+  const [cfgVoteEnd, setCfgVoteEnd] = useState(cclState.election.votingEndDate || '');
+  const [cfgScrutinyDate, setCfgScrutinyDate] = useState(cclState.election.scrutinyDate || '');
+  const [hybridModalDoc, setHybridModalDoc] = useState<CopasstHybridDocument | null>(null);
+  const [selectedMeetingIdForDoc, setSelectedMeetingIdForDoc] = useState<string>('');
+  const processFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  // Funcionamiento CCL states
+  const [actuationDesc, setActuationDesc] = useState('');
+  const [actuationResp, setActuationResp] = useState('');
+  const [findingArea, setFindingArea] = useState('');
+  const [findingDesc, setFindingDesc] = useState('');
+  const [findingRisk, setFindingRisk] = useState<'BAJO' | 'MEDIO' | 'ALTO'>('MEDIO');
+  const [findingAction, setFindingAction] = useState('');
+  const [trainingTopic, setTrainingTopic] = useState('');
+  const [trainingHours, setTrainingHours] = useState('2');
+  const [trainingAttendees, setTrainingAttendees] = useState('10');
+  const [trainingInstructor, setTrainingInstructor] = useState('');
+
+  const recordCclAudit = (action: string, user?: string) => {
+    const entry = {
+      date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      user: user || cclPresidentName || 'Miembro Autorizado CCL',
+      action
+    };
+    setCclAccessLog(prev => [entry, ...prev].slice(0, 40));
+  };
+
+  const buildCclPdf = (
+    docType: CclOfficialDocType,
+    opts?: {
+      meeting?: CclMeeting | null;
+      complaint?: CclComplaintCase | null;
+      signatureMode?: 'DIGITAL_BOARD' | 'MANUAL_PRINT';
+    }
+  ) => {
+    return buildCclOfficialPdf({
+      docType,
+      organization: {
+        name: organization.name,
+        nit: organization.nit,
+        logo: (organization as unknown as { logoUrl?: string; logo?: string }).logoUrl || (organization as unknown as { logo?: string }).logo
+      },
+      cclState,
+      workers,
+      meeting: opts?.meeting,
+      complaint: opts?.complaint,
+      signatureMode: opts?.signatureMode || 'DIGITAL_BOARD'
+    });
+  };
+
+  const handlePreviewCclPdf = (
+    docType: CclOfficialDocType,
+    opts?: {
+      meeting?: CclMeeting | null;
+      complaint?: CclComplaintCase | null;
+      signatureMode?: 'DIGITAL_BOARD' | 'MANUAL_PRINT';
+    }
+  ) => {
+    if (docType === 'CASE_FOLLOWUP' && !cclAuthorizedAccess) {
+      showNotification('Acceso restringido: habilite su rol autorizado del CCL para consultar expedientes.', 'warning');
+      return;
+    }
+    const res = buildCclPdf(docType, opts);
+    recordCclAudit(`Vista previa PDF: ${res.fileName}`);
+    setCclPdfPreview({ uri: res.dataUri, fileName: res.fileName });
+  };
+
+  const handleDownloadCclPdf = (
+    docType: CclOfficialDocType,
+    opts?: {
+      meeting?: CclMeeting | null;
+      complaint?: CclComplaintCase | null;
+      signatureMode?: 'DIGITAL_BOARD' | 'MANUAL_PRINT';
+    }
+  ) => {
+    if (docType === 'CASE_FOLLOWUP' && !cclAuthorizedAccess) {
+      showNotification('Acceso restringido: habilite su rol autorizado del CCL para descargar soportes de casos.', 'warning');
+      return;
+    }
+    const res = buildCclPdf(docType, opts);
+    recordCclAudit(`Descarga PDF: ${res.fileName}`);
+    res.doc.save(res.fileName);
+    showNotification(`Documento descargado: ${res.fileName}`, 'success');
+  };
+
+  React.useEffect(() => {
+    if (initialTab) {
+      setActiveTabLocal(initialTab);
+    }
+  }, [initialTab]);
+
+  React.useEffect(() => {
+    const applyDeepLink = (payload?: any) => {
+      try {
+        const data =
+          payload ||
+          (() => {
+            const raw = sessionStorage.getItem('agae_doc_deeplink');
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.ts && Date.now() - parsed.ts < 10000) return parsed;
+            return null;
+          })();
+        if (!data) return;
+        if (data.code === 'FT-SGSST-CCL-005' || (data.sstSub === 'CCL' && data.subView === 'CONFORMATION')) {
+          setActiveTabLocal('CONFORMATION');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    applyDeepLink();
+    const handleDocDeepLink = (e: Event) => applyDeepLink((e as CustomEvent).detail);
+    window.addEventListener('agae-doc-deeplink', handleDocDeepLink);
+    return () => window.removeEventListener('agae-doc-deeplink', handleDocDeepLink);
+  }, []);
 
   // Confidentiality Privacy Mask (toggle to protect sensitive worker names in general view)
   const [maskSensitiveNames, setMaskSensitiveNames] = useState(false);
+
+  const cclElectionToken = cclState.election.publicVotingUrlToken || `CCL-${organization.nit || 'EMP'}`;
+
+  const validCclCandidates = useMemo(() => {
+    const workerIds = new Set(workers.map(w => w.id));
+    return (cclState.election.candidates || []).filter(c => workerIds.has(c.workerId));
+  }, [cclState.election.candidates, workers]);
+
+  React.useEffect(() => {
+    const hasWorkerReps = cclState.members.some(m => m.party === 'TRABAJADORES');
+    if (!hasWorkerReps && validCclCandidates.length === 0 && cclState.election.isClosed) {
+      reopenCclNominations();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workers.length, cclState.members.length, validCclCandidates.length, cclState.election.isClosed]);
+
+  const getCclNominationUrl = () => {
+    if (typeof window === 'undefined') return '';
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(cclElectionToken)}&comite=ccl&fase=postulacion`;
+  };
+
+  const getCclVotingUrl = () => {
+    if (typeof window === 'undefined') return '';
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(cclElectionToken)}&comite=ccl&fase=votacion`;
+  };
+
+  const syncCclElectionToServer = async (overrides?: { nominationsClosed?: boolean; isVotingOpen?: boolean; isClosed?: boolean }) => {
+    if (!organization.nit) return;
+    const closedFlag = overrides?.isClosed ?? Boolean(cclState.election.isClosed);
+    const votingOpen = overrides?.isVotingOpen ?? Boolean(cclState.election.isVotingOpen);
+    const nomClosed = overrides?.nominationsClosed ?? Boolean(cclState.election.nominationsClosed ?? votingOpen);
+    try {
+      const voterCensus = (workers || [])
+        .filter(w => w.status === 'ACTIVO')
+        .map(w => ({
+          id: w.id,
+          docNumber: w.docNumber,
+          name: `${w.firstName} ${w.lastName}`.trim(),
+          role: w.position,
+          area: w.area,
+          email: w.email || '',
+          phone: w.phone || '',
+          photoUrl: w.photoUrl || ''
+        }));
+
+      const candidatesPayload = validCclCandidates.map(c => {
+        const w = workers.find(wk => wk.id === c.workerId);
+        return {
+          ...c,
+          workerName: w ? `${w.firstName} ${w.lastName}`.trim() : c.workerName || c.workerId,
+          role: w?.position || c.workerPosition || '',
+          area: w?.area || c.workerArea || '',
+          photoUrl: w?.photoUrl || c.photoUrl || ''
+        };
+      });
+
+      await fetch('/api/copasst.php?accion=sync_election', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nit: organization.nit,
+          token: cclElectionToken,
+          committeeType: 'CCL',
+          companyName: organization.name || 'Empresa',
+          isVotingOpen: votingOpen,
+          isClosed: closedFlag,
+          nominationsClosed: nomClosed,
+          candidates: candidatesPayload,
+          voterCensus
+        })
+      });
+    } catch {
+      // Silencioso en modo offline
+    }
+  };
+
+  const pullCclPublicNominationsFromServer = async (showToast = true) => {
+    if (!organization.nit) return;
+    try {
+      const resp = await fetch(
+        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(organization.nit)}&token=${encodeURIComponent(cclElectionToken)}`
+      );
+      const data = await resp.json();
+      if (resp.ok && data.ok && Array.isArray(data.publicNominations)) {
+        let added = 0;
+        const existingWorkerIds = new Set(validCclCandidates.map(c => c.workerId));
+        data.publicNominations.forEach((pub: any) => {
+          if (pub.workerId && !existingWorkerIds.has(pub.workerId)) {
+            registerCclCandidate(pub.workerId, pub.proposalBrief || 'Postulación voluntaria mediante enlace público');
+            existingWorkerIds.add(pub.workerId);
+            added++;
+          }
+        });
+        syncCclVotesFromServer({
+          voteCounts: data.voteCounts,
+          voteCountsByWorkerId: data.voteCountsByWorkerId,
+          blankVotes: data.blankVotes,
+          voterAuditLog: data.voterAuditLog
+        });
+        if (showToast) {
+          const totalVotes = (data.voterAuditLog || []).length;
+          showNotification(
+            added > 0
+              ? `Se sincronizaron ${added} nueva(s) postulación(es) y ${totalVotes} voto(s) del CCL.`
+              : `Postulaciones y ${totalVotes} voto(s) del CCL sincronizados con el servidor.`,
+            'success'
+          );
+        }
+      }
+    } catch {
+      if (showToast) showNotification('No se pudo consultar el servidor electoral.', 'warning');
+    }
+  };
+
+  const shareCclLinkWhatsApp = async (fase: 'postulacion' | 'votacion') => {
+    if (fase === 'postulacion') {
+      reopenCclNominations();
+    }
+    await syncCclElectionToServer(
+      fase === 'votacion'
+        ? { nominationsClosed: true, isVotingOpen: true, isClosed: false }
+        : { nominationsClosed: false, isVotingOpen: false, isClosed: false }
+    );
+    const url = fase === 'postulacion' ? getCclNominationUrl() : getCclVotingUrl();
+    const msg =
+      fase === 'postulacion'
+        ? `Hola equipo de ${organization.name || 'la empresa'}. Ya están abiertas las postulaciones para elegir a los Representantes de los Trabajadores ante el Comité de Convivencia Laboral (COCOLA). Ingresa al siguiente enlace y postúlate con tu cédula:\n${url}`
+        : `Hola equipo de ${organization.name || 'la empresa'}. Ya están abiertas las votaciones para elegir a los Representantes de los Trabajadores ante el Comité de Convivencia Laboral (COCOLA). Ingresa al enlace con tu cédula para votar:\n${url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  React.useEffect(() => {
+    if (activeTab === 'ELECTIONS' || activeTab === 'CONFORMATION') {
+      syncCclElectionToServer();
+      pullCclPublicNominationsFromServer(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, organization.nit, workers.length]);
 
   // Search and filters for cases
   const [caseFilterStatus, setCaseFilterStatus] = useState<string>('TODOS');
@@ -363,448 +676,345 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
   // Create meeting handler
   const handleCreateMeeting = (e: React.FormEvent) => {
     e.preventDefault();
+    const attendeeIds = cclState.members.map(m => m.workerId);
     addCclMeeting({
       type: newMeetingData.type,
       date: newMeetingData.date,
       time: newMeetingData.time,
       modality: newMeetingData.modality,
       locationOrLink: newMeetingData.locationOrLink,
-      attendeesWorkerIds: cclState.members.map(m => m.workerId),
+      attendeesWorkerIds: attendeeIds,
       agendaTopics: newMeetingData.agendaTopics,
       discussionSummary: newMeetingData.discussionSummary || 'Sesión formal instalada con verificación de quórum reglamentario.',
       preventiveRecommendations: newMeetingData.preventiveRecommendations,
       commitments: []
     });
+
+    const recipientsWithEmail = attendeeIds
+      .map(id => workers.find(w => w.id === id))
+      .filter((w): w is NonNullable<typeof w> => Boolean(w && w.email && w.email.trim()))
+      .map(w => ({
+        name: `${w.firstName} ${w.lastName}`.trim(),
+        email: w.email!.trim()
+      }));
+
+    if (recipientsWithEmail.length > 0) {
+      void fetch('/api/auth-email.php?accion=notificar_reunion_copasst', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyName: `${organization?.name || 'AGAE Solutions'} (CCL)`,
+          date: newMeetingData.date,
+          time: newMeetingData.time,
+          modality: newMeetingData.modality,
+          locationOrLink: newMeetingData.locationOrLink,
+          recipients: recipientsWithEmail
+        })
+      }).catch(() => { });
+    }
+
     setIsNewMeetingModalOpen(false);
   };
 
+  const activeWorkersCount = workers.filter(w => w.status === 'ACTIVO').length;
+  const eligibleVotersCount = cclState.election.totalEligibleVoters || activeWorkersCount;
+  const submittedVotesCount = Math.max(cclState.election.votesSubmitted || 0, (cclState.election.voterAuditLog || []).length);
+  const pendingVotesCount = Math.max(0, eligibleVotersCount - submittedVotesCount);
+  const participationPercent = eligibleVotersCount > 0 ? Math.min(100, Math.round((submittedVotesCount / eligibleVotersCount) * 100)) : 0;
+
+  const isClosed = Boolean(cclState.election.isClosed);
+  const isVotingOpen = Boolean(cclState.election.isVotingOpen);
+  const hasCandidates = validCclCandidates.length > 0;
+  const hasElected = validCclCandidates.some(c => c.isElected) || cclState.members.some(m => m.party === 'TRABAJADORES');
+  const currentElectionStep = isClosed && hasElected ? 6 : isClosed ? 5 : isVotingOpen ? 3 : hasCandidates ? 2 : 1;
+
+  const openTemplateBuilder = (docType: string, code: string, title: string) => {
+    const meeting = cclState.meetings.find(m => m.id === selectedMeetingIdForDoc) || cclState.meetings[0] || null;
+    const complaint = selectedCaseForDossier || cclState.complaints[0] || null;
+    const draft = buildCclRealDraftSections({
+      docType,
+      cclState,
+      organization,
+      workers,
+      meeting,
+      complaint
+    });
+    const newDoc: CopasstHybridDocument = {
+      id: `ccl-hdoc-${Date.now()}`,
+      docType,
+      committeeType: 'COPASST',
+      code: draft.code || code,
+      title: draft.title || title,
+      version: 'V001',
+      versionNumber: 1,
+      status: 'BORRADOR',
+      periodStart: cclState.periodStart,
+      periodEnd: cclState.periodEnd,
+      meetingId: meeting?.id,
+      date: new Date().toISOString().split('T')[0],
+      sections: draft.sections,
+      structuredSections: draft.structuredSections,
+      signatures: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    saveCclHybridDocument(newDoc);
+    setHybridModalDoc(newDoc);
+  };
+
   return (
-    <div className="space-y-5 animate-in fade-in duration-300">
-      
+    <div className="space-y-4 animate-in fade-in duration-300">
       {/* ============================================================== */}
-      {/* 1. HEADER & NORMATIVE VALIDATION BANNER (RESOLUCIÓN 3461 DE 2025) */}
+      {/* 1. HEADER CORPORATIVO (HOMÓLOGO A COPASST)                     */}
       {/* ============================================================== */}
-      <div className="glass-card p-5 rounded-2xl flex flex-col gap-4 border border-teal-200/80 bg-gradient-to-br from-white via-teal-50/20 to-slate-50">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="p-3 rounded-2xl bg-teal-600 text-white shadow-md shadow-teal-600/20 shrink-0">
-              <HeartHandshake className="w-7 h-7" />
-            </span>
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+              <HeartHandshake className="w-6 h-6 text-emerald-700" />
+            </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-black text-slate-900 tracking-tight">
-                  Comité de Convivencia Laboral (CCL)
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-teal-100 text-teal-800 border border-teal-300 uppercase tracking-wide">
-                  Estándar 1.1.8 SG-SST
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                  Res. 3461 de 2025 Vigente
-                </span>
-              </div>
-              <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
-                Sistema activo de gestión, prevención, seguimiento y administración confidencial de quejas relacionadas con convivencia laboral y presuntas conductas de acoso. Instancia preventiva, orientadora, conciliadora y canalizadora.
+              <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                Comité de Convivencia Laboral (CCL)
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Gestión del mecanismo de participación, prevención del acoso laboral y convivencia (Resolución 3461 de 2025).
               </p>
             </div>
           </div>
 
-          {/* Privacy Toggle & Quick Actions */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center bg-emerald-50/70 border border-emerald-200 rounded-xl px-3.5 py-2 gap-4">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-emerald-700" />
+                <div>
+                  <div className="text-[10px] font-semibold text-slate-500 leading-none">Trabajadores activos</div>
+                  <div className="text-base font-black text-slate-900 leading-tight">{activeWorkersCount}</div>
+                </div>
+              </div>
+              <div className="h-7 w-px bg-emerald-200" />
+              <div>
+                <div className="text-[10px] font-semibold text-slate-500 leading-none">Normativa aplicada</div>
+                <span className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-700 text-white text-[11px] font-black">
+                  Res. 3461 / 2025 <CheckCircle2 className="w-3 h-3" />
+                </span>
+              </div>
+            </div>
+
             <button
+              type="button"
               onClick={() => setMaskSensitiveNames(!maskSensitiveNames)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border ${
-                maskSensitiveNames
-                  ? 'bg-amber-100 text-amber-900 border-amber-300 shadow-sm'
-                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-              }`}
-              title="Protege la visualización de nombres de personas en pantallas compartidas o auditorías"
+              className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer ${maskSensitiveNames
+                ? 'bg-amber-100 text-amber-900 border-amber-300 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              title="Protege la visualización de nombres en pantallas compartidas"
             >
-              {maskSensitiveNames ? <EyeOff className="w-4 h-4 text-amber-700" /> : <Eye className="w-4 h-4 text-slate-500" />}
-              <span>{maskSensitiveNames ? 'Modo Alta Reserva Activado' : 'Ocultar Identidades'}</span>
+              {maskSensitiveNames ? <EyeOff className="w-3.5 h-3.5 text-amber-700" /> : <Eye className="w-3.5 h-3.5 text-slate-500" />}
+              <span>{maskSensitiveNames ? 'Reserva Activa' : 'Ocultar Identidades'}</span>
             </button>
 
             <button
+              type="button"
               onClick={() => setIsNewComplaintModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-md shadow-teal-600/20 transition-all flex items-center gap-2"
+              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
-              <span>+ Radicar Solicitud / Queja Confidencial</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Radicar Caso Acoso</span>
             </button>
           </div>
         </div>
 
-        {/* ALERTA NORMATIVA OBLIGATORIA: DEROGATORIA EXPRESA DE RESOLUCIONES 652 Y 1356 DE 2012 */}
-        <div className="p-3.5 rounded-xl bg-gradient-to-r from-teal-50 via-cyan-50 to-emerald-50 border border-teal-200 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-          <div className="flex items-start gap-2.5">
-            <div className="p-1.5 rounded-lg bg-teal-600 text-white shrink-0 mt-0.5">
-              <Scale className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="font-extrabold text-teal-950 flex items-center gap-2">
-                <span>Marco Normativo Aplicable: Resolución 3461 de 2025 del Ministerio del Trabajo</span>
-                <span className="px-1.5 py-0.5 rounded text-[10px] bg-rose-100 text-rose-800 font-bold border border-rose-200">
-                  Res. 652 y 1356/2012 DEROGADAS
-                </span>
-              </div>
-              <p className="text-teal-900 text-[11px] mt-0.5">
-                Articulado con el <strong>Decreto 1072 de 2015</strong> (SG-SST, prevención y riesgo psicosocial) y la <strong>Resolución 0312 de 2019</strong>. El Comité no es una corte sancionatoria: su rol es 100% preventivo, conciliador y orientador del debido proceso sin emitir conclusiones jurídicas automáticas.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-[11px] font-bold text-slate-700 bg-white/80 px-2.5 py-1 rounded-lg border border-teal-200">
-              Vigencia Comité: {cclState.periodStart} al {cclState.periodEnd} (2 Años)
-            </span>
-          </div>
-        </div>
-
-        {/* NAVIGATION SUBTABS BAR */}
-        <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-bold">
-          <button
-            onClick={() => setActiveTabLocal('DASHBOARD')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'DASHBOARD'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Dashboard & Plazos ({activeCases} Activos)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTabLocal('CASES')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'CASES'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <FolderLock className="w-3.5 h-3.5" />
-            <span>Matriz de Quejas & Expedientes ({cclState.complaints.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTabLocal('ELECTIONS')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'ELECTIONS'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <Vote className="w-3.5 h-3.5" />
-            <span>Elecciones & Voto Secreto</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTabLocal('CONFORMATION')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'CONFORMATION'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Conformación & Actas Paritarias ({cclState.members.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTabLocal('MEETINGS')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'MEETINGS'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Sesiones & Actas Mensuales ({cclState.meetings.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTabLocal('REGULATION')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'REGULATION'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Reglamento & Protocolos Res. 3461</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTabLocal('REPORTS')}
-            className={`px-3 py-2 rounded-lg transition-all flex items-center gap-1.5 ${
-              activeTab === 'REPORTS'
-                ? 'bg-teal-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-            }`}
-          >
-            <FileCheck className="w-3.5 h-3.5" />
-            <span>Informes Mensuales / Anual & SG-SST</span>
-          </button>
+        {/* NAVIGATION TABS BAR — HOMÓLOGO A COPASST + CASOS DE ACOSO LABORAL */}
+        <div className="px-4 sm:px-5 pb-3 pt-1 border-t border-slate-100 flex flex-wrap items-center gap-1.5 bg-slate-50/60">
+          {[
+            { id: 'ELECTIONS', label: 'Proceso Electoral', icon: Vote },
+            { id: 'CONFORMATION', label: 'Conformación', icon: Users },
+            { id: 'MEETINGS', label: 'Reuniones y Actas', icon: Calendar },
+            { id: 'FUNCTIONING', label: 'Funcionamiento', icon: ClipboardList },
+            { id: 'CASES', label: `Casos de Acoso Laboral (${cclState.complaints.length})`, icon: FolderLock },
+            { id: 'REPORTS', label: 'Documentos', icon: FileText }
+          ].map(tab => {
+            const Icon = tab.icon;
+            const isActive =
+              activeTab === tab.id ||
+              (tab.id === 'ELECTIONS' && activeTab === 'DASHBOARD') ||
+              (tab.id === 'CONFORMATION' && activeTab === 'REGULATION');
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTabLocal(tab.id as any)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${isActive
+                  ? 'bg-[#1e293b] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* ============================================================== */}
-      {/* SUBTAB 1: DASHBOARD & CONTROL DE TÉRMINOS LEGALES */}
-      {/* ============================================================== */}
-      {activeTab === 'DASHBOARD' && (
-        <div className="space-y-5">
-          {/* KPI Cards Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-                <span>Casos en Trámite Activo</span>
-                <Clock className="w-4 h-4 text-teal-600" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-3xl font-black text-slate-900 font-mono">{activeCases}</span>
-                <span className="text-xs text-slate-500">de {totalComplaints} radicados</span>
-              </div>
-              <div className="mt-2 text-[11px] text-teal-700 font-medium">
-                {inImprovementPlanCases} en plan de mejora y concertación
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-                <span>Tasa de Compromisos Cumplidos</span>
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-3xl font-black text-emerald-700 font-mono">{commitmentFulfillmentRate}%</span>
-                <span className="text-xs text-slate-500">{completedCommitments} / {totalCommitments}</span>
-              </div>
-              <div className="mt-2 text-[11px] text-slate-600">
-                Seguimiento periódico a planes de acción
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-                <span>Conformación Paritaria</span>
-                <Users className="w-4 h-4 text-blue-600" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-3xl font-black text-slate-900 font-mono">{cclState.members.length}</span>
-                <span className="text-xs text-slate-500">integrantes activos</span>
-              </div>
-              <div className="mt-2 text-[11px] text-blue-700 font-medium">
-                Res. 3461: {cclState.applicability.requiredEmployerPrincipals + cclState.applicability.requiredWorkersPrincipals} Principales / {cclState.applicability.requiredEmployerAlternates + cclState.applicability.requiredWorkersAlternates} Suplentes
-              </div>
-            </div>
-
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white flex flex-col justify-between">
-              <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-                <span>Próxima Sesión Ordinaria</span>
-                <Calendar className="w-4 h-4 text-amber-600" />
-              </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-lg font-black text-slate-900 font-mono">
-                  {cclState.meetings[0]?.date || 'Programada'}
-                </span>
-              </div>
-              <div className="mt-2 text-[11px] text-amber-800 font-medium">
-                Periodicidad mensual obligatoria (Res. 3461/2025)
-              </div>
-            </div>
-          </div>
-
-          {/* Banner: Determinación de la Conformación Res. 3461/2025 */}
-          <div className="glass-card p-4 rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50/60 to-white flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-teal-700" />
-                <span className="font-extrabold text-sm text-teal-950">
-                  Configuración de CCL Aplicable: {cclState.applicability.normativeReference}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
-                  {cclState.applicability.scale === 'DE_5_A_MENOS_20' ? '5 a 19 trabajadores' : '20+ trabajadores'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-700 leading-relaxed max-w-4xl">
-                {cclState.applicability.explanation}
-              </p>
-            </div>
-            <button
-              onClick={() => setActiveTabLocal('CONFORMATION')}
-              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shrink-0 transition-colors flex items-center gap-1.5 shadow-sm"
-            >
-              <span>Ver Integrantes & Actas</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Casos Próximos a Vencer y Control de Plazos Legales */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Columna Izquierda: Semáforo de Casos Activos con Control de Plazos */}
-            <div className="lg:col-span-2 glass-card p-5 rounded-xl border border-slate-200 bg-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-teal-600" />
-                    <span>Control Automático de Términos Legales (Res. 3461 de 2025)</span>
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Monitoreo estricto de plazos para examen confidencial, audiencias y sesión de diálogo.
-                  </p>
-                </div>
-                <button
-                  onClick={() => setActiveTabLocal('CASES')}
-                  className="text-xs font-bold text-teal-700 hover:text-teal-900 flex items-center gap-1"
-                >
-                  <span>Ver Todos ({cclState.complaints.length})</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {cclState.complaints.slice(0, 3).map(complaint => {
-                  const compWorker = getWorker(complaint.complainantWorkerId);
-                  const isClosed = complaint.status === 'CERRADA' || complaint.status === 'ARCHIVADA_RESERVA';
-
-                  return (
-                    <div
-                      key={complaint.id}
-                      className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-xs text-teal-800 bg-teal-100/80 px-2 py-0.5 rounded">
-                            {complaint.code}
-                          </span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                            complaint.status === 'PLAN_MEJORA' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
-                            complaint.status === 'EXAMEN_CONFIDENCIAL' ? 'bg-amber-50 text-amber-800 border-amber-200' :
-                            complaint.status === 'CERRADA' ? 'bg-slate-100 text-slate-700 border-slate-300' :
-                            'bg-blue-50 text-blue-800 border-blue-200'
-                          }`}>
-                            {complaint.status.replace(/_/g, ' ')}
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-medium">
-                            Radicado: {complaint.filingDate}
-                          </span>
-                        </div>
-
-                        <p className="text-xs text-slate-700 line-clamp-1">
-                          {complaint.factsDescription}
-                        </p>
-
-                        <div className="flex items-center gap-3 text-[11px] text-slate-600">
-                          <span>
-                            Plazo Resolución: <strong className="text-slate-800 font-mono">{complaint.resolutionDeadline}</strong>
-                          </span>
-                          <span>•</span>
-                          <span>
-                            Canal: <strong className="text-slate-800">{complaint.channel.replace(/_/g, ' ')}</strong>
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={() => setSelectedCaseForDossier(complaint)}
-                          className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors shadow-xs flex items-center gap-1.5"
-                        >
-                          <FolderLock className="w-3.5 h-3.5" />
-                          <span>Expediente 360°</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Columna Derecha: Interconexión con Riesgo Psicosocial & Tareas SG-SST */}
-            <div className="glass-card p-5 rounded-xl border border-slate-200 bg-white space-y-4">
-              <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                <Brain className="w-4 h-4 text-purple-600" />
-                <span>Interconexión con Riesgo Psicosocial</span>
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Los datos del CCL alimentan el análisis de condiciones de convivencia de manera <strong>anonimizada y agregada</strong>, protegiendo estrictamente la reserva de las personas (Res. 3461/2025 Art. 12).
-              </p>
-
-              <div className="p-3 rounded-lg bg-purple-50/70 border border-purple-200 space-y-2 text-xs">
-                <div className="font-bold text-purple-950 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                  <span>Tendencias Detectadas (100% Anonimizado)</span>
-                </div>
-                <ul className="space-y-1 text-purple-900 text-[11px] list-disc list-inside">
-                  <li>Mayor tensión reportada en áreas operativas durante horas pico de despacho.</li>
-                  <li>Estilos de comunicación reactiva identificados como factor común.</li>
-                  <li>100% de quejas canalizadas hacia acuerdos de mejora y mediación asertiva.</li>
-                </ul>
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
-                <button
-                  onClick={() => setActiveTabLocal('REPORTS')}
-                  className="w-full py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors text-center"
-                >
-                  Ver Estadísticas Mensuales
-                </button>
-                <button
-                  onClick={() => setActiveTab('acpm')}
-                  className="w-full py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors text-center"
-                >
-                  Consultar Acciones Preventivas ACPM
-                </button>
-              </div>
-            </div>
-          </div>
+      {/* Sub-navegación interna dentro de Conformación (Integrantes / Reglamento Interno) */}
+      {(activeTab === 'CONFORMATION' || activeTab === 'REGULATION') && (
+        <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-xl border border-slate-200 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              setConformationSubView('MEMBERS');
+              setActiveTabLocal('CONFORMATION');
+            }}
+            className={`px-3 py-1.5 rounded-lg cursor-pointer ${activeTab === 'CONFORMATION'
+              ? 'bg-teal-50 text-teal-800 border border-teal-200'
+              : 'text-slate-600 hover:bg-slate-50'
+              }`}
+          >
+            Integrantes y Acta Paritaria (Res. 3461/2025)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setConformationSubView('REGULATION');
+              setActiveTabLocal('REGULATION');
+            }}
+            className={`px-3 py-1.5 rounded-lg cursor-pointer ${activeTab === 'REGULATION'
+              ? 'bg-teal-50 text-teal-800 border border-teal-200'
+              : 'text-slate-600 hover:bg-slate-50'
+              }`}
+          >
+            Reglamento Interno y Acuerdos de Confidencialidad
+          </button>
         </div>
       )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 2: MATRIZ DE QUEJAS & EXPEDIENTES DIGITALES 360° */}
+      {/* ============================================================== */}
+      {/* SUBTAB 5: CASOS DE ACOSO LABORAL & EXPEDIENTES CONFIDENCIALES  */}
       {/* ============================================================== */}
       {activeTab === 'CASES' && (
         <div className="space-y-4">
-          {/* Filters and Search Bar */}
-          <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative flex-1 min-w-[220px]">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Buscar por código, hechos o palabras clave..."
-                  value={caseSearchQuery}
-                  onChange={(e) => setCaseSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-teal-500"
-                />
-              </div>
+          {/* Límites legales obligatorios y Ruta Independiente */}
+          <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/60 text-xs text-teal-950 space-y-1.5">
+            <div className="font-black flex items-center gap-1.5">
+              <Scale className="w-4 h-4 text-teal-700" />
+              Límites Legales del Comité de Convivencia Laboral (Resolución 3461 de 2025)
+            </div>
+            <p className="text-slate-700">
+              El CCL es una instancia <strong>preventiva, orientadora, conciliadora y canalizadora</strong>: no determina si existe acoso laboral, no impone sanciones disciplinarias ni sustituye a las autoridades competentes. Los presuntos casos de <strong>acoso sexual o violencia por razones de género</strong> deben dirigirse a una <strong>ruta independiente</strong> sin someterlos a conciliación del CCL.
+            </p>
+          </div>
 
-              <div className="flex items-center gap-1.5">
-                <Filter className="w-3.5 h-3.5 text-slate-500" />
+          {/* Control de Acceso Restringido por Rol Autorizado */}
+          {!cclAuthorizedAccess ? (
+            <div className="p-6 rounded-2xl border border-amber-300 bg-white shadow-sm space-y-4 text-xs">
+              <div className="flex items-start gap-3">
+                <Lock className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">
+                    Acceso Restringido a Expedientes Confidenciales
+                  </h3>
+                  <p className="text-slate-600 mt-1">
+                    Por reserva legal, los expedientes, identidades y soportes no están visibles por defecto para administradores generales. Seleccione un integrante autorizado del CCL con acuerdo de confidencialidad vigente para habilitar la consulta auditada.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value={caseFilterStatus}
-                  onChange={(e) => setCaseFilterStatus(e.target.value)}
-                  className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 font-semibold focus:outline-none focus:border-teal-500 bg-white"
+                  value={selectedAuthorizedMemberId}
+                  onChange={e => setSelectedAuthorizedMemberId(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold min-w-[260px]"
                 >
-                  <option value="TODOS">Todos los Estados ({cclState.complaints.length})</option>
-                  <option value="RECIBIDA">Recibida</option>
-                  <option value="RADICADA">Radicada</option>
-                  <option value="EXAMEN_CONFIDENCIAL">En Examen Confidencial</option>
-                  <option value="DIALOGO_CONCERTACION">En Diálogo / Concertación</option>
-                  <option value="PLAN_MEJORA">Plan de Mejora</option>
-                  <option value="EN_SEGUIMIENTO">En Seguimiento</option>
-                  <option value="CERRADA">Cerrada</option>
+                  <option value="">Seleccionar integrante autorizado del CCL...</option>
+                  {cclState.members
+                    .filter(m => m.status === 'ACTIVO')
+                    .map(m => (
+                      <option key={m.id} value={m.workerId}>
+                        {formatWorkerName(m.workerId)} — {m.role} ({m.signedConfidentialityAgreement ? 'Acuerdo firmado' : 'Acuerdo pendiente'})
+                      </option>
+                    ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const member = cclState.members.find(m => m.workerId === selectedAuthorizedMemberId);
+                    if (!member) {
+                      showNotification('Seleccione un integrante autorizado del CCL.', 'warning');
+                      return;
+                    }
+                    setCclAuthorizedAccess(true);
+                    recordCclAudit('Acceso autorizado a Gestión Confidencial de Casos', formatWorkerName(member.workerId));
+                    showNotification('Acceso confidencial habilitado y registrado en bitácora de auditoría.', 'success');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Unlock className="w-3.5 h-3.5" /> Habilitar Acceso Auditado
+                </button>
               </div>
             </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                <span className="font-bold text-emerald-900 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                  Sesión confidencial auditada ({cclAccessLog.length} evento(s) de consulta registrados)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCclAuthorizedAccess(false);
+                    recordCclAudit('Cierre manual de sesión confidencial');
+                  }}
+                  className="px-3 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold cursor-pointer"
+                >
+                  Bloquear Expedientes
+                </button>
+              </div>
+              {/* Filters and Search Bar */}
+              <div className="glass-card p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 flex-1">
+                  <div className="relative flex-1 min-w-[220px]">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Buscar por código, hechos o palabras clave..."
+                      value={caseSearchQuery}
+                      onChange={(e) => setCaseSearchQuery(e.target.value)}
+                      className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
 
-            <button
-              onClick={() => setIsNewComplaintModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2 shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Nueva Queja Confidencial</span>
-            </button>
-          </div>
+                  <div className="flex items-center gap-1.5">
+                    <Filter className="w-3.5 h-3.5 text-slate-500" />
+                    <select
+                      value={caseFilterStatus}
+                      onChange={(e) => setCaseFilterStatus(e.target.value)}
+                      className="border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-700 font-semibold focus:outline-none focus:border-teal-500 bg-white"
+                    >
+                      <option value="TODOS">Todos los Estados ({cclState.complaints.length})</option>
+                      <option value="RECIBIDA">Recibida</option>
+                      <option value="RADICADA">Radicada</option>
+                      <option value="EXAMEN_CONFIDENCIAL">En Examen Confidencial</option>
+                      <option value="DIALOGO_CONCERTACION">En Diálogo / Concertación</option>
+                      <option value="PLAN_MEJORA">Plan de Mejora</option>
+                      <option value="EN_SEGUIMIENTO">En Seguimiento</option>
+                      <option value="CERRADA">Cerrada</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setIsNewComplaintModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-2 shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nueva Queja Confidencial</span>
+                </button>
+              </div>
+            </>
+          )}
 
           {/* Cases Table */}
           <div className="glass-card rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
@@ -873,13 +1083,12 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                           </td>
 
                           <td className="p-3.5">
-                            <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
-                              c.status === 'PLAN_MEJORA' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
+                            <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${c.status === 'PLAN_MEJORA' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
                               c.status === 'EXAMEN_CONFIDENCIAL' ? 'bg-amber-50 text-amber-800 border-amber-200' :
-                              c.status === 'CERRADA' ? 'bg-slate-100 text-slate-700 border-slate-300' :
-                              c.status === 'REMITIDA' ? 'bg-rose-50 text-rose-800 border-rose-200' :
-                              'bg-teal-50 text-teal-800 border-teal-200'
-                            }`}>
+                                c.status === 'CERRADA' ? 'bg-slate-100 text-slate-700 border-slate-300' :
+                                  c.status === 'REMITIDA' ? 'bg-rose-50 text-rose-800 border-rose-200' :
+                                    'bg-teal-50 text-teal-800 border-teal-200'
+                              }`}>
                               {c.status.replace(/_/g, ' ')}
                             </span>
                             {hasCommitments && (
@@ -925,198 +1134,522 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
       )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 3: PROCESO ELECTORAL, VOTO SECRETO & ESCRUTINIO */}
+      {/* SUBTAB 1: PROCESO ELECTORAL DEL CCL (HOMÓLOGO A COPASST)       */}
       {/* ============================================================== */}
-      {activeTab === 'ELECTIONS' && (
-        <div className="space-y-5">
-          {/* Electoral Banner */}
-          <div className="glass-card p-5 rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50/50 to-white flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Vote className="w-5 h-5 text-teal-700" />
-                <h2 className="text-sm font-black text-slate-900">
-                  Proceso de Elección Democrática de Representantes de los Trabajadores
-                </h2>
-                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  cclState.election.isVotingOpen
-                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                    : 'bg-slate-100 text-slate-700 border border-slate-300'
-                }`}>
-                  {cclState.election.isVotingOpen ? 'Urna Electoral Abierta' : 'Escrutinio Cerrado'}
-                </span>
+      {(activeTab === 'ELECTIONS' || activeTab === 'DASHBOARD') && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Columna izquierda principal (8 cols) */}
+          <div className="lg:col-span-8 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Vote className="w-5 h-5 text-indigo-700" />
+                  <h2 className="text-base font-black text-slate-900">
+                    Proceso Electoral - Representantes de los Trabajadores (CCL)
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => pullCclPublicNominationsFromServer(true)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Sincronizar Servidor</span>
+                </button>
               </div>
-              <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
-                Garantiza el <strong>voto secreto, directo y universal</strong> con separación técnica entre la identificación del votante y el contenido del voto. Votación accesible con enlace público independiente sin requerir credenciales en AGAE.
-              </p>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {cclState.election.isVotingOpen && (
-                <>
-                  <button
-                    onClick={() => setIsCandidateModalOpen(true)}
-                    className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ Postular Candidato</span>
-                  </button>
-                  <button
-                    onClick={() => setIsVotingModalOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
-                  >
-                    <Vote className="w-3.5 h-3.5" />
-                    <span>Abrir Urna Secreta</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (confirm('¿Está seguro de cerrar las votaciones y emitir el escrutinio oficial definitivo?')) {
-                        closeCclElection();
-                      }
-                    }}
-                    className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shadow-sm"
-                  >
-                    Cerrar Elección
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
+              {/* Stepper horizontal de 6 etapas */}
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+                {[
+                  { step: 1, label: 'Convocatoria', date: cclState.election.convocationDate || 'Por definir' },
+                  { step: 2, label: 'Postulación', date: cclState.election.nominationEndDate || 'Abierta' },
+                  { step: 3, label: 'Votación', date: cclState.election.votingStartDate || 'Pendiente' },
+                  { step: 4, label: 'Escrutinio', date: cclState.election.scrutinyDate || 'Pendiente' },
+                  { step: 5, label: 'Resultados', date: isClosed ? 'Emitidos' : 'Pendiente' },
+                  { step: 6, label: 'Conformación', date: hasElected ? 'Completa' : 'Pendiente' }
+                ].map(item => {
+                  const done = currentElectionStep > item.step || (item.step === 6 && hasElected && isClosed);
+                  const active = currentElectionStep === item.step && !done;
+                  return (
+                    <div key={item.step} className="flex flex-col items-center text-center">
+                      <div
+                        className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-black border-2 transition-all ${done
+                          ? 'bg-emerald-600 border-emerald-600 text-white'
+                          : active
+                            ? 'bg-indigo-700 border-indigo-700 text-white ring-4 ring-indigo-100'
+                            : 'bg-slate-100 border-slate-200 text-slate-400'
+                          }`}
+                      >
+                        {done ? '✓' : item.step}
+                      </div>
+                      <div className={`mt-1.5 text-[11px] font-bold ${active ? 'text-indigo-900' : done ? 'text-emerald-800' : 'text-slate-500'}`}>
+                        {item.label}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate max-w-full">{item.date}</div>
+                    </div>
+                  );
+                })}
+              </div>
 
-          {/* Candidates and Results Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {cclState.election.candidates.map(candidate => (
-              <div
-                key={candidate.id}
-                className={`glass-card p-4 rounded-xl border flex flex-col justify-between transition-all ${
-                  candidate.isElected
-                    ? 'border-emerald-300 bg-emerald-50/30 ring-2 ring-emerald-500/20'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      candidate.isElected
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-slate-100 text-slate-700'
-                    }`}>
-                      {candidate.isElected ? `Elegido: ${candidate.electedRole}` : 'Candidato'}
-                    </span>
-                    <span className="font-mono text-sm font-black text-teal-800">
-                      {candidate.votesCount} votos
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={candidate.photoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80'}
-                      alt={candidate.workerName}
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-200"
-                    />
-                    <div>
-                      <h3 className="font-bold text-xs text-slate-900 leading-tight">
-                        {candidate.workerName}
-                      </h3>
-                      <p className="text-[11px] text-slate-500">{candidate.workerPosition}</p>
-                      <span className="text-[10px] text-teal-700 font-semibold">{candidate.workerArea}</span>
+              {/* Banner de fase actual */}
+              <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 text-xs">
+                  <Info className="w-4 h-4 text-indigo-700 shrink-0" />
+                  <div>
+                    <div className="font-black text-indigo-950">
+                      Fase actual:{' '}
+                      {isClosed
+                        ? hasElected
+                          ? 'Conformación Completada'
+                          : 'Escrutinio Finalizado'
+                        : isVotingOpen
+                          ? 'Votación Activa'
+                          : hasCandidates
+                            ? 'Postulación de Candidatos'
+                            : 'Convocatoria'}
+                    </div>
+                    <div className="text-[11px] text-indigo-800">
+                      {isVotingOpen
+                        ? `La urna de votación está activa. Fecha límite: ${cclState.election.votingEndDate || 'Por definir'}.`
+                        : isClosed
+                          ? 'El proceso electoral cerró y los representantes electos quedaron registrados.'
+                          : 'Comparte el enlace público de postulación o registra candidatos desde la Base Maestra.'}
                     </div>
                   </div>
-
-                  <p className="mt-3 text-xs text-slate-600 italic bg-slate-50 p-2 rounded-lg border border-slate-100">
-                    "{candidate.proposalBrief}"
-                  </p>
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] flex items-center justify-between text-slate-500">
-                  <span>Habilidad Res. 3461:</span>
-                  <span className="font-bold text-emerald-700 flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Verificada</span>
-                  </span>
-                </div>
-              </div>
-            ))}
-
-            {/* Voto en Blanco */}
-            <div className="glass-card p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between">
-              <div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 text-slate-700">
-                  Opción Democrática
+                <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 ${isClosed ? 'bg-slate-200 text-slate-800' : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  }`}>
+                  <span className={`w-2 h-2 rounded-full ${isClosed ? 'bg-slate-500' : 'bg-emerald-600'}`} />
+                  {isClosed ? 'Finalizado' : 'En curso'}
                 </span>
-                <h3 className="font-bold text-sm text-slate-800 mt-2">Voto en Blanco</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Opción libre de disentimiento conforme a las garantías electorales.
-                </p>
               </div>
-              <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between">
-                <span className="text-xs text-slate-600">Total Votos:</span>
-                <span className="text-lg font-black font-mono text-slate-900">{cclState.election.blankVotes}</span>
+
+              {/* Participación + Link público */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Participación */}
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                  <div className="text-xs font-black text-slate-900">Participación</div>
+                  <div className="flex items-center gap-4">
+                    <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
+                      <svg className="w-20 h-20 -rotate-90" viewBox="0 0 36 36">
+                        <path
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          fill="none"
+                          stroke="#e2e8f0"
+                          strokeWidth="3.5"
+                        />
+                        <path
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          fill="none"
+                          stroke="#059669"
+                          strokeWidth="3.5"
+                          strokeDasharray={`${participationPercent}, 100`}
+                        />
+                      </svg>
+                      <span className="absolute text-sm font-black text-slate-900">{participationPercent}%</span>
+                    </div>
+                    <div className="flex-1 space-y-1.5 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Votantes habilitados</span>
+                        <span className="font-black text-slate-900">{eligibleVotersCount}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-emerald-700 font-semibold">Votos emitidos</span>
+                        <span className="font-black text-emerald-700">{submittedVotesCount}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Pendientes por votar</span>
+                        <span className="font-black text-slate-700">{pendingVotesCount}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Link de postulación / votación */}
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-slate-900">
+                      {linkMode === 'postulacion' ? 'Link de postulación' : 'Link de votación'}
+                    </span>
+                    <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setLinkMode('postulacion')}
+                        className={`px-2 py-0.5 rounded-md cursor-pointer ${linkMode === 'postulacion' ? 'bg-indigo-700 text-white' : 'text-slate-600'}`}
+                      >
+                        Postulación
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLinkMode('votacion')}
+                        className={`px-2 py-0.5 rounded-md cursor-pointer ${linkMode === 'votacion' ? 'bg-indigo-700 text-white' : 'text-slate-600'}`}
+                      >
+                        Votación
+                      </button>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Comparte el enlace con los trabajadores habilitados (acceso con cédula, sin login).
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      value={linkMode === 'postulacion' ? getCclNominationUrl() : getCclVotingUrl()}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] font-mono text-slate-700"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (linkMode === 'postulacion') {
+                          reopenCclNominations();
+                          await syncCclElectionToServer({ nominationsClosed: false, isVotingOpen: false, isClosed: false });
+                        } else {
+                          openCclVoting();
+                          await syncCclElectionToServer({ nominationsClosed: true, isVotingOpen: true, isClosed: false });
+                        }
+                        const url = linkMode === 'postulacion' ? getCclNominationUrl() : getCclVotingUrl();
+                        navigator.clipboard?.writeText(url);
+                        showNotification('Enlace copiado y sincronizado con el servidor.', 'success');
+                      }}
+                      className="py-1.5 px-2.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar enlace</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shareCclLinkWhatsApp(linkMode)}
+                      className="py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Enviar por WhatsApp</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Candidatos postulados */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-slate-700" />
+                    <span>Candidatos postulados ({validCclCandidates.length})</span>
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsCandidateModalOpen(true)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Registrar postulación</span>
+                    </button>
+                    {!isClosed && !isVotingOpen && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          openCclVoting();
+                          await syncCclElectionToServer({ nominationsClosed: true, isVotingOpen: true, isClosed: false });
+                          showNotification('Postulaciones cerradas y urna de votación del CCL abierta.', 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Vote className="w-3.5 h-3.5" />
+                        <span>Abrir Urna de Votación</span>
+                      </button>
+                    )}
+                    {!isClosed && isVotingOpen && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVotingResultFeedback(null);
+                            setVoterDocInput('');
+                            setSelectedCandidateId('');
+                            setIsVotingModalOpen(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Vote className="w-3.5 h-3.5" />
+                          <span>Votar en Urna</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm('¿Cerrar las votaciones y emitir el escrutinio oficial definitivo del CCL?')) {
+                              closeCclElection();
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Cerrar Urna y Escrutar
+                        </button>
+                      </>
+                    )}
+                    {isClosed && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          reopenCclNominations();
+                          await syncCclElectionToServer({ nominationsClosed: false, isVotingOpen: false, isClosed: false });
+                          showNotification('Postulaciones abiertas nuevamente para el CCL.', 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Abrir Postulaciones / Nuevo Proceso</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                      <tr>
+                        <th className="p-3">Candidato</th>
+                        <th className="p-3">Cargo</th>
+                        <th className="p-3">Área</th>
+                        <th className="p-3 text-center">Votos</th>
+                        <th className="p-3 text-right">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {validCclCandidates.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-slate-500">
+                            Aún no hay trabajadores postulados al CCL. Comparte el enlace público o registra una postulación.
+                          </td>
+                        </tr>
+                      ) : (
+                        validCclCandidates.map(c => (
+                          <tr key={c.id} className="hover:bg-slate-50/70">
+                            <td className="p-3 font-bold text-slate-900">{c.workerName}</td>
+                            <td className="p-3 text-slate-600">{c.workerPosition || '—'}</td>
+                            <td className="p-3 text-slate-600">{c.workerArea || '—'}</td>
+                            <td className="p-3 text-center font-mono font-black text-slate-900">{c.votesCount || 0}</td>
+                            <td className="p-3 text-right">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${c.isElected
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                }`}>
+                                {c.isElected ? `✓ Electo (${c.electedRole})` : '✓ Postulado'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Enlace público y auditoría de votación (Simil COPASST) */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Tarjeta de Enlace Público Electoral */}
-            <div className="bg-slate-900 text-white rounded-xl p-4 space-y-3 border border-teal-500/30 shadow-md">
-              <div className="flex items-center gap-2 text-xs font-bold text-teal-400">
-                <ExternalLink className="w-4 h-4" />
-                <span>Página Pública Electoral CCL (Sin Login Requerido)</span>
+          {/* Columna derecha sidebar (4 cols) */}
+          <div className="lg:col-span-4 space-y-4">
+            {/* Información del Proceso */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-slate-700" />
+                  <span>Información del Proceso</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCfgPeriodStart(cclState.periodStart || '');
+                    setCfgPeriodEnd(cclState.periodEnd || '');
+                    setCfgConvDate(cclState.election.convocationDate || '');
+                    setCfgNomStart(cclState.election.nominationStartDate || '');
+                    setCfgNomEnd(cclState.election.nominationEndDate || '');
+                    setCfgVoteStart(cclState.election.votingStartDate || '');
+                    setCfgVoteEnd(cclState.election.votingEndDate || '');
+                    setCfgScrutinyDate(cclState.election.scrutinyDate || '');
+                    setIsProcessConfigOpen(true);
+                  }}
+                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+                  title="Editar fechas y período"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Los trabajadores pueden votar directamente desde cualquier celular, tablet o estación compartida con solo ingresar su número de cédula. No requieren credenciales ni usuario en AGAE SOLUTIONS.
-              </p>
-              <div className="p-2.5 rounded-lg bg-black/40 border border-white/10 font-mono text-xs text-teal-300 truncate">
-                https://agae.app/elecciones-ccl/{cclState.election.publicVotingUrlToken || 'ccl-2026-voto-directo'}
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500">Período del comité</span>
+                  <span className="font-bold text-slate-900">{cclState.periodStart} - {cclState.periodEnd}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500">Fecha de convocatoria</span>
+                  <span className="font-bold text-slate-900">{cclState.election.convocationDate || 'Por definir'}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500">Cierre de postulaciones</span>
+                  <span className="font-bold text-slate-900">{cclState.election.nominationEndDate || 'Por definir'}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500">Votación</span>
+                  <span className="font-bold text-slate-900">
+                    {cclState.election.votingStartDate || '—'} al {cclState.election.votingEndDate || '—'}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span className="text-slate-500">Escrutinio</span>
+                  <span className="font-bold text-slate-900">{cclState.election.scrutinyDate || 'Por definir'}</span>
+                </div>
               </div>
+            </div>
+
+            {/* Documentos del Proceso */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-slate-700" />
+                  <span>Documentos del Proceso</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActiveTabLocal('REPORTS')}
+                  className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                >
+                  Ver expediente
+                </button>
+              </div>
+              <div className="space-y-2 text-xs">
+                {(cclState.hybridDocuments || []).slice(0, 3).map(hdoc => (
+                  <div key={hdoc.id} className="p-2 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">{hdoc.title}</div>
+                      <div className="text-[10px] text-slate-500">{hdoc.code} • {hdoc.version} • {hdoc.status}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setHybridModalDoc(hdoc)}
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                        title="Abrir / Exportar"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`¿Eliminar el documento "${hdoc.title}" (${hdoc.code} • ${hdoc.version}) del expediente?`)) {
+                            deleteCclHybridDocument(hdoc.id);
+                            showNotification(`Documento "${hdoc.title}" eliminado del expediente.`, 'info');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                        title="Eliminar documento"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {(cclState.uploadedDocuments || []).slice(0, 3).map(udoc => (
+                  <div key={udoc.id} className="p-2 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">{udoc.name}</div>
+                      <div className="text-[10px] text-slate-500">{udoc.date} • {udoc.fileSize || 'Archivo'}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <a
+                        href={udoc.dataUrl}
+                        download={udoc.name}
+                        className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700"
+                        title="Descargar"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`¿Eliminar el archivo adjunto "${udoc.name}"?`)) {
+                            removeCclUploadedDocument(udoc.id);
+                            showNotification(`Archivo "${udoc.name}" eliminado.`, 'info');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                        title="Eliminar archivo"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {(cclState.hybridDocuments || []).length === 0 && (cclState.uploadedDocuments || []).length === 0 && (
+                  <div className="text-[11px] text-slate-500 py-2 text-center border border-dashed border-slate-200 rounded-xl">
+                    Sin documentos adjuntos aún en este período.
+                  </div>
+                )}
+              </div>
+
+              <input
+                ref={processFileInputRef}
+                type="file"
+                accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                className="hidden"
+                onChange={e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    addCclUploadedDocument({
+                      id: `ccl-up-${Date.now()}`,
+                      name: file.name,
+                      date: new Date().toISOString().split('T')[0],
+                      category: 'SOPORTE_PROCESO',
+                      periodStart: cclState.periodStart,
+                      periodEnd: cclState.periodEnd,
+                      fileType: file.type || 'application/octet-stream',
+                      dataUrl: String(reader.result || ''),
+                      fileSize: `${Math.max(1, Math.round(file.size / 1024))} KB`
+                    });
+                    showNotification(`Documento "${file.name}" cargado en el proceso CCL.`, 'success');
+                  };
+                  reader.readAsDataURL(file);
+                  e.currentTarget.value = '';
+                }}
+              />
               <button
                 type="button"
-                onClick={() => {
-                  setVotingResultFeedback(null);
-                  setVoterDocInput('');
-                  setSelectedCandidateId('');
-                  setIsVotingModalOpen(true);
-                }}
-                className="w-full py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 shadow-xs"
+                onClick={() => processFileInputRef.current?.click()}
+                className="w-full py-2 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Vote className="w-4 h-4" />
-                <span>Abrir Urna de Votación Simil-Pública</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Cargar documento</span>
               </button>
             </div>
 
-            {/* Auditoría Inmutable del Proceso Electoral */}
-            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                <span className="text-xs font-bold text-slate-900 uppercase flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Control de Participación & Secreto del Voto</span>
-                </span>
-                <span className="text-[10px] text-slate-500 font-mono font-bold bg-slate-100 px-2 py-0.5 rounded">
-                  {cclState.election.voterAuditLog.length} sufragios
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-600">
-                El sistema valida contra la Base Maestra que cada cédula vote una única vez. La identidad se separa de la papeleta digital para garantizar anonimato total (Res. 3461/2025).
-              </p>
-              <div className="max-h-32 overflow-y-auto divide-y divide-slate-100 text-[11px] border border-slate-100 rounded-lg p-1.5 bg-slate-50/50">
-                {cclState.election.voterAuditLog.length === 0 ? (
-                  <div className="text-center py-3 text-slate-400 italic text-[11px]">
-                    No se han registrado sufragios aún.
+            {/* Información guardada */}
+            <div className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${cclSyncStatus.status === 'ERROR'
+              ? 'bg-rose-50 border-rose-200 text-rose-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              }`}>
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-black">
+                    {cclSyncStatus.status === 'SAVING'
+                      ? 'Guardando cambios...'
+                      : cclSyncStatus.status === 'ERROR'
+                        ? 'Error al guardar en BD'
+                        : 'Información guardada'}
                   </div>
-                ) : (
-                  cclState.election.voterAuditLog.map((log, idx) => (
-                    <div key={idx} className="py-1 px-1 flex items-center justify-between text-slate-600">
-                      <span className="font-mono font-semibold">
-                        Doc: {log.voterDocNumber.replace(/(\d{3})\d{3}(\d{3})/, '$1***$2')}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-mono">{log.votedAt}</span>
-                      <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                        Votó ✓
-                      </span>
-                    </div>
-                  ))
-                )}
+                  <div className="text-[11px] opacity-85 mt-0.5">
+                    {cclSyncStatus.status === 'ERROR'
+                      ? cclSyncStatus.error
+                      : 'El proceso y los registros se mantienen, incluso si recargas la página.'}
+                  </div>
+                </div>
               </div>
+              <Database className="w-5 h-5 text-emerald-700 shrink-0" />
             </div>
           </div>
         </div>
@@ -1175,9 +1708,8 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                         </div>
                         <span className="text-[11px] text-slate-500">{wrk?.position}</span>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                            member.role === 'PRESIDENTE' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
-                          }`}>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${member.role === 'PRESIDENTE' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
+                            }`}>
                             {member.role} ({member.isPrincipal ? 'Principal' : 'Suplente'})
                           </span>
                         </div>
@@ -1215,48 +1747,101 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 </span>
               </div>
 
-              {cclState.members.filter(m => m.party === 'TRABAJADORES').map(member => {
-                const wrk = getWorker(member.workerId);
-                return (
-                  <div key={member.id} className="p-3 rounded-lg border border-slate-200 bg-white flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={wrk?.photoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80'}
-                        alt={wrk?.firstName}
-                        className="w-10 h-10 rounded-lg object-cover"
-                      />
-                      <div>
-                        <div className="font-bold text-xs text-slate-900">
-                          {formatWorkerName(member.workerId)}
-                        </div>
-                        <span className="text-[11px] text-slate-500">{wrk?.position}</span>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                            member.role === 'SECRETARIO' ? 'bg-cyan-100 text-cyan-800' : 'bg-slate-100 text-slate-700'
-                          }`}>
-                            {member.role} ({member.isPrincipal ? 'Principal' : 'Suplente'})
-                          </span>
+              <div className="p-3 rounded-lg bg-teal-50/60 border border-teal-200 space-y-2">
+                <div className="text-[11px] text-slate-700">
+                  Comparte el enlace público por <strong>WhatsApp</strong> para que los trabajadores se postulen con su <strong>cédula</strong> o registra candidatos directamente:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => shareCclLinkWhatsApp('postulacion')}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Enviar Postulación por WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      reopenCclNominations();
+                      await syncCclElectionToServer({ nominationsClosed: false, isVotingOpen: false, isClosed: false });
+                      navigator.clipboard?.writeText(getCclNominationUrl());
+                      showNotification('Enlace de postulación del CCL copiado al portapapeles', 'success');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Copiar Enlace Postulación</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      reopenCclNominations();
+                      setIsCandidateModalOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Postular Candidato</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTabLocal('ELECTIONS')}
+                    className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Vote className="w-3.5 h-3.5" />
+                    <span>Ir a Proceso Electoral ({validCclCandidates.length})</span>
+                  </button>
+                </div>
+              </div>
+
+              {cclState.members.filter(m => m.party === 'TRABAJADORES').length === 0 ? (
+                <div className="p-4 rounded-lg border border-dashed border-teal-200 bg-white text-center text-xs text-slate-500">
+                  Aún no se han elegido representantes de los trabajadores. Abre postulaciones o comparte el enlace por WhatsApp.
+                </div>
+              ) : (
+                cclState.members.filter(m => m.party === 'TRABAJADORES').map(member => {
+                  const wrk = getWorker(member.workerId);
+                  return (
+                    <div key={member.id} className="p-3 rounded-lg border border-slate-200 bg-white flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={wrk?.photoUrl || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80'}
+                          alt={wrk?.firstName}
+                          className="w-10 h-10 rounded-lg object-cover"
+                        />
+                        <div>
+                          <div className="font-bold text-xs text-slate-900">
+                            {formatWorkerName(member.workerId)}
+                          </div>
+                          <span className="text-[11px] text-slate-500">{wrk?.position}</span>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${member.role === 'SECRETARIO' ? 'bg-cyan-100 text-cyan-800' : 'bg-slate-100 text-slate-700'
+                              }`}>
+                              {member.role} ({member.isPrincipal ? 'Principal' : 'Suplente'})
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="text-right space-y-1">
-                      {member.signedConfidentialityAgreement ? (
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 block">
-                          ✓ Confidencialidad Firmada
-                        </span>
-                      ) : (
-                        <button
-                          onClick={() => signCclConfidentiality(member.workerId)}
-                          className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold"
-                        >
-                          Firmar Carta Reserva
-                        </button>
-                      )}
+                      <div className="text-right space-y-1">
+                        {member.signedConfidentialityAgreement ? (
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 block">
+                            ✓ Confidencialidad Firmada
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => signCclConfidentiality(member.workerId)}
+                            className="px-2.5 py-1 rounded bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold"
+                          >
+                            Firmar Carta Reserva
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -1315,9 +1900,8 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                     <span className="font-mono font-bold text-xs text-teal-800 bg-teal-50 px-2.5 py-1 rounded border border-teal-200">
                       {meeting.actaCode}
                     </span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      meeting.type === 'ORDINARIA' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${meeting.type === 'ORDINARIA' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
                       Sesión {meeting.type}
                     </span>
                     <span className="text-xs text-slate-500 font-medium">
@@ -1326,9 +1910,8 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      meeting.isClosed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                    }`}>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${meeting.isClosed ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
                       {meeting.isClosed ? 'Acta Formalizada y Firmada' : 'Pendiente de Firmas'}
                     </span>
                   </div>
@@ -1339,35 +1922,115 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 </div>
 
                 {/* Signatures status */}
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-slate-500 font-medium">Firmas Paritarias:</span>
-                    {meeting.membersSignatures.map(sig => (
-                      <span
-                        key={sig.workerId}
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                          sig.signed
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                        }`}
-                        title={sig.signed ? `Firmado: ${sig.signatureToken}` : 'Pendiente de firma'}
-                      >
-                        {formatWorkerName(sig.workerId)} {sig.signed ? '✓' : '⏳'}
-                      </span>
-                    ))}
-                  </div>
-
-                  {!meeting.isClosed && (
                     <button
-                      onClick={() => signCclMeetingAllMembers(meeting.id)}
-                      className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold shadow-xs transition-colors"
+                      type="button"
+                      onClick={() => setTouchSigCclMeetingId(meeting.id)}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
-                      Formalizar Todas las Firmas
+                      <PenTool className="w-3 h-3" /> Firma Táctil
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadCclPdf('MEETING_ACT', { meeting, signatureMode: 'DIGITAL_BOARD' })}
+                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> PDF Digital
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadCclPdf('MEETING_ACT', { meeting, signatureMode: 'MANUAL_PRINT' })}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" /> PDF Manual
+                    </button>
+                    {!meeting.isClosed && (
+                      <button
+                        onClick={() => signCclMeetingAllMembers(meeting.id)}
+                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs transition-colors"
+                      >
+                        Formalizar Firmas
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Integración directa con Capacitación y ACPM (sin datos confidenciales) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+            <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-slate-900 flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-amber-600" /> Capacitaciones del CCL (Módulo Capacitación)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('training')}
+                  className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
+                >
+                  Ir a Capacitación →
+                </button>
+              </div>
+              {(trainingState?.planActivities || []).filter(t => /convivencia|ccl|acoso|3461|1\.1\.8/i.test(t.topic || '')).slice(0, 4).map(t => (
+                <div key={t.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex justify-between gap-2">
+                  <span className="font-semibold text-slate-800">{t.topic}</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">{t.status}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5 text-xs">
+              <div className="font-black text-slate-900 flex items-center gap-1.5">
+                <Send className="w-4 h-4 text-teal-600" /> Remitir Recomendación Preventiva General a ACPM
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Envía acciones preventivas generales de clima laboral sin trasladar identidades ni hechos confidenciales de expedientes.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={acpmPreventiveInput}
+                  onChange={e => setAcpmPreventiveInput(e.target.value)}
+                  placeholder="Ej. Taller de comunicación asertiva para líderes de área..."
+                  className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!acpmPreventiveInput.trim()) return;
+                    createManualAcpm({
+                      findingId: `ccl-prev-${Date.now()}`,
+                      findingCode: 'CCL-PREV',
+                      title: acpmPreventiveInput.trim(),
+                      originModule: 'SST',
+                      originType: 'OTRO',
+                      originEntityTitle: 'Recomendación preventiva general CCL (sin datos confidenciales)',
+                      actionType: 'PREVENTIVA',
+                      associatedRequirement: 'Resolución 3461 de 2025 / Estándar 1.1.8',
+                      causeAnalysisMethod: 'OTRO',
+                      rootCauses: ['Prevención general de convivencia laboral'],
+                      immediateAction: acpmPreventiveInput.trim(),
+                      correctiveAction: acpmPreventiveInput.trim(),
+                      responsibleName: cclPresidentName || 'Líder SG-SST',
+                      responsibleEmail: '',
+                      openDate: new Date().toISOString().slice(0, 10),
+                      dueDate: new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10),
+                      status: 'ABIERTA',
+                      priority: 'MEDIA',
+                      evidences: []
+                    });
+                    setAcpmPreventiveInput('');
+                    showNotification('Recomendación preventiva general remitida a ACPM sin datos confidenciales.', 'success');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
+                >
+                  Enviar a ACPM
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1456,26 +2119,421 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
       )}
 
       {/* ============================================================== */}
-      {/* SUBTAB 7: INFORMES MENSUALES, ANUAL & CONEXIÓN SG-SST */}
+      {/* SUBTAB 4: FUNCIONAMIENTO DEL CCL (HOMÓLOGO A COPASST)          */}
+      {/* ============================================================== */}
+      {activeTab === 'FUNCTIONING' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Actuaciones Preventivas del CCL */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+              <div className="text-sm font-black text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                <span>Actuaciones Preventivas de Convivencia Laboral</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <input
+                  type="text"
+                  value={actuationDesc}
+                  onChange={e => setActuationDesc(e.target.value)}
+                  placeholder="Descripción de la actuación..."
+                  className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200"
+                />
+                <input
+                  type="text"
+                  value={actuationResp}
+                  onChange={e => setActuationResp(e.target.value)}
+                  placeholder="Responsable"
+                  className="px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!actuationDesc.trim()) {
+                    showNotification('Ingrese la descripción de la actuación preventiva.', 'warning');
+                    return;
+                  }
+                  addCclActuation({
+                    date: new Date().toISOString().split('T')[0],
+                    description: actuationDesc.trim(),
+                    responsibleName: actuationResp.trim() || cclPresidentName
+                  });
+                  setActuationDesc('');
+                  setActuationResp('');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Registrar Actuación</span>
+              </button>
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {(cclState.actuations || []).length === 0 ? (
+                  <div className="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-xl">
+                    Sin actuaciones registradas aún.
+                  </div>
+                ) : (
+                  (cclState.actuations || []).map(act => (
+                    <div key={act.id} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs flex justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">{act.description}</div>
+                        <div className="text-[10px] text-slate-500">{act.date} • Resp: {act.responsibleName}</div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Hallazgos de Clima / Riesgo Psicosocial */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+              <div className="text-sm font-black text-slate-900 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600" />
+                <span>Hallazgos y Medidas de Mejora de Convivencia</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <input
+                  type="text"
+                  value={findingArea}
+                  onChange={e => setFindingArea(e.target.value)}
+                  placeholder="Área o proceso"
+                  className="px-3 py-2 rounded-xl border border-slate-200"
+                />
+                <select
+                  value={findingRisk}
+                  onChange={e => setFindingRisk(e.target.value as any)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                >
+                  <option value="BAJO">Riesgo Bajo</option>
+                  <option value="MEDIO">Riesgo Medio</option>
+                  <option value="ALTO">Riesgo Alto</option>
+                </select>
+                <input
+                  type="text"
+                  value={findingDesc}
+                  onChange={e => setFindingDesc(e.target.value)}
+                  placeholder="Descripción del hallazgo o alerta..."
+                  className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200"
+                />
+                <input
+                  type="text"
+                  value={findingAction}
+                  onChange={e => setFindingAction(e.target.value)}
+                  placeholder="Acción preventiva / correctiva"
+                  className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!findingDesc.trim()) {
+                    showNotification('Ingrese la descripción del hallazgo.', 'warning');
+                    return;
+                  }
+                  createCclFinding({
+                    date: new Date().toISOString().split('T')[0],
+                    area: findingArea.trim() || 'General',
+                    description: findingDesc.trim(),
+                    riskLevel: findingRisk,
+                    correctiveAction: findingAction.trim() || 'Seguimiento en próxima sesión',
+                    responsibleName: cclPresidentName,
+                    dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]
+                  });
+                  setFindingArea('');
+                  setFindingDesc('');
+                  setFindingAction('');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Registrar Hallazgo</span>
+              </button>
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {(cclState.findings || []).length === 0 ? (
+                  <div className="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-xl">
+                    Sin hallazgos registrados aún.
+                  </div>
+                ) : (
+                  (cclState.findings || []).map(f => (
+                    <div key={f.id} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs flex justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-slate-900">{f.description}</div>
+                        <div className="text-[10px] text-slate-500">{f.area} • Acción: {f.correctiveAction}</div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 h-fit">
+                        {f.riskLevel}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Capacitaciones de Prevención del Acoso Laboral */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+            <div className="text-sm font-black text-slate-900 flex items-center gap-2">
+              <Award className="w-4 h-4 text-indigo-700" />
+              <span>Capacitaciones y Sensibilización en Convivencia Laboral</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+              <input
+                type="text"
+                value={trainingTopic}
+                onChange={e => setTrainingTopic(e.target.value)}
+                placeholder="Tema de la capacitación..."
+                className="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200"
+              />
+              <input
+                type="text"
+                value={trainingInstructor}
+                onChange={e => setTrainingInstructor(e.target.value)}
+                placeholder="Facilitador / ARL"
+                className="px-3 py-2 rounded-xl border border-slate-200"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={trainingHours}
+                  onChange={e => setTrainingHours(e.target.value)}
+                  placeholder="Horas"
+                  className="w-20 px-2.5 py-2 rounded-xl border border-slate-200"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!trainingTopic.trim()) {
+                      showNotification('Ingrese el tema de la capacitación.', 'warning');
+                      return;
+                    }
+                    addCclTraining({
+                      date: new Date().toISOString().split('T')[0],
+                      topic: trainingTopic.trim(),
+                      hours: Number(trainingHours) || 1,
+                      attendeesCount: Number(trainingAttendees) || 10,
+                      instructor: trainingInstructor.trim() || cclPresidentName
+                    });
+                    setTrainingTopic('');
+                    setTrainingInstructor('');
+                  }}
+                  className="flex-1 px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold cursor-pointer"
+                >
+                  + Agregar
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {(cclState.trainings || []).map(tr => (
+                <div key={tr.id} className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs flex justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-slate-900">{tr.topic}</div>
+                    <div className="text-[10px] text-slate-500">{tr.date} • {tr.hours}h • Facilitador: {tr.instructor}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* SUBTAB 7: INFORMES, EXPEDIENTE HÍBRIDO & DOCUMENTOS OFICIALES  */}
       {/* ============================================================== */}
       {activeTab === 'REPORTS' && (
         <div className="space-y-5">
+          {(() => {
+            const periodDocs = (cclState.hybridDocuments || []).filter(
+              d => !d.periodStart || d.periodStart === cclState.periodStart
+            );
+            const categoryLabel = (cat: string) => {
+              if (cat === 'ELECCION_CONFORMACION') return 'Elección y Conformación';
+              if (cat === 'ACTAS_FUNCIONAMIENTO') return 'Actas y Funcionamiento';
+              if (cat === 'CASOS_RESERVA') return 'Casos y Reserva Legal';
+              return 'Informes y Entrega';
+            };
+            return (
+              <>
+                {/* BLOQUE 1: DOCUMENTOS YA GENERADOS Y GUARDADOS EN EL EXPEDIENTE */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-sm font-black text-slate-900">
+                        Documentos Guardados en el Expediente — CCL ({cclState.periodStart} – {cclState.periodEnd})
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Borradores, documentos aprobados y firmados con control de versión, edición en línea y exportación a Word/PDF.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black">
+                      {periodDocs.length} documento{periodDocs.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  {periodDocs.length === 0 ? (
+                    <div className="p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-center text-xs text-slate-500">
+                      Aún no hay documentos generados en el expediente de este período. Selecciona una plantilla en el catálogo inferior para construir el primero.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                      {periodDocs.map(d => (
+                        <div key={d.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{d.title}</div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 font-bold text-slate-800">{d.code} • {d.version}</span>
+                              <span className={`px-1.5 py-0.5 rounded font-bold ${d.status === 'FIRMADO'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : d.status === 'APROBADO'
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                {d.status}
+                              </span>
+                              {d.signatures.length > 0 && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                                  {d.signatures.length} firma{d.signatures.length === 1 ? '' : 's'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setHybridModalDoc(d)}
+                              className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-slate-700 cursor-pointer"
+                              title="Editar / Firmar"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => exportCclStructuredWord({ doc: d, organization })}
+                              className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 font-bold text-[10px] cursor-pointer"
+                              title="Exportar Word"
+                            >
+                              Word
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = buildCclStructuredPdf({ doc: d, organization });
+                                setCclPdfPreview({ uri: res.dataUri, fileName: res.fileName });
+                              }}
+                              className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                              title="Vista previa PDF"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = buildCclStructuredPdf({ doc: d, organization });
+                                res.pdf.save(res.fileName);
+                              }}
+                              className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
+                              title="Descargar PDF"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`¿Eliminar el documento "${d.title}" (${d.code} • ${d.version}) del expediente?`)) {
+                                  deleteCclHybridDocument(d.id);
+                                  showNotification(`Documento "${d.title}" eliminado del expediente.`, 'info');
+                                }
+                              }}
+                              className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                              title="Eliminar documento"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* BLOQUE 2: CATÁLOGO ÚNICO DE PLANTILLAS DISPONIBLES (SIN DUPLICADOS) */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-sm font-black text-slate-900">
+                        Catálogo Único de Plantillas Institucionales — CCL (Resolución 3461 de 2025)
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        Construye borradores precargados con datos reales de la plataforma, edítalos, guárdalos, fírmalos y expórtalos a Word o PDF.
+                      </p>
+                    </div>
+                    {cclState.meetings.length > 0 && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-bold text-slate-600">Reunión base:</span>
+                        <select
+                          value={selectedMeetingIdForDoc || cclState.meetings[0]?.id || ''}
+                          onChange={e => setSelectedMeetingIdForDoc(e.target.value)}
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-semibold"
+                        >
+                          {cclState.meetings.map(m => (
+                            <option key={m.id} value={m.id}>
+                              {m.actaCode} ({m.date})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                    {CCL_HYBRID_DOC_TEMPLATES.map(tpl => {
+                      const missingMeeting = tpl.requiresMeeting && cclState.meetings.length === 0;
+                      return (
+                        <div key={tpl.docType} className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col justify-between gap-2.5">
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-mono font-bold text-emerald-700">{tpl.code}</span>
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                {categoryLabel(tpl.category)}
+                              </span>
+                            </div>
+                            <div className="font-bold text-slate-900 mt-1">{tpl.title}</div>
+                            <div className="text-[10px] text-slate-500 mt-1">{tpl.normativeBasis}</div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={missingMeeting}
+                            onClick={() => openTemplateBuilder(tpl.docType, tpl.code, tpl.title)}
+                            className="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>{missingMeeting ? 'Requiere registrar reunión' : 'Construir / Abrir Documento'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+
+          {/* BLOQUE 3: RESUMEN ESTADÍSTICO AGREGADO (SIN DUPLICAR FORMATOS) */}
           <div className="glass-card p-5 rounded-xl border border-slate-200 bg-white space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-black text-slate-900">
-                  Informes Mensuales & Consolidado Anual del CCL (Res. 3461 de 2025)
+                  Indicadores Agregados del CCL (Res. 3461 de 2025)
                 </h2>
                 <p className="text-xs text-slate-600">
-                  Reportes estadísticos agregados mensuales sin revelación de datos sensibles ni identidades privadas.
+                  Resumen estadístico sin revelación de datos sensibles ni identidades privadas.
                 </p>
               </div>
               <button
-                onClick={() => showNotification('Informe mensual exportado en PDF institucional con sellos de confidencialidad', 'success')}
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs transition-all flex items-center gap-2 shadow-xs shrink-0"
+                onClick={() => handleDownloadCclPdf('QUARTERLY_ANNUAL_REPORT')}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs transition-all flex items-center gap-2 shadow-xs shrink-0 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Exportar Informe Mensual</span>
+                <span>Descargar Informe Agregado (PDF)</span>
               </button>
             </div>
 
@@ -1680,7 +2738,7 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
       {selectedCaseForDossier && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 space-y-5 shadow-2xl border border-slate-300 max-h-[92vh] overflow-y-auto">
-            
+
             {/* Header del Expediente */}
             <div className="flex items-start justify-between border-b border-slate-200 pb-3">
               <div className="space-y-1">
@@ -2004,56 +3062,81 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 </label>
 
                 <div className="space-y-2.5 max-h-64 overflow-y-auto p-1">
-                  {cclState.election.candidates.map(candidate => {
-                    const isSelected = selectedCandidateId === candidate.id;
-                    const candWorker = workers.find(w => w.id === candidate.workerId);
+                  {validCclCandidates.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-center space-y-2">
+                      <p className="text-xs font-semibold text-amber-900">
+                        Aún no hay candidatos postulados al Comité de Convivencia Laboral.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsVotingModalOpen(false);
+                          setIsCandidateModalOpen(true);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Postular Candidato Ahora</span>
+                      </button>
+                    </div>
+                  ) : (
+                    validCclCandidates.map(candidate => {
+                      const isSelected = selectedCandidateId === candidate.id;
+                      const candWorker = workers.find(w => w.id === candidate.workerId);
+                      const candPhoto = candWorker?.photoUrl || candidate.photoUrl;
+                      const candInitials = (candidate.workerName || 'C').split(' ').map(s => s[0]).join('').slice(0, 2).toUpperCase();
 
-                    return (
-                      <div
-                        key={candidate.id}
-                        onClick={() => setSelectedCandidateId(candidate.id)}
-                        className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${
-                          isSelected
+                      return (
+                        <div
+                          key={candidate.id}
+                          onClick={() => setSelectedCandidateId(candidate.id)}
+                          className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-all ${isSelected
                             ? 'bg-teal-50 border-teal-500 shadow-sm ring-2 ring-teal-500/20'
                             : 'bg-white border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="candidateVote"
-                          value={candidate.id}
-                          checked={isSelected}
-                          onChange={() => setSelectedCandidateId(candidate.id)}
-                          className="w-4 h-4 text-teal-600 focus:ring-teal-500 mt-1 shrink-0"
-                        />
-                        <img
-                          src={candidate.photoUrl || candWorker?.photoUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80'}
-                          alt={candidate.workerName}
-                          className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="font-black text-xs text-slate-900 leading-tight">
-                            {candidate.workerName}
+                            }`}
+                        >
+                          <input
+                            type="radio"
+                            name="candidateVote"
+                            value={candidate.id}
+                            checked={isSelected}
+                            onChange={() => setSelectedCandidateId(candidate.id)}
+                            className="w-4 h-4 text-teal-600 focus:ring-teal-500 mt-1 shrink-0"
+                          />
+                          {candPhoto ? (
+                            <img
+                              src={candPhoto}
+                              alt={candidate.workerName}
+                              className="w-12 h-12 rounded-xl object-cover border-2 border-teal-400 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-teal-700 text-white font-black text-sm flex items-center justify-center border-2 border-teal-300 shrink-0">
+                              {candInitials}
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-black text-xs text-slate-900 leading-tight">
+                              {candidate.workerName}
+                            </div>
+                            <div className="text-[11px] text-slate-600 font-medium">
+                              {candidate.workerPosition} • <span className="text-teal-700 font-semibold">{candidate.workerArea}</span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-600 italic bg-slate-100/70 p-1.5 rounded-lg border border-slate-200/50 line-clamp-2">
+                              "{candidate.proposalBrief}"
+                            </p>
                           </div>
-                          <div className="text-[11px] text-slate-600 font-medium">
-                            {candidate.workerPosition} • <span className="text-teal-700 font-semibold">{candidate.workerArea}</span>
-                          </div>
-                          <p className="mt-1 text-[11px] text-slate-600 italic bg-slate-100/70 p-1.5 rounded-lg border border-slate-200/50 line-clamp-2">
-                            "{candidate.proposalBrief}"
-                          </p>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
 
                   {/* Tarjeta Voto en Blanco */}
                   <div
                     onClick={() => setSelectedCandidateId('BLANCO')}
-                    className={`p-3 rounded-xl border flex items-center gap-3 cursor-pointer transition-all ${
-                      selectedCandidateId === 'BLANCO'
-                        ? 'bg-teal-50 border-teal-500 shadow-sm ring-2 ring-teal-500/20'
-                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                    }`}
+                    className={`p-3 rounded-xl border flex items-center gap-3 cursor-pointer transition-all ${selectedCandidateId === 'BLANCO'
+                      ? 'bg-teal-50 border-teal-500 shadow-sm ring-2 ring-teal-500/20'
+                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                      }`}
                   >
                     <input
                       type="radio"
@@ -2078,11 +3161,10 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
 
               {/* Mensaje de Feedback */}
               {votingResultFeedback && (
-                <div className={`p-3 rounded-xl border text-xs font-bold ${
-                  votingResultFeedback.success
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                    : 'bg-rose-50 text-rose-800 border-rose-300'
-                }`}>
+                <div className={`p-3 rounded-xl border text-xs font-bold ${votingResultFeedback.success
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  : 'bg-rose-50 text-rose-800 border-rose-300'
+                  }`}>
                   {votingResultFeedback.message}
                 </div>
               )}
@@ -2102,11 +3184,10 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 <button
                   type="submit"
                   disabled={hasAlreadyVoted || !cleanVoterDoc || !selectedCandidateId || (cleanVoterDoc.length >= 6 && !detectedVoter)}
-                  className={`px-5 py-2 rounded-xl text-white font-bold text-xs shadow-md flex items-center gap-1.5 transition-all ${
-                    hasAlreadyVoted || !cleanVoterDoc || !selectedCandidateId || (cleanVoterDoc.length >= 6 && !detectedVoter)
-                      ? 'bg-slate-400 cursor-not-allowed opacity-60'
-                      : 'bg-teal-600 hover:bg-teal-700 shadow-teal-600/20'
-                  }`}
+                  className={`px-5 py-2 rounded-xl text-white font-bold text-xs shadow-md flex items-center gap-1.5 transition-all ${hasAlreadyVoted || !cleanVoterDoc || !selectedCandidateId || (cleanVoterDoc.length >= 6 && !detectedVoter)
+                    ? 'bg-slate-400 cursor-not-allowed opacity-60'
+                    : 'bg-teal-600 hover:bg-teal-700 shadow-teal-600/20'
+                    }`}
                 >
                   <Vote className="w-4 h-4" />
                   <span>Depositar Voto Secreto</span>
@@ -2436,11 +3517,10 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 <button
                   type="button"
                   onClick={() => setIsEditingProtocol(!isEditingProtocol)}
-                  className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors border ${
-                    isEditingProtocol
-                      ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
+                  className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors border ${isEditingProtocol
+                    ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>{isEditingProtocol ? 'Cancelar Edición' : 'Editar Protocolo'}</span>
@@ -2448,8 +3528,17 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+                  onClick={() => {
+                    document.body.classList.add('printing-ccl-mode');
+                    window.print();
+                    const cleanup = () => {
+                      document.body.classList.remove('printing-ccl-mode');
+                      window.removeEventListener('afterprint', cleanup);
+                    };
+                    window.addEventListener('afterprint', cleanup);
+                    setTimeout(cleanup, 2000);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Imprimir / PDF</span>
@@ -2547,25 +3636,26 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 {/* Estilos para impresión PDF nítida */}
                 <style>{`
                   @media print {
-                    body * {
+                    body.printing-ccl-mode * {
                       visibility: hidden;
                     }
-                    #printable-ccl-protocol, #printable-ccl-protocol * {
+                    body.printing-ccl-mode #printable-ccl-protocol,
+                    body.printing-ccl-mode #printable-ccl-protocol * {
                       visibility: visible;
                     }
-                    #printable-ccl-protocol {
-                      position: fixed;
-                      left: 0;
-                      top: 0;
-                      width: 100%;
-                      height: auto;
-                      margin: 0;
-                      padding: 15mm 20mm;
+                    body.printing-ccl-mode #printable-ccl-protocol {
+                      display: block !important;
+                      position: static !important;
+                      width: 100% !important;
+                      height: auto !important;
+                      margin: 0 !important;
+                      padding: 0 !important;
                       background: white !important;
                       color: #000 !important;
                       font-size: 10.5pt !important;
                       line-height: 1.5 !important;
-                      z-index: 999999;
+                      border: none !important;
+                      box-shadow: none !important;
                     }
                     .no-print {
                       display: none !important;
@@ -2577,15 +3667,7 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 <div className="border-2 border-slate-800 rounded-xl overflow-hidden shadow-xs">
                   <div className="grid grid-cols-12 divide-y md:divide-y-0 md:divide-x-2 divide-slate-800 bg-slate-50/50">
                     <div className="col-span-12 md:col-span-3 p-3 flex flex-col items-center justify-center text-center bg-white">
-                      <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center font-black text-sm mb-1">
-                        AGAE
-                      </div>
-                      <span className="font-black text-xs text-slate-900 uppercase tracking-tight">
-                        {organization.name}
-                      </span>
-                      <span className="text-[10px] text-slate-600 font-mono">
-                        NIT: {organization.nit}
-                      </span>
+                      <CompanyDocumentLogo showCompanyName={true} align="center" size="sm" />
                     </div>
 
                     <div className="col-span-12 md:col-span-6 p-3 flex flex-col items-center justify-center text-center">
@@ -2635,22 +3717,22 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-3">
                     <div className="border-t border-slate-700 pt-2 text-center space-y-0.5">
-                      <div className="font-serif italic text-sm text-teal-900">Mariana Restrepo Morales</div>
-                      <div className="font-black text-[11px] text-slate-900">Mariana Restrepo Morales</div>
+                      <div className="font-serif italic text-sm text-teal-900">{cclPresidentName}</div>
+                      <div className="font-black text-[11px] text-slate-900">{cclPresidentName}</div>
                       <div className="text-[10px] text-slate-600 font-semibold">Presidente(a) del CCL</div>
                       <div className="text-[9px] text-emerald-700 font-mono">Firma Digital Verificada ✓</div>
                     </div>
 
                     <div className="border-t border-slate-700 pt-2 text-center space-y-0.5">
-                      <div className="font-serif italic text-sm text-teal-900">Sandra Milena Gómez</div>
-                      <div className="font-black text-[11px] text-slate-900">Sandra Milena Gómez</div>
-                      <div className="text-[10px] text-slate-600 font-semibold">Secretaria del CCL</div>
+                      <div className="font-serif italic text-sm text-teal-900">{cclSecretaryName}</div>
+                      <div className="font-black text-[11px] text-slate-900">{cclSecretaryName}</div>
+                      <div className="text-[10px] text-slate-600 font-semibold">Secretario(a) del CCL</div>
                       <div className="text-[9px] text-emerald-700 font-mono">Firma Digital Verificada ✓</div>
                     </div>
 
                     <div className="border-t border-slate-700 pt-2 text-center space-y-0.5">
-                      <div className="font-serif italic text-sm text-teal-900">Fernando Ortiz Salazar</div>
-                      <div className="font-black text-[11px] text-slate-900">Fernando Ortiz Salazar</div>
+                      <div className="font-serif italic text-sm text-teal-900">{defaultLegalRepNameOnly}</div>
+                      <div className="font-black text-[11px] text-slate-900">{defaultLegalRepNameOnly}</div>
                       <div className="text-[10px] text-slate-600 font-semibold">Representante Legal / Gerencia</div>
                       <div className="text-[9px] text-emerald-700 font-mono">Adopción SG-SST Aprobada ✓</div>
                     </div>
@@ -2658,6 +3740,145 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Tablero de Firma Táctil para Sesiones CCL */}
+      {touchSigCclMeetingId && (() => {
+        const target = cclState.meetings.find(m => m.id === touchSigCclMeetingId);
+        if (!target) return null;
+        return (
+          <CopasstTouchSignatureModal
+            meeting={{
+              ...target,
+              meetingNumber: 1,
+              absenteesWorkerIds: [],
+              recommendations: [],
+              decisions: [],
+              commitments: [],
+              signedByPresident: true,
+              signedBySecretary: true,
+              evidenceIds: []
+            }}
+            onClose={() => setTouchSigCclMeetingId(null)}
+            onSaveSignature={(workerId, dataUrl) => {
+              signCclMeetingMember(target.id, workerId, dataUrl);
+              recordCclAudit(`Firma táctil registrada en ${target.actaCode}`);
+              showNotification('Firma manuscrita digitalizada guardada en el acta CCL', 'success');
+            }}
+          />
+        );
+      })()}
+
+      {/* Vista Previa PDF Oficial CCL */}
+      {cclPdfPreview && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+              <div className="text-sm font-black text-slate-900">Vista Previa Oficial — {cclPdfPreview.fileName}</div>
+              <button type="button" onClick={() => setCclPdfPreview(null)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <iframe title="Vista previa PDF CCL" src={cclPdfPreview.uri} className="w-full flex-1 bg-slate-100" />
+          </div>
+        </div>
+      )}
+
+      {/* Constructor / Editor Documental Híbrido CCL */}
+      {hybridModalDoc && (
+        <CclHybridDocumentModal
+          initialDoc={hybridModalDoc}
+          cclMembers={cclState.members.map(m => ({
+            id: m.id,
+            workerId: m.workerId,
+            party: m.party,
+            role: m.role,
+            isPrincipal: m.isPrincipal,
+            appointmentDate: m.appointmentDate,
+            status: m.status
+          }))}
+          organization={organization}
+          workers={workers}
+          onClose={() => setHybridModalDoc(null)}
+          onSaveDoc={(updated) => {
+            saveCclHybridDocument(updated);
+            setHybridModalDoc(updated);
+            showNotification(`Documento ${updated.code} (${updated.version}) guardado en el expediente CCL.`, 'success');
+          }}
+          onPreviewPdf={(uri, fileName) => setCclPdfPreview({ uri, fileName })}
+        />
+      )}
+
+      {/* Modal de Configuración de Fechas y Período del CCL */}
+      {isProcessConfigOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="font-black text-sm text-slate-900">Configuración del Proceso Electoral CCL</h3>
+              <button type="button" onClick={() => setIsProcessConfigOpen(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Inicio Período</label>
+                <input type="date" value={cfgPeriodStart} onChange={e => setCfgPeriodStart(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Fin Período</label>
+                <input type="date" value={cfgPeriodEnd} onChange={e => setCfgPeriodEnd(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Convocatoria</label>
+                <input type="date" value={cfgConvDate} onChange={e => setCfgConvDate(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Cierre Postulaciones</label>
+                <input type="date" value={cfgNomEnd} onChange={e => setCfgNomEnd(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Inicio Votación</label>
+                <input type="date" value={cfgVoteStart} onChange={e => setCfgVoteStart(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Fin Votación</label>
+                <input type="date" value={cfgVoteEnd} onChange={e => setCfgVoteEnd(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+              <div className="col-span-2">
+                <label className="font-bold text-slate-700 block mb-1">Fecha de Escrutinio</label>
+                <input type="date" value={cfgScrutinyDate} onChange={e => setCfgScrutinyDate(e.target.value)} className="w-full p-2 rounded-lg border border-slate-200" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsProcessConfigOpen(false)}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateCclProcessConfig({
+                    periodStart: cfgPeriodStart,
+                    periodEnd: cfgPeriodEnd,
+                    convocationDate: cfgConvDate,
+                    nominationStartDate: cfgNomStart,
+                    nominationEndDate: cfgNomEnd,
+                    votingStartDate: cfgVoteStart,
+                    votingEndDate: cfgVoteEnd,
+                    scrutinyDate: cfgScrutinyDate
+                  });
+                  setIsProcessConfigOpen(false);
+                }}
+                className="px-4 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold cursor-pointer"
+              >
+                Guardar Configuración
+              </button>
+            </div>
           </div>
         </div>
       )}

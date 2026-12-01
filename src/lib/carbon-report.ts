@@ -1,4 +1,5 @@
 import type { GhgEmissionRecord, Organization } from '@/types';
+import { resolveOrganizationDocumentActors } from '@/components/common/CompanyDocumentLogo';
 
 /**
  * Informe PDF del inventario de emisiones de GEI (huella de carbono).
@@ -16,24 +17,30 @@ const GRAY: [number, number, number] = [90, 100, 120];
 
 const fmt = (n: number, decimals = 2) => n.toLocaleString('es-CO', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
-async function loadImage(src: string): Promise<{ data: string; ratio: number } | null> {
+async function loadImage(src: string, opacity = 1): Promise<{ data: string; ratio: number } | null> {
   try {
-    const blob = await (await fetch(src)).blob();
-    const data = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    // Downscale so the PDF stays light (the source logo is large).
+    if (!src) return null;
+    const data = src.startsWith('data:')
+      ? src
+      : await new Promise<string>(async (resolve, reject) => {
+        const blob = await (await fetch(src)).blob();
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
     return await new Promise(resolve => {
       const img = new Image();
       img.onload = () => {
         const ratio = img.width / img.height || 1;
         const canvas = document.createElement('canvas');
         canvas.height = 120;
-        canvas.width = Math.round(120 * ratio);
-        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.width = Math.max(1, Math.round(120 * ratio));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.globalAlpha = opacity;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        }
         resolve({ data: canvas.toDataURL('image/png'), ratio });
       };
       img.onerror = () => resolve(null);
@@ -51,15 +58,42 @@ export async function downloadCarbonReport(records: GhgEmissionRecord[], organiz
   const margin = 16;
   const lastY = () => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 
-  // --- Header ---
-  const logo = await loadImage('/logo-agae-light.png');
-  if (logo) doc.addImage(logo.data, 'PNG', margin, 12, 16 * logo.ratio, 16);
+  // --- Header con Logo en esquina superior izquierda encima de la Razón Social ---
+  const cleanNitKey = (organization.nit || '').replace(/[^0-9a-zA-Z]/g, '');
+  const digitsOnly = (organization.nit || '').split('-')[0].replace(/\D+/g, '');
+  const normalized9 = digitsOnly.length > 9 ? digitsOnly.slice(0, 9) : digitsOnly;
+  const orgLogoSrc =
+    (organization.logoUrl && !organization.logoUrl.includes('/logo-starking') ? organization.logoUrl : '') ||
+    (typeof window !== 'undefined'
+      ? (cleanNitKey ? localStorage.getItem(`agae_company_logo_${cleanNitKey}`) : null) ||
+        (normalized9 ? localStorage.getItem(`agae_company_logo_${normalized9}`) : null) ||
+        localStorage.getItem('agae_company_logo') ||
+        organization.logoUrl ||
+        ''
+      : '');
+  const [orgLogo, agaeWatermark] = await Promise.all([
+    orgLogoSrc ? loadImage(orgLogoSrc, 1) : Promise.resolve(null),
+    loadImage('/logo-agae-light.png', 0.24)
+  ]);
+
+  let nameY = 18;
+  if (orgLogo) {
+    const h = 11;
+    const w = Math.min(34, h * orgLogo.ratio);
+    doc.addImage(orgLogo.data, 'PNG', margin, 9, w, h);
+    nameY = 25;
+  }
+  doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...NAVY);
+  doc.text((organization.name || '').toUpperCase(), margin, nameY);
+  doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(...GRAY);
+  doc.text(`NIT: ${organization.nit}`, margin, nameY + 4.5);
+
   doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...GRAY);
-  doc.text('AGAE Integral 360+', pageW - margin, 16, { align: 'right' });
+  doc.text('SISTEMA DE GESTIÓN AMBIENTAL • INVENTARIO GEI', pageW - margin, 16, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.text(`Generado: ${new Date().toLocaleString('es-CO')}`, pageW - margin, 21, { align: 'right' });
 
-  doc.setDrawColor(14, 124, 143).setLineWidth(0.8).line(margin, 32, pageW - margin, 32);
+  doc.setDrawColor(14, 124, 143).setLineWidth(0.8).line(margin, 33, pageW - margin, 33);
   doc.setFont('helvetica', 'bold').setFontSize(17).setTextColor(...NAVY);
   doc.text('Informe de Huella de Carbono', margin, 42);
   doc.setFont('helvetica', 'normal').setFontSize(10.5).setTextColor(...GRAY);
@@ -159,14 +193,66 @@ export async function downloadCarbonReport(records: GhgEmissionRecord[], organiz
   ];
   doc.text(methodology.map(t => `• ${t}`), margin, y + 6, { maxWidth: pageW - margin * 2, lineHeightFactor: 1.45 });
 
-  // --- Footer on every page ---
+  // --- Control de Cambios y Firmas ---
+  const actors = resolveOrganizationDocumentActors(organization);
+  let ctrlY = y + 32;
+  if (ctrlY + 55 > doc.internal.pageSize.getHeight() - 18) {
+    doc.addPage();
+    ctrlY = 22;
+  }
+  doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...NAVY);
+  doc.text('CONTROL DE CAMBIOS Y VERSIONES', margin, ctrlY);
+  autoTable(doc, {
+    startY: ctrlY + 3,
+    margin: { left: margin, right: margin },
+    head: [['VERSIÓN', 'FECHA', 'RESPONSABLE', 'DESCRIPCIÓN / MOTIVO DE LA VERSIÓN']],
+    body: [
+      [
+        'v001',
+        new Date().toISOString().split('T')[0],
+        actors.sstLeader,
+        'Emisión oficial del Inventario de Emisiones de GEI (Huella de Carbono) bajo GHG Protocol e ISO 14064-1:2018.'
+      ]
+    ],
+    theme: 'grid',
+    styles: { fontSize: 8, cellPadding: 2 },
+    headStyles: { fillColor: [241, 245, 249], textColor: NAVY, fontStyle: 'bold' },
+    columnStyles: {
+      0: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 26, halign: 'center' },
+      2: { cellWidth: 48, fontStyle: 'bold' },
+      3: { cellWidth: 'auto' }
+    }
+  });
+
+  let sigY = lastY() + 18;
+  if (sigY + 20 > doc.internal.pageSize.getHeight() - 15) {
+    doc.addPage();
+    sigY = 30;
+  }
+  const colW = (pageW - margin * 2 - 14) / 2;
+  doc.setDrawColor(160, 160, 160).setLineWidth(0.4);
+  doc.line(margin + 4, sigY, margin + colW - 4, sigY);
+  doc.line(margin + colW + 14, sigY, pageW - margin - 4, sigY);
+  doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor(...NAVY);
+  doc.text(actors.sstLeader, margin + colW / 2, sigY + 4, { align: 'center' });
+  doc.text(actors.legalRep, margin + colW + 14 + colW / 2, sigY + 4, { align: 'center' });
+  doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...GRAY);
+  doc.text('ELABORÓ Y REVISÓ (RESPONSABLE SG-SST)', margin + colW / 2, sigY + 8, { align: 'center' });
+  doc.text('APROBÓ (ALTA DIRECCIÓN)', margin + colW + 14 + colW / 2, sigY + 8, { align: 'center' });
+
+  // --- Footer con Razón Social y Marca de Agua Sutil AGAE en Borde Inferior Derecho ---
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...GRAY);
     const h = doc.internal.pageSize.getHeight();
-    doc.text(`AGAE SOLUTIONS S.A.S. · ${organization.name}`, margin, h - 8);
-    doc.text(`Página ${i} de ${pages}`, pageW - margin, h - 8, { align: 'right' });
+    doc.text(`${organization.name} (NIT: ${organization.nit}) · Página ${i} de ${pages}`, margin, h - 8);
+    if (agaeWatermark) {
+      const wmH = 6.5;
+      const wmW = wmH * agaeWatermark.ratio;
+      doc.addImage(agaeWatermark.data, 'PNG', pageW - margin - wmW, h - 12, wmW, wmH);
+    }
   }
 
   const safeName = organization.name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '');
