@@ -102,11 +102,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
           {/* 1. Inicio - Dashboard Gerencial */}
           <button
             onClick={() => setActiveTab('inicio')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['inicio', 'dashboard'])
+            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['inicio', 'dashboard'])
                 ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
                 : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
+              }`}
           >
             <div className="flex items-center gap-3">
               <Home className={`w-4 h-4 ${isCurrent(['inicio', 'dashboard']) ? 'text-white' : 'text-slate-400'}`} />
@@ -121,187 +120,177 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
 
           {/* 2. Mi Agenda */}
           {canSeeSidebar('mi-gestion') && (
-          <button
-            onClick={() => setActiveTab('mi-gestion')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['mi-gestion', 'tasks', 'gestion', 'agenda'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Calendar className={`w-4 h-4 ${isCurrent(['mi-gestion', 'tasks', 'gestion', 'agenda']) ? 'text-white' : 'text-slate-400'}`} />
-              <div>
-                <span className="block leading-tight">Mi Agenda</span>
-                <span className={`text-[10px] block leading-tight font-normal ${isCurrent(['mi-gestion', 'tasks', 'gestion', 'agenda']) ? 'text-teal-100' : 'text-slate-500'}`}>
-                  Calendario & Citas
-                </span>
+            <button
+              onClick={() => setActiveTab('mi-gestion')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['mi-gestion', 'tasks', 'gestion', 'agenda'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <Calendar className={`w-4 h-4 ${isCurrent(['mi-gestion', 'tasks', 'gestion', 'agenda']) ? 'text-white' : 'text-slate-400'}`} />
+                <div>
+                  <span className="block leading-tight">Mi Agenda</span>
+                  <span className={`text-[10px] block leading-tight font-normal ${isCurrent(['mi-gestion', 'tasks', 'gestion', 'agenda']) ? 'text-teal-100' : 'text-slate-500'}`}>
+                    Calendario & Citas
+                  </span>
+                </div>
               </div>
-            </div>
-            {pendingTasksCount > 0 && (
-              <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                {pendingTasksCount}
-              </span>
-            )}
-          </button>
+              {pendingTasksCount > 0 && (
+                <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                  {pendingTasksCount}
+                </span>
+              )}
+            </button>
           )}
 
           {/* 3. Trabajadores */}
           {canSeeSidebar('trabajadores') && (
-          <button
-            onClick={() => setActiveTab('trabajadores')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['trabajadores', 'workers'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Users className={`w-4 h-4 ${isCurrent(['trabajadores', 'workers']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Trabajadores</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('trabajadores')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['trabajadores', 'workers'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <Users className={`w-4 h-4 ${isCurrent(['trabajadores', 'workers']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Trabajadores</span>
+              </div>
+            </button>
           )}
 
           {/* 4. Riesgos */}
           {canSeeSidebar('riesgos') && (
-          <button
-            onClick={() => setActiveTab('riesgos')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['riesgos', 'hazards'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <AlertTriangle className={`w-4 h-4 ${isCurrent(['riesgos', 'hazards']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Riesgos</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('riesgos')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['riesgos', 'hazards'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <AlertTriangle className={`w-4 h-4 ${isCurrent(['riesgos', 'hazards']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Riesgos</span>
+              </div>
+            </button>
           )}
 
           {/* 5. Inspecciones */}
           {canSeeSidebar('inspecciones') && (
-          <button
-            onClick={() => setActiveTab('inspecciones')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['inspecciones', 'inspections'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <ClipboardCheck className={`w-4 h-4 ${isCurrent(['inspecciones', 'inspections']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Inspecciones</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('inspecciones')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['inspecciones', 'inspections'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <ClipboardCheck className={`w-4 h-4 ${isCurrent(['inspecciones', 'inspections']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Inspecciones</span>
+              </div>
+            </button>
           )}
 
           {/* 6. Reportes */}
           {canSeeSidebar('reportes') && (
-          <button
-            onClick={() => setActiveTab('reportes')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['reportes', 'reports'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <FileText className={`w-4 h-4 ${isCurrent(['reportes', 'reports']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Reportes</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('reportes')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['reportes', 'reports'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <FileText className={`w-4 h-4 ${isCurrent(['reportes', 'reports']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Reportes</span>
+              </div>
+            </button>
           )}
 
           {/* 7. Acciones (ACPM) */}
           {canSeeSidebar('acpm') && (
-          <button
-            onClick={() => setActiveTab('acpm')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['acpm', 'acciones'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <ShieldCheck className={`w-4 h-4 ${isCurrent(['acpm', 'acciones']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Acciones (ACPM)</span>
-            </div>
-            {openAcpmCount > 0 && (
-              <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">
-                {openAcpmCount}
-              </span>
-            )}
-          </button>
+            <button
+              onClick={() => setActiveTab('acpm')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['acpm', 'acciones'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <ShieldCheck className={`w-4 h-4 ${isCurrent(['acpm', 'acciones']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Acciones (ACPM)</span>
+              </div>
+              {openAcpmCount > 0 && (
+                <span className="px-1.5 py-0.2 text-[10px] font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                  {openAcpmCount}
+                </span>
+              )}
+            </button>
           )}
 
           {/* 8. Documentos */}
           {canSeeSidebar('documentos') && (
-          <button
-            onClick={() => setActiveTab('documentos')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['documentos', 'documents', 'evidences'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <FolderClosed className={`w-4 h-4 ${isCurrent(['documentos', 'documents', 'evidences']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Listado Maestro</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('documentos')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['documentos', 'documents', 'evidences'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <FolderClosed className={`w-4 h-4 ${isCurrent(['documentos', 'documents', 'evidences']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Listado Maestro</span>
+              </div>
+            </button>
           )}
 
           {/* 9. Activos */}
           {canSeeSidebar('activos') && (
-          <button
-            onClick={() => setActiveTab('activos')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['activos', 'assets'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Box className={`w-4 h-4 ${isCurrent(['activos', 'assets']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Activos</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('activos')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['activos', 'assets'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <Box className={`w-4 h-4 ${isCurrent(['activos', 'assets']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Activos</span>
+              </div>
+            </button>
           )}
 
           {/* 10. Capacitación */}
           {canSeeSidebar('capacitacion') && (
-          <button
-            onClick={() => setActiveTab('capacitacion')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['capacitacion', 'training'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <GraduationCap className={`w-4 h-4 ${isCurrent(['capacitacion', 'training']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Capacitación</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('capacitacion')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['capacitacion', 'training'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <GraduationCap className={`w-4 h-4 ${isCurrent(['capacitacion', 'training']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Capacitación</span>
+              </div>
+            </button>
           )}
 
           {/* 11. Indicadores (Centralizado del SG-SST) */}
           {canSeeSidebar('indicadores') && (
-          <button
-            onClick={() => setActiveTab('indicadores')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['indicadores', 'indicators'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <BarChart3 className={`w-4 h-4 ${isCurrent(['indicadores', 'indicators']) ? 'text-white' : 'text-slate-400'}`} />
-              <span>Indicadores</span>
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab('indicadores')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['indicadores', 'indicators'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <BarChart3 className={`w-4 h-4 ${isCurrent(['indicadores', 'indicators']) ? 'text-white' : 'text-slate-400'}`} />
+                <span>Indicadores</span>
+              </div>
+            </button>
           )}
         </nav>
 
@@ -330,11 +319,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
                 {hasSst && (
                   <button
                     onClick={() => setActiveTab('sst')}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-                      isCurrent(['sst'])
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['sst'])
                         ? 'bg-orange-600/30 text-orange-300 border border-orange-500/30 shadow-xs'
                         : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-3">
                       <HardHat className="w-4 h-4 text-orange-400" />
@@ -350,11 +338,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
                 {hasEnvironmental && (
                   <button
                     onClick={() => setActiveTab('ambiental')}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-                      isCurrent(['ambiental', 'environmental'])
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['ambiental', 'environmental'])
                         ? 'bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 shadow-xs'
                         : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-3">
                       <Leaf className="w-4 h-4 text-emerald-400" />
@@ -367,11 +354,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
                 {hasPesv && (
                   <button
                     onClick={() => setActiveTab('pesv')}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-                      isCurrent(['pesv'])
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['pesv'])
                         ? 'bg-sky-600/30 text-sky-300 border border-sky-500/30 shadow-xs'
                         : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-3">
                       <Car className="w-4 h-4 text-sky-400" />
@@ -387,11 +373,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
                 {hasIso && (
                   <button
                     onClick={() => setActiveTab('iso')}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-                      isCurrent(['iso'])
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['iso'])
                         ? 'bg-purple-600/30 text-purple-300 border border-purple-500/30 shadow-xs'
                         : 'text-slate-300 hover:bg-[#13253a] hover:text-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-3">
                       <Award className="w-4 h-4 text-purple-400" />
@@ -407,69 +392,77 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCompanyModal }) => {
         {/* 3. Bottom Items: Configuración & Ayuda */}
         <div className="pt-2 border-t border-[#15273b] space-y-1">
           {canSeeSidebar('configuracion') && (
-          <button
-            onClick={() => setActiveTab('configuracion')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['configuracion', 'configuration', 'settings'])
-                ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
-                : 'text-slate-400 hover:bg-[#13253a] hover:text-white'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <Settings className="w-4 h-4 text-slate-400" />
-              <span>Configuración</span>
-            </div>
-            {isTabLocked('configuracion') && (
-              <span className="flex items-center gap-1 text-[10px] text-amber-400 font-semibold" title="Restringido en modo Demostración">
-                <Lock className="w-3 h-3" />
-              </span>
-            )}
-          </button>
+            <button
+              onClick={() => setActiveTab('configuracion')}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['configuracion', 'configuration', 'settings'])
+                  ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
+                  : 'text-slate-400 hover:bg-[#13253a] hover:text-white'
+                }`}
+            >
+              <div className="flex items-center gap-3">
+                <Settings className="w-4 h-4 text-slate-400" />
+                <span>Configuración</span>
+              </div>
+              {isTabLocked('configuracion') && (
+                <span className="flex items-center gap-1 text-[10px] text-amber-400 font-semibold" title="Restringido en modo Demostración">
+                  <Lock className="w-3 h-3" />
+                </span>
+              )}
+            </button>
           )}
 
           <button
             onClick={() => setActiveTab('ayuda')}
-            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${
-              isCurrent(['ayuda', 'help'])
+            className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left ${isCurrent(['ayuda', 'help'])
                 ? 'bg-[#0e7c8f] text-white shadow-md shadow-[#0e7c8f]/30'
                 : 'text-slate-400 hover:bg-[#13253a] hover:text-white'
-            }`}
+              }`}
           >
             <HelpCircle className="w-4 h-4 text-slate-400" />
             <span>Ayuda</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setIsSugerenciasOpen(true)}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all text-left text-teal-300 hover:bg-[#13253a] hover:text-teal-200 cursor-pointer"
-          >
-            <MessageSquarePlus className="w-4 h-4 text-teal-400" />
-            <span>Buzón de Sugerencias</span>
-          </button>
+          {/* Estado Operativo y Almacenamiento HSEQ */}
+          <div className="mt-2 p-2.5 rounded-xl bg-[#112235] border border-[#1a334e] text-xs">
+            <div className="flex items-center justify-between text-[11px] mb-1">
+              <span className="text-slate-300 font-semibold flex items-center gap-1.5 truncate max-w-[135px]">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" /> {organization.sites?.[0]?.name || 'Sede Principal'}
+              </span>
+              <span className="text-[10px] text-emerald-400 font-bold px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40 shrink-0">
+                En Línea
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+              <span>Almacenamiento HSEQ</span>
+              <span className="text-slate-200 font-bold">{usedStorageGb.toFixed(1)} / 10 GB</span>
+            </div>
+            <div className="w-full bg-[#08121d] rounded-full h-1.5 overflow-hidden">
+              <div className="bg-gradient-to-r from-teal-500 to-sky-400 h-1.5 rounded-full transition-all" style={{ width: `${storagePercent}%` }} />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* 4. Bottom Pinned Section: Estado Operativo + Asistente IA */}
-      <div className="p-3 border-t border-[#15273b] bg-[#0c1826] space-y-2.5">
-        {/* Cloud Sync & Operational Info */}
-        <div className="p-2.5 rounded-xl bg-[#112235] border border-[#1a334e] text-xs">
-          <div className="flex items-center justify-between text-[11px] mb-1">
-            <span className="text-slate-300 font-semibold flex items-center gap-1.5 truncate max-w-[140px]">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" /> {organization.sites?.[0]?.name || 'Sede Principal'}
+      {/* 4. Bottom Pinned Section: Buzón de Sugerencias */}
+      <div className="p-3 border-t border-[#15273b] bg-[#0c1826]">
+        <button
+          type="button"
+          onClick={() => setIsSugerenciasOpen(true)}
+          className="group w-full p-3 rounded-2xl bg-gradient-to-r from-[#0e7c8f] via-teal-600 to-emerald-600 hover:from-[#1293a9] hover:via-teal-500 hover:to-emerald-500 text-white shadow-lg shadow-teal-950/50 border border-teal-400/30 transition-all duration-200 hover:-translate-y-0.5 flex items-center gap-3 text-left cursor-pointer"
+        >
+          <div className="w-10 h-10 rounded-xl bg-white/15 backdrop-blur-xs border border-white/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <MessageSquarePlus className="w-5 h-5 text-white" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="block text-xs font-black tracking-tight leading-tight">
+              Buzón de Sugerencias
             </span>
-            <span className="text-[10px] text-emerald-400 font-bold px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40 shrink-0">
-              En Línea
+            <span className="block text-[10px] text-teal-100/90 font-medium leading-tight mt-0.5">
+              Envía tus ideas y mejoras a AGAE
             </span>
           </div>
-          <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
-            <span>Almacenamiento HSEQ</span>
-            <span className="text-slate-200 font-bold">{usedStorageGb.toFixed(1)} / 10 GB</span>
-          </div>
-          <div className="w-full bg-[#08121d] rounded-full h-1.5 overflow-hidden">
-            <div className="bg-gradient-to-r from-teal-500 to-sky-400 h-1.5 rounded-full transition-all" style={{ width: `${storagePercent}%` }} />
-          </div>
-        </div>
+          <ChevronRight className="w-4 h-4 text-white/80 group-hover:translate-x-0.5 transition-transform shrink-0" />
+        </button>
       </div>
 
       <BuzonSugerenciasModal

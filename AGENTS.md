@@ -7,3 +7,6 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Persistencia Multi-Tenant (AGAE Solutions)
+Antes de modificar `src/lib/store.tsx`, `src/lib/cloud-tenant-sync.ts` o `public/api/estado-empresa.php`, lee y respeta obligatoriamente [PERSISTENCE_RULES.md](./PERSISTENCE_RULES.md) (`isCloudHydrationInFlight` y simetría de restauración en la nube).
