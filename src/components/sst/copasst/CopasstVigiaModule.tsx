@@ -1,5 +1,6 @@
 'use client';
 import { authHeaders } from '@/lib/auth-token';
+import { publicLinkTenantKey } from '@/lib/qr-reports-storage';
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
@@ -206,12 +207,12 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
 
   const getNominationUrl = () => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(electionToken)}&comite=copasst&fase=postulacion`;
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&token=${encodeURIComponent(electionToken)}&comite=copasst&fase=postulacion`;
   };
 
   const getVotingUrl = () => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(electionToken)}&comite=copasst&fase=votacion`;
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&token=${encodeURIComponent(electionToken)}&comite=copasst&fase=votacion`;
   };
 
   const syncElectionToServer = async (overrides?: { nominationsClosed?: boolean; isVotingOpen?: boolean; isClosed?: boolean }) => {
@@ -248,7 +249,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
-          nit: organization.nit,
+          nit: publicLinkTenantKey(organization.nit),
           token: electionToken,
           committeeType: 'COPASST',
           companyName: organization.name || 'Empresa',
@@ -281,7 +282,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     if (!organization.nit) return;
     try {
       const resp = await fetch(
-        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(organization.nit)}&token=${encodeURIComponent(electionToken)}`,
+        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&token=${encodeURIComponent(electionToken)}`,
         { headers: authHeaders() }
       );
       const data = await resp.json();

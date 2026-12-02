@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { publicLinkTenantKey } from '@/lib/qr-reports-storage';
 import {
   Share2,
   Copy,
@@ -45,7 +46,8 @@ export const VirtualCourseShareModal: React.FC<VirtualCourseShareModalProps> = (
 
   // Build the public link to the course (uses ?aula= query param supported by portal router)
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://agaesolutions.com';
-  const nitQuery = organizationNit ? `&nit=${encodeURIComponent(organizationNit)}` : '';
+  const linkTenant = publicLinkTenantKey(organizationNit);
+  const nitQuery = linkTenant ? `&nit=${encodeURIComponent(linkTenant)}` : '';
   const coursePublicUrl = induction
     ? `${origin}/?aula=${encodeURIComponent(course.code || course.id)}&doc=${encodeURIComponent(induction.workerDocNumber)}&ind=${encodeURIComponent(induction.id)}${nitQuery}`
     : `${origin}/?aula=${encodeURIComponent(course.code || course.id)}${nitQuery}`;

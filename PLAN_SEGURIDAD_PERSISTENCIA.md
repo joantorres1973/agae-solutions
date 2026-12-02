@@ -19,7 +19,8 @@
 - [x] Una sola función para la llave de la sesión, usada igual al guardar y al leer (`getSessionTenantKey` / `resolveTenantSaveKey`).
 - [x] Al restaurar: si la llave nueva no tiene datos, buscar también en las llaves anteriores (NIT de la organización y la llave antigua por dígitos) y migrar a la nueva solo si se confirma que son de la misma empresa (`fetchTenantCloudStateWithLegacy`).
 - [x] Probar en el servidor (no hay PHP local): crear un trabajador en `prueba2` → F5 → el trabajador sigue ahí. Revisar en la consola si aparece `[AGAE] Migrando datos...`.
-- [ ] Pendiente conocido: en cuentas **sin NIT**, los enlaces públicos con `?nit=<NIT de la organización>` (Aula Virtual, QR) buscan otra llave. Se resuelve en el paso 3 asociando la cuenta a su NIT en el servidor.
+- [x] Cuentas **sin NIT**: los enlaces públicos (Aula Virtual, elecciones COPASST/CCL, encuesta sociodemográfica) y la sincronización de elecciones usan `publicLinkTenantKey()` (`qr-reports-storage.ts`): la misma llave con la que la empresa guarda sus datos. Antes llevaban el NIT de la organización y no encontraban la empresa (y la sincronización de la elección respondía 403). Para cuentas con NIT no cambia nada. `src/lib/tenant-key.ts` contiene la llave sin dependencias; `tests/api/llave.test.mjs` verifica que navegador y servidor calculan la misma.
+- [ ] Limitación conocida: en empresas **sin NIT**, un usuario adicional (p. ej. `juan`) tiene su propia llave y no ve los datos de la cuenta principal. Solución: registrar el NIT de la empresa en la cuenta, o asociar usuarios adicionales a la llave de la cuenta principal en `data-usuarios-clientes.php`.
 
 ### 2. Servidor sin choques (causas B y C)
 - [x] Almacenamiento compartido en `public/api/lib-estado-tenants.php`, usado por `estado-empresa.php` y `admin-master.php` (antes cada uno tenía su propia copia).

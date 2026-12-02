@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { publicLinkTenantKey } from '@/lib/qr-reports-storage';
 import { useApp } from '@/lib/store';
 import { useAuth } from '@/lib/auth';
 import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
@@ -1750,7 +1751,8 @@ export const TrainingModule: React.FC = () => {
                               <button
                                 onClick={() => {
                                   const courseId = ind.linkedVirtualCourseId || 'CUR-IND-001';
-                                  const nitParam = organization.nit ? `&nit=${encodeURIComponent(organization.nit)}` : '';
+                                  const linkTenant = publicLinkTenantKey(organization.nit);
+                                  const nitParam = linkTenant ? `&nit=${encodeURIComponent(linkTenant)}` : '';
                                   const baseUrl = ind.publicEnrollmentUrl || `/?aula=${encodeURIComponent(courseId)}&doc=${encodeURIComponent(ind.workerDocNumber)}&ind=${encodeURIComponent(ind.id)}`;
                                   const url = baseUrl.includes('nit=') ? baseUrl : `${baseUrl}${nitParam}`;
                                   window.open(url, '_blank');

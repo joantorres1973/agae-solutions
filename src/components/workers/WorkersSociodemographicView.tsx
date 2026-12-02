@@ -1,5 +1,6 @@
 'use client';
 import { authHeaders } from '@/lib/auth-token';
+import { publicLinkTenantKey } from '@/lib/qr-reports-storage';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useApp } from '@/lib/store';
@@ -245,7 +246,7 @@ export const WorkersSociodemographicView: React.FC<WorkersSociodemographicViewPr
   // Enlace público estilo Google Forms
   const publicSurveyUrl = useMemo(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://agaesolutions.com';
-    return `${origin}/encuesta-sociodemografica?nit=${encodeURIComponent(organization.nit || '')}&empresa=${encodeURIComponent(organization.name || '')}`;
+    return `${origin}/encuesta-sociodemografica?nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&empresa=${encodeURIComponent(organization.name || '')}`;
   }, [organization.nit, organization.name]);
 
   const handleCopyLink = () => {

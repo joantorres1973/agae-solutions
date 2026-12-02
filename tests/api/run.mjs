@@ -10,11 +10,11 @@ import { fileURLToPath } from 'node:url';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(dir, '../..');
 
-// La prueba de precios compara lib-precios.php con el cálculo real de TypeScript.
+// Las pruebas de precios y de llave de empresa comparan el PHP con el código real de TypeScript.
 // Node ejecuta TypeScript directamente solo en archivos .mts con importaciones explícitas.
 const tmp = path.join(dir, '.tmp-precio');
 fs.mkdirSync(tmp, { recursive: true });
-for (const f of ['plan-rules', 'pricing-calculator']) {
+for (const f of ['plan-rules', 'pricing-calculator', 'tenant-key']) {
   const src = fs.readFileSync(path.join(root, 'src/lib', `${f}.ts`), 'utf8').replace("from './plan-rules'", "from './plan-rules.mts'");
   fs.writeFileSync(path.join(tmp, `${f}.mts`), src);
 }

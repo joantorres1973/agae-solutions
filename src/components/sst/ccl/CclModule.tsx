@@ -1,5 +1,6 @@
 'use client';
 import { authHeaders } from '@/lib/auth-token';
+import { publicLinkTenantKey } from '@/lib/qr-reports-storage';
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
@@ -296,12 +297,12 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
 
   const getCclNominationUrl = () => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(cclElectionToken)}&comite=ccl&fase=postulacion`;
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&token=${encodeURIComponent(cclElectionToken)}&comite=ccl&fase=postulacion`;
   };
 
   const getCclVotingUrl = () => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(organization.nit || '')}&token=${encodeURIComponent(cclElectionToken)}&comite=ccl&fase=votacion`;
+    return `${window.location.origin}/eleccion-copasst/?nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&token=${encodeURIComponent(cclElectionToken)}&comite=ccl&fase=votacion`;
   };
 
   const syncCclElectionToServer = async (overrides?: { nominationsClosed?: boolean; isVotingOpen?: boolean; isClosed?: boolean }) => {
@@ -338,7 +339,7 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
-          nit: organization.nit,
+          nit: publicLinkTenantKey(organization.nit),
           token: cclElectionToken,
           committeeType: 'CCL',
           companyName: organization.name || 'Empresa',
@@ -358,7 +359,7 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
     if (!organization.nit) return;
     try {
       const resp = await fetch(
-        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(organization.nit)}&token=${encodeURIComponent(cclElectionToken)}`,
+        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(publicLinkTenantKey(organization.nit))}&token=${encodeURIComponent(cclElectionToken)}`,
         { headers: authHeaders() }
       );
       const data = await resp.json();

@@ -1,6 +1,6 @@
 import { SstQrReport } from '@/types/communication';
 import { Finding } from '@/types';
-import { normalizeNitKey } from './characterization-draft';
+import { normalizeNitKey, getSessionTenantKey } from './characterization-draft';
 import { authHeaders } from './auth-token';
 
 export const QR_REPORTS_STORAGE_KEY = 'agae_qr_public_reports_v1';
@@ -11,6 +11,33 @@ export const REPORTS_API_URL = '/api/reportes.php';
  * Obtiene el identificador de tenant (NIT o nombre normalizado de la empresa activa)
  * para aislar los reportes QR y la base de datos por organización cliente.
  */
+/**
+ * Llave de la empresa de la sesión iniciada en este navegador: la MISMA con la que la empresa guarda sus
+ * datos (getSessionTenantKey) y con la que el servidor reconoce la sesión (tenantClaveDeSesion).
+ */
+export function resolveSessionTenantId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const sessionRaw =
+      sessionStorage.getItem('agae360-dev-session') ||
+      localStorage.getItem('agae360-dev-session');
+    if (sessionRaw) {
+      const sess = JSON.parse(sessionRaw);
+      if (sess && typeof sess === 'object') return getSessionTenantKey(sess);
+    }
+  } catch { }
+  return '';
+}
+
+/**
+ * Empresa que va en los enlaces públicos (?nit=…): Aula Virtual, elecciones COPASST/CCL, encuestas.
+ * Debe ser la llave con la que la empresa guarda sus datos. En cuentas SIN NIT (p. ej. usuario "prueba2")
+ * esa llave no es el NIT de la organización: antes los enlaces llevaban el NIT y no encontraban la empresa.
+ */
+export function publicLinkTenantKey(organizationNit?: string | null): string {
+  return resolveSessionTenantId() || normalizeNitKey(organizationNit) || '';
+}
+
 export function resolveCurrentTenantId(): string {
   if (typeof window === 'undefined') return 'default';
   try {
@@ -20,21 +47,8 @@ export function resolveCurrentTenantId(): string {
       return normalizeNitKey(urlTenant) || urlTenant.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
     }
 
-    const sessionRaw =
-      sessionStorage.getItem('agae360-dev-session') ||
-      localStorage.getItem('agae360-dev-session');
-    if (sessionRaw) {
-      const sess = JSON.parse(sessionRaw);
-      if (sess?.nit) {
-        return normalizeNitKey(sess.nit);
-      }
-      if (sess?.usuario && String(sess.usuario).startsWith('admin.')) {
-        return normalizeNitKey(sess.usuario);
-      }
-      if (sess?.empresa) {
-        return String(sess.empresa).toLowerCase().replace(/[^a-z0-9]/g, '');
-      }
-    }
+    const sessionKey = resolveSessionTenantId();
+    if (sessionKey) return sessionKey;
 
     const draftRaw = localStorage.getItem('agae-caracterizacion-borrador-v1');
     if (draftRaw) {

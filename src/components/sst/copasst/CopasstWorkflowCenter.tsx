@@ -1,5 +1,6 @@
 'use client';
 import { authHeaders } from '@/lib/auth-token';
+import { publicLinkTenantKey } from '@/lib/qr-reports-storage';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import QRCode from 'qrcode';
@@ -169,12 +170,14 @@ export const CopasstWorkflowCenter: React.FC<CopasstWorkflowCenterProps> = ({
   const [syncingApi, setSyncingApi] = useState(false);
 
   const orgNit = organization?.nit || organization?.id || '7418528963';
+  // Llave de la empresa en el servidor (en cuentas sin NIT no es el NIT de la organización)
+  const electionTenant = publicLinkTenantKey(organization?.nit) || orgNit;
   const electionToken = copasstState.election.publicVotingUrlToken || `copasst-${orgNit}-${new Date().getFullYear()}`;
   const publicBaseUrl =
     typeof window !== 'undefined' && window.location.origin.includes('localhost')
       ? window.location.origin
       : 'https://agaesolutions.com';
-  const publicElectionUrl = `${publicBaseUrl}/eleccion-copasst/?nit=${encodeURIComponent(orgNit)}&token=${encodeURIComponent(electionToken)}`;
+  const publicElectionUrl = `${publicBaseUrl}/eleccion-copasst/?nit=${encodeURIComponent(electionTenant)}&token=${encodeURIComponent(electionToken)}`;
 
   useEffect(() => {
     QRCode.toDataURL(publicElectionUrl, { width: 220, margin: 1 })
@@ -232,7 +235,7 @@ export const CopasstWorkflowCenter: React.FC<CopasstWorkflowCenterProps> = ({
     try {
       const payload = {
         companyName: organization?.name || 'Empresa',
-        nit: orgNit,
+        nit: electionTenant,
         token: electionToken,
         isVotingOpen: isOpenOverride ?? (extras.convocation.isPublished && !copasstState.election.isClosed),
         isClosed: isClosedOverride ?? copasstState.election.isClosed,
@@ -277,7 +280,7 @@ export const CopasstWorkflowCenter: React.FC<CopasstWorkflowCenterProps> = ({
     try {
       const qs = new URLSearchParams({
         accion: 'get_admin_sync',
-        nit: orgNit,
+        nit: electionTenant,
         token: electionToken
       });
       const resp = await fetch(`/api/copasst.php?${qs.toString()}`, { headers: authHeaders() });
