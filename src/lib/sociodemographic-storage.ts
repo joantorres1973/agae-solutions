@@ -1,3 +1,4 @@
+import { authHeaders } from './auth-token';
 // src/lib/sociodemographic-storage.ts
 /**
  * AGAE SOLUTIONS — Almacenamiento, Sincronización en Tiempo Real y Cálculo Automático
@@ -82,7 +83,6 @@ export interface SociodemographicSurveyResponse {
 
 export const SOCIODEMO_STORAGE_KEY = 'agae_sst_sociodemographic_responses_v1';
 export const SOCIODEMO_API_URL = '/api/sociodemografico.php';
-export const CLOUD_RELAY_SOCIODEMO_TOPIC = 'https://ntfy.sh/agae_sst_sociodemo_relay_v1';
 
 export function normalizeDocId(raw?: string): string {
   return (raw || '').replace(/[^0-9a-zA-Z]/g, '').trim().toLowerCase();
@@ -147,12 +147,11 @@ export async function pushSociodemographicResponseToServer(
   saveLocalSociodemographicResponses(updated);
 
   let phpSuccess = false;
-  let relaySuccess = false;
 
   try {
     const res = await fetch(`${SOCIODEMO_API_URL}?accion=guardar&tenant=${encodeURIComponent(tKey)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ tenantId: tKey, response })
     });
     if (res.ok) {
@@ -163,30 +162,9 @@ export async function pushSociodemographicResponseToServer(
     // Modo local/offline
   }
 
-  try {
-    const relayRes = await fetch(CLOUD_RELAY_SOCIODEMO_TOPIC, {
-      method: 'POST',
-      headers: {
-        Title: `Perfil Sociodemografico: ${response.firstName} ${response.lastName} (${response.docNumber})`,
-        Priority: 'default',
-        'X-Cache': 'yes',
-        Tags: 'busts_in_silhouette,clipboard'
-      },
-      body: JSON.stringify({
-        type: 'SOCIODEMO_SUBMITTED',
-        tenantId: tKey,
-        response,
-        timestamp: new Date().toISOString()
-      })
-    });
-    relaySuccess = relayRes.ok;
-  } catch {
-    // ignore
-  }
-
   window.dispatchEvent(new CustomEvent('agae-sociodemo-submitted', { detail: response }));
   window.dispatchEvent(new Event('storage'));
-  return phpSuccess || relaySuccess;
+  return phpSuccess;
 }
 
 export async function syncSociodemographicWithServer(tenantNit?: string): Promise<{
@@ -202,46 +180,13 @@ export async function syncSociodemographicWithServer(tenantNit?: string): Promis
 
   try {
     const res = await fetch(`${SOCIODEMO_API_URL}?accion=listar&tenant=${encodeURIComponent(tKey)}`, {
-      cache: 'no-store'
+      cache: 'no-store',
+      headers: authHeaders()
     });
     if (res.ok) {
       const data = await res.json();
       if (data.ok && Array.isArray(data.responses)) {
         serverResponses = data.responses;
-      }
-    }
-  } catch {
-    // ignore
-  }
-
-  try {
-    const relayRes = await fetch(`${CLOUD_RELAY_SOCIODEMO_TOPIC}/json?poll=1&since=48h`, {
-      cache: 'no-store'
-    });
-    if (relayRes.ok) {
-      const text = await relayRes.text();
-      const lines = text.trim().split('\n');
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const msg = JSON.parse(line);
-          if (msg.event === 'message' && msg.message) {
-            const payload = JSON.parse(msg.message);
-            if (payload.type === 'SOCIODEMO_SUBMITTED' && payload.response) {
-              const resp = payload.response as SociodemographicSurveyResponse;
-              const respTenant = normalizeTenantNit(resp.tenantId || payload.tenantId);
-              const matchesTenant = tKey !== 'default' ? respTenant === tKey : respTenant === 'default';
-              if (matchesTenant) {
-                const docC = normalizeDocId(resp.docNumber);
-                if (!serverResponses.some((r) => normalizeDocId(r.docNumber) === docC)) {
-                  serverResponses.push(resp);
-                }
-              }
-            }
-          }
-        } catch {
-          // ignore
-        }
       }
     }
   } catch {

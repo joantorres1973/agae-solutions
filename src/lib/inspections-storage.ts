@@ -1,5 +1,7 @@
 import { InspectionRecord, InspectionTemplate } from '@/types/inspections';
 import { Finding, AcpmAction } from '@/types';
+import { authHeaders } from './auth-token';
+import { resolveCurrentTenantId } from './qr-reports-storage';
 import { INITIAL_INSPECTION_TEMPLATES, INITIAL_INSPECTION_RECORDS } from './inspections-library-mock';
 import { initialSharedAssets } from './mock-data';
 
@@ -140,7 +142,6 @@ export function saveStoredInspectionRecord(record: InspectionRecord): void {
 }
 
 export const INSPECTIONS_API_URL = '/api/inspecciones.php';
-export const CLOUD_RELAY_INSPECTIONS_TOPIC = 'https://ntfy.sh/agae_inspections_relay_v2';
 
 export async function pushInspectionToServer(
   record: InspectionRecord,
@@ -148,13 +149,13 @@ export async function pushInspectionToServer(
 ): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   let phpSuccess = false;
-  let relaySuccess = false;
 
   // 1. Canal Primario: Servidor DonWeb PHP
   try {
-    const res = await fetch(`${INSPECTIONS_API_URL}?accion=guardar`, {
+    const tenantId = (record as any).tenantId || resolveCurrentTenantId();
+    const res = await fetch(`${INSPECTIONS_API_URL}?accion=guardar&tenant=${encodeURIComponent(tenantId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ record, findings })
     });
     if (res.ok) {
@@ -165,43 +166,7 @@ export async function pushInspectionToServer(
     console.warn('Endpoint DonWeb PHP no respondió (modo offline/local):', err);
   }
 
-  // 2. Canal de Respaldo Universal: Cloud Relay en tiempo real
-  try {
-    const lightRecord = {
-      ...record,
-      items: record.items?.map(it => ({
-        ...it,
-        photoUrl: undefined,
-        photos: []
-      }))
-    };
-    const relayRes = await fetch(CLOUD_RELAY_INSPECTIONS_TOPIC, {
-      method: 'POST',
-      headers: {
-        'Title': `Inspección ${record.code} Realizada`,
-        'Priority': 'urgent'
-      },
-      body: JSON.stringify({
-        type: 'INSPECTION_COMPLETED',
-        record: lightRecord,
-        findings: findings.map(f => ({
-          id: f.id,
-          code: f.code,
-          title: f.title,
-          severity: f.severity,
-          description: f.description,
-          createdAt: f.createdAt,
-          siteName: f.siteName
-        })),
-        timestamp: new Date().toISOString()
-      })
-    });
-    relaySuccess = relayRes.ok;
-  } catch (err) {
-    console.warn('Cloud Relay no respondió:', err);
-  }
-
-  return phpSuccess || relaySuccess;
+  return phpSuccess;
 }
 
 export async function pushScheduledInspectionToServer(record: InspectionRecord): Promise<boolean> {
@@ -209,7 +174,7 @@ export async function pushScheduledInspectionToServer(record: InspectionRecord):
   try {
     const res = await fetch(`${INSPECTIONS_API_URL}?accion=programar`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ record })
     });
     if (!res.ok) return false;
@@ -226,7 +191,7 @@ export async function fetchInspectionFromServer(id: string, tenantId?: string): 
   try {
     const qs = new URLSearchParams({ accion: 'obtener', id });
     if (tenantId) qs.set('tenant', tenantId);
-    const res = await fetch(`${INSPECTIONS_API_URL}?${qs.toString()}`);
+    const res = await fetch(`${INSPECTIONS_API_URL}?${qs.toString()}`, { headers: authHeaders() });
     if (!res.ok) return null;
     const data = await res.json();
     return data.ok && data.record ? (data.record as InspectionRecord) : null;
@@ -251,7 +216,7 @@ export async function syncInspectionsWithServer(tenantId?: string): Promise<{
   try {
     const qs = new URLSearchParams({ accion: 'listar' });
     if (tenantId) qs.set('tenant', tenantId);
-    const res = await fetch(`${INSPECTIONS_API_URL}?${qs.toString()}`, { cache: 'no-store' });
+    const res = await fetch(`${INSPECTIONS_API_URL}?${qs.toString()}`, { cache: 'no-store', headers: authHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (data.ok && Array.isArray(data.records)) {
@@ -261,44 +226,6 @@ export async function syncInspectionsWithServer(tenantId?: string): Promise<{
     }
   } catch {
     // PHP no disponible en local
-  }
-
-  // 2. Consultar Cloud Relay universal para capturar inspecciones de campo
-  try {
-    const relayRes = await fetch(`${CLOUD_RELAY_INSPECTIONS_TOPIC}/json?poll=1`, { cache: 'no-store' });
-    if (relayRes.ok) {
-      const text = await relayRes.text();
-      const lines = text.trim().split('\n');
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const msg = JSON.parse(line);
-          if (msg.event === 'message' && msg.message) {
-            const payload = JSON.parse(msg.message);
-            if (payload.type === 'INSPECTION_COMPLETED' && payload.record) {
-              const rec = payload.record as InspectionRecord;
-              const existingIdx = serverRecords.findIndex(r => r.id === rec.id || r.code === rec.code);
-              if (existingIdx >= 0) {
-                if (rec.status === 'REALIZADA') {
-                  serverRecords[existingIdx] = { ...serverRecords[existingIdx], ...rec };
-                }
-              } else {
-                serverRecords.unshift(rec);
-              }
-              if (Array.isArray(payload.findings)) {
-                payload.findings.forEach((f: Finding) => {
-                  if (!serverFindings.some(sf => sf.code === f.code)) {
-                    serverFindings.push(f);
-                  }
-                });
-              }
-            }
-          }
-        } catch {}
-      }
-    }
-  } catch {
-    // Relay no disponible
   }
 
   const isCleanEnv = isCleanClientSession();

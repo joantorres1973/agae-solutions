@@ -1,4 +1,5 @@
 'use client';
+import { authHeaders } from '@/lib/auth-token';
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
@@ -732,7 +733,7 @@ export const ProcurementContractorsModule: React.FC<ProcurementContractorsModule
       try {
         const resp = await fetch('/api/auth-email.php?accion=enviar_ticket_compras', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body: JSON.stringify({
             paraEmail: toEmailClean,
             paraNombre: emailModalForm.toName.trim() || 'Área de Compras',

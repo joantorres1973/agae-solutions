@@ -1,4 +1,5 @@
 'use client';
+import { authHeaders } from '@/lib/auth-token';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useApp } from '@/lib/store';
@@ -81,7 +82,8 @@ export const WorkersSociodemographicView: React.FC<WorkersSociodemographicViewPr
 
     try {
       await fetch(`/api/sociodemografico.php?accion=limpiar&tenant=${encodeURIComponent(tKey)}`, {
-        method: 'POST'
+        method: 'POST',
+        headers: authHeaders()
       });
     } catch { }
 

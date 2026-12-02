@@ -24,7 +24,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Auth-Token, X-Admin-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
@@ -52,16 +52,23 @@ function guardarSugerencias(string $ruta, array $items): bool {
     return @file_put_contents($ruta, $payload, LOCK_EX) !== false;
 }
 
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+
 $accion = $_GET['accion'] ?? '';
 
 if ($accion === 'listar') {
+    // Todas las sugerencias: solo el Super-Admin. Un cliente solo ve las suyas (por su sesión, no por ?correo=).
+    moduloExigirSesion($ctx);
     $todas = leerSugerencias($archivoDatos);
-    $isAdmin = ($_GET['admin'] ?? '') === '1';
-    $correo = strtolower(trim((string)($_GET['correo'] ?? '')));
-
-    if (!$isAdmin && $correo !== '') {
-        $todas = array_values(array_filter($todas, function ($item) use ($correo) {
-            return strtolower(trim((string)($item['usuarioCorreo'] ?? ''))) === $correo;
+    if (!$ctx['admin']) {
+        $correo = strtolower(trim((string)($ctx['sesion']['email'] ?? '')));
+        $usuario = strtolower(trim((string)($ctx['sesion']['sub'] ?? '')));
+        $todas = array_values(array_filter($todas, function ($item) use ($correo, $usuario) {
+            $c = strtolower(trim((string)($item['usuarioCorreo'] ?? '')));
+            $u = strtolower(trim((string)($item['usuario'] ?? '')));
+            return ($correo !== '' && $c === $correo) || ($usuario !== '' && $u === $usuario);
         }));
     }
 
@@ -82,6 +89,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $accion === 'enviar') {
         exit;
     }
 
+    moduloExigirSesion($ctx);
+    $sesionSug = $ctx['sesion'] ?? [];
     $asunto = trim((string)($body['asunto'] ?? ''));
     $mensaje = trim((string)($body['mensaje'] ?? ''));
     if ($asunto === '' || $mensaje === '') {
@@ -95,7 +104,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $accion === 'enviar') {
         'empresa' => trim((string)($body['empresa'] ?? 'Sin especificar')),
         'nit' => trim((string)($body['nit'] ?? '')),
         'usuarioNombre' => trim((string)($body['usuarioNombre'] ?? 'Profesional SST')),
-        'usuarioCorreo' => trim((string)($body['usuarioCorreo'] ?? '')),
+        // El correo y el usuario salen de la sesión (no del navegador), para que el historial sea fiable
+        'usuarioCorreo' => trim((string)($sesionSug['email'] ?? ($body['usuarioCorreo'] ?? ''))),
+        'usuario' => trim((string)($sesionSug['sub'] ?? '')),
         'rol' => trim((string)($body['rol'] ?? 'Profesional')),
         'categoria' => trim((string)($body['categoria'] ?? 'Mejora funcional')),
         'modulo' => trim((string)($body['modulo'] ?? 'General')),
@@ -122,6 +133,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $accion === 'enviar') {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $accion === 'actualizar_estado') {
+    if (!$ctx['admin']) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'error' => 'Solo el Super-Admin puede responder sugerencias.']);
+        exit;
+    }
     $raw = file_get_contents('php://input');
     $body = json_decode($raw ?: '{}', true);
     if (!is_array($body) || empty($body['id'])) {

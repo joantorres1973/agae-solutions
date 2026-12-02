@@ -1,4 +1,5 @@
 'use client';
+import { authHeaders } from '@/lib/auth-token';
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -44,7 +45,8 @@ async function fetchSugerenciasApi(pathAndQuery: string, init?: RequestInit) {
   let lastError: unknown = null;
   for (const url of candidates) {
     try {
-      const res = await fetch(url, init);
+      // La sesión identifica a quien envía y filtra su historial en el servidor
+      const res = await fetch(url, { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), ...authHeaders() } });
       if (res.ok) {
         const data = await res.json();
         return data;

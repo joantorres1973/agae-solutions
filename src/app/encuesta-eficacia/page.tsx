@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   pushSurveyResponseToServer,
+  fetchPublicSurveyQuestions,
   getStoredSurveyQuestions,
   SurveyQuestionItem,
   WorkerSurveyAnswerItem,
@@ -38,14 +39,9 @@ export default function EncuestaEficaciaPage() {
       setQuestions(stored);
 
       // Intentar cargar preguntas sincronizadas del servidor
-      fetch('/api/encuestas.php?accion=listar', { cache: 'no-store' })
-        .then(res => res.json())
-        .then(data => {
-          if (data.ok && Array.isArray(data.questions) && data.questions.length > 0) {
-            setQuestions(data.questions);
-          }
-        })
-        .catch(() => {});
+      fetchPublicSurveyQuestions().then(serverQuestions => {
+        if (serverQuestions) setQuestions(serverQuestions);
+      });
     }
   }, []);
 

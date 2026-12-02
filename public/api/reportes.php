@@ -31,7 +31,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Auth-Token, X-Admin-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -49,6 +49,20 @@ function normalizarTenant(string $raw): string
 {
     $clean = strtolower(preg_replace('/[^a-zA-Z0-9_-]/', '', $raw) ?? '');
     return $clean !== '' ? substr($clean, 0, 64) : 'default';
+}
+
+/** Conserva como máximo $max registros POR EMPRESA (los más recientes primero). */
+function recortarPorTenant(array $items, int $max): array
+{
+    $cuenta = [];
+    $salida = [];
+    foreach ($items as $it) {
+        if (!is_array($it)) continue;
+        $t = normalizarTenant((string) ($it['tenantId'] ?? 'default'));
+        $cuenta[$t] = ($cuenta[$t] ?? 0) + 1;
+        if ($cuenta[$t] <= $max) $salida[] = $it;
+    }
+    return $salida;
 }
 
 $archivoPrincipal = __DIR__ . '/data-reportes.php';
@@ -76,7 +90,7 @@ function leerReportes(string $principal, string $fallback): array
 function guardarReportes(array $reports, string $principal, string $fallback): bool
 {
     $datos = [
-        'reports' => array_slice($reports, 0, 2000),
+        'reports' => recortarPorTenant($reports, 2000),
         'ultimaActualizacion' => date('c')
     ];
     $json = json_encode($datos, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
@@ -85,7 +99,7 @@ function guardarReportes(array $reports, string $principal, string $fallback): b
     }
 
     $cabecera = "<?php http_response_code(404); exit; ?>\n";
-    $guardado = @file_put_contents($principal, $cabecera . $json);
+    $guardado = moduloEscribirAtomico($principal, $cabecera . $json);
 
     if ($guardado === false) {
         $guardado = @file_put_contents($fallback, $json);
@@ -94,28 +108,27 @@ function guardarReportes(array $reports, string $principal, string $fallback): b
     return $guardado !== false;
 }
 
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+
 $accion = $_GET['accion'] ?? 'listar';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $tenantQuery = normalizarTenant((string) ($_GET['tenant'] ?? ($_SERVER['HTTP_X_TENANT_ID'] ?? 'default')));
 $empresaQuery = normalizarTenant((string) ($_GET['empresa'] ?? ''));
 $reports = leerReportes($archivoPrincipal, $archivoFallback);
 
-// 1. Listar reportes filtrados por tenant/empresa
+// 1. Listar reportes: solo la empresa dueña (o el Super-Admin). Antes, con tenant=default se veían
+//    los reportes de TODAS las empresas.
 if ($accion === 'listar') {
-    $filtrados = array_values(array_filter($reports, function ($r) use ($tenantQuery, $empresaQuery): bool {
+    moduloExigirSesion($ctx);
+    $filtrados = array_values(array_filter($reports, function ($r) use ($ctx, $tenantQuery): bool {
         if (!is_array($r)) return false;
         $repTenant = normalizarTenant((string) ($r['tenantId'] ?? 'default'));
-        $repCompany = normalizarTenant((string) ($r['companyName'] ?? ''));
-        if ($tenantQuery === 'default' || $repTenant === 'default') {
-            return true;
+        if ($ctx['admin']) {
+            return $tenantQuery === 'default' || $repTenant === $tenantQuery;
         }
-        if ($repTenant === $tenantQuery) {
-            return true;
-        }
-        if ($empresaQuery !== '' && ($repCompany === $empresaQuery || $repTenant === $empresaQuery)) {
-            return true;
-        }
-        return false;
+        return moduloTenantPermitido($ctx, $repTenant);
     }));
 
     responder(200, [
@@ -125,10 +138,11 @@ if ($accion === 'listar') {
     ]);
 }
 
-// 2. Guardar reporte desde el celular
+// 2. Guardar reporte desde el celular (público). Un formulario público solo CREA reportes:
+//    no puede reemplazar uno existente (ni de otra empresa). La empresa dueña sí puede actualizarlo.
 if ($accion === 'guardar' && $metodo === 'POST') {
     $cuerpo = json_decode((string) file_get_contents('php://input'), true);
-    $nuevoReporte = $cuerpo['report'] ?? null;
+    $nuevoReporte = is_array($cuerpo) ? ($cuerpo['report'] ?? null) : null;
 
     if (!is_array($nuevoReporte) || empty($nuevoReporte['id'])) {
         responder(400, ['ok' => false, 'error' => 'Reporte inválido']);
@@ -137,25 +151,37 @@ if ($accion === 'guardar' && $metodo === 'POST') {
     $tenantBody = normalizarTenant((string) ($cuerpo['tenantId'] ?? ($nuevoReporte['tenantId'] ?? $tenantQuery)));
     $nuevoReporte['tenantId'] = $tenantBody;
 
+    $bloqueo = moduloBloquear($archivoPrincipal);
+    if ($bloqueo === null) {
+        responder(503, ['ok' => false, 'error' => 'El servidor está ocupado guardando otro envío. Intenta de nuevo en unos segundos.']);
+    }
+    $reports = leerReportes($archivoPrincipal, $archivoFallback);
+
     $indice = -1;
     foreach ($reports as $i => $r) {
-        if (($r['id'] ?? '') === $nuevoReporte['id'] || ($r['consecutive'] ?? '') === ($nuevoReporte['consecutive'] ?? '')) {
+        if (is_array($r) && (string) ($r['id'] ?? '') === (string) $nuevoReporte['id']) {
             $indice = $i;
             break;
         }
     }
 
     if ($indice >= 0) {
+        $tenantExistente = normalizarTenant((string) ($reports[$indice]['tenantId'] ?? 'default'));
+        if (!moduloTenantPermitido($ctx, $tenantExistente)) {
+            moduloLiberar($bloqueo);
+            responder(200, ['ok' => true, 'duplicado' => true, 'mensaje' => 'El reporte ya estaba registrado.']);
+        }
         $reports[$indice] = $nuevoReporte;
     } else {
         array_unshift($reports, $nuevoReporte);
     }
 
     $exito = guardarReportes($reports, $archivoPrincipal, $archivoFallback);
+    moduloLiberar($bloqueo);
 
-    responder(200, [
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
-        'mensaje' => 'Reporte guardado y sincronizado con éxito',
+        'mensaje' => $exito ? 'Reporte guardado y sincronizado con éxito' : 'No se pudo guardar el reporte en el servidor.',
         'report' => $nuevoReporte
     ]);
 }

@@ -32,7 +32,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Admin-Token');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Admin-Token, X-Auth-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -116,7 +116,8 @@ function verificarTokenSuperAdmin(array $body = []): bool
         return false;
     }
     $payload = json_decode($json, true);
-    if (!is_array($payload) || ($payload['rol'] ?? '') !== 'superadmin') {
+    // Los tokens de Super-Admin no llevan `typ` (los de sesión de cliente y los de enlace sí)
+    if (!is_array($payload) || ($payload['rol'] ?? '') !== 'superadmin' || isset($payload['typ'])) {
         return false;
     }
     if (!empty($payload['exp']) && time() > (int) $payload['exp']) {
@@ -249,6 +250,10 @@ function httpPostJson(string $url, array $headers, array $payload, int $timeout 
     return [$httpCode, $rawResp];
 }
 
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+
 $accion = $_GET['accion'] ?? 'estado';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
@@ -324,6 +329,8 @@ if ($accion === 'configurar' && $method === 'POST') {
 }
 
 if ($accion === 'consultar' && $method === 'POST') {
+    // Cada consulta consume la API Key de pago de AGAE: solo usuarios con sesión (antes era abierta a internet)
+    moduloExigirSesion($ctx);
     $cfg = obtenerConfigIa();
     if (!$cfg['configured']) {
         responder(200, [

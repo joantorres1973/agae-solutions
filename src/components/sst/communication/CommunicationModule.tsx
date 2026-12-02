@@ -75,6 +75,8 @@ import {
   pushSurveyResponseToServer,
   syncSurveysWithServer,
   clearSurveyResponsesOnServer,
+  buildSurveyPublicUrl,
+  saveSurveyQuestionsOnServer,
   saveLocalSurveyResponses,
   saveLocalSurveyQuestions,
   getStoredSurveyResponses,
@@ -180,9 +182,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
 
   // Generar código QR escaneable real para la encuesta pública
   useEffect(() => {
-    const surveyUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/encuesta-eficacia`
-      : 'https://agaesolutions.com/encuesta-eficacia';
+    const surveyUrl = buildSurveyPublicUrl();
 
     QRCode.toDataURL(surveyUrl, {
       width: 280,
@@ -2507,11 +2507,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
                     onClick={async () => {
                       saveLocalSurveyQuestions(surveyQuestions);
                       try {
-                        await fetch('/api/encuestas.php?accion=guardar_preguntas', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ questions: surveyQuestions })
-                        });
+                        await saveSurveyQuestionsOnServer(surveyQuestions);
                       } catch (e) {}
                       setIsSurveyConfigModalOpen(false);
                       showNotification('✓ Formulario editable de encuesta guardado y sincronizado con éxito', 'success');
@@ -2569,13 +2565,13 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
                   <input
                     type="text"
                     readOnly
-                    value={typeof window !== 'undefined' ? `${window.location.origin}/encuesta-eficacia` : 'https://agaesolutions.com/encuesta-eficacia'}
+                    value={buildSurveyPublicUrl()}
                     className="flex-1 p-2.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 text-slate-700 select-all"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      const url = typeof window !== 'undefined' ? `${window.location.origin}/encuesta-eficacia` : 'https://agaesolutions.com/encuesta-eficacia';
+                      const url = buildSurveyPublicUrl();
                       navigator.clipboard.writeText(url);
                       setSurveyLinkCopied(true);
                       showNotification('✓ Enlace copiado al portapapeles', 'success');
@@ -2594,7 +2590,7 @@ export const CommunicationModule: React.FC<CommunicationModuleProps> = ({
                 <a
                   href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
                     `Hola estimado colaborador, por favor apóyanos respondiendo esta breve encuesta de 2 minutos sobre la eficacia de los canales de comunicación de SST: ${
-                      typeof window !== 'undefined' ? `${window.location.origin}/encuesta-eficacia` : 'https://agaesolutions.com/encuesta-eficacia'
+                      buildSurveyPublicUrl()
                     }`
                   )}`}
                   target="_blank"

@@ -34,7 +34,7 @@
 
 ### 3. Autenticación de la API (causa D)
 
-**3a. Sesión y estado de empresa (hecho, falta commit y subir)**
+**3a. Sesión y estado de empresa (hecho, commit `82d35ea`, falta subir)**
 - [x] `lib-auth-sesion.php`: token firmado HMAC de tipo `sesion` (8 h) con la llave de la empresa. Los tokens de enlace (`enlace`) y de Super-Admin ya no son intercambiables con los de sesión.
 - [x] `auth.php ?accion=sesion` solo entrega datos y renueva token si el que pregunta tiene token o cookie válidos de **esa misma** cuenta (antes bastaba con enviar `?usuario=...` para obtener un token de cualquier empresa).
 - [x] `estado-empresa.php`: exige token; 401 sin sesión, 403 si se pide otra empresa. Nueva acción pública `aula_publica` que solo devuelve nombre/logo y cursos publicados.
@@ -50,9 +50,30 @@
 - Re-registrar un NIT que ya tiene cuenta (asistente/checkout) da 409: el cliente debe usar "¿Olvidaste tu contraseña?".
 - El enlace copiable de restablecer clave solo lo ve el Super-Admin.
 
-**3b. Resto de endpoints (pendiente)**
-- [ ] Proteger las acciones de listar y administrar: `reportes.php?accion=listar`, `sociodemografico.php` (`listar`, `limpiar`), `copasst.php?accion=get_admin_sync`, `archivos.php`, `inspecciones.php`, `encuestas.php`. Los formularios públicos por QR siguen siendo públicos solo para **enviar**.
-- [ ] Pendiente conocido (ya existía): los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos.
+**3b. Resto de endpoints (hecho, falta commit y subir)**
+- [x] **Fuga de datos a internet:** perfiles sociodemográficos (cédula, salud), encuestas e inspecciones se publicaban en temas **públicos** de `ntfy.sh` que cualquiera podía leer. Se eliminó ese "relay" por completo.
+- [x] `lib-modulos.php`: control común. Formularios públicos (QR, enlaces) solo **crean** registros; listar, modificar, limpiar y administrar exigen la sesión de la empresa dueña o el Super-Admin.
+- [x] `reportes.php`: `listar` exige sesión (antes `tenant=default` devolvía los reportes de **todas** las empresas). Un anónimo ya no reemplaza reportes existentes; el mismo consecutivo desde dos celulares ya no borra uno.
+- [x] `sociodemografico.php`: `listar`/`limpiar` con sesión y solo de la propia empresa; la actualización por cédula ya no cruza empresas.
+- [x] `encuestas.php`: `limpiar` sin empresa borraba las respuestas de **todas**; las preguntas eran globales. Ahora preguntas y respuestas son por empresa y el enlace de la encuesta lleva `?nit=`.
+- [x] `inspecciones.php`: `listar`/`programar` con sesión; `obtener` exige la empresa del enlace; el celular no puede reemplazar una inspección ya REALIZADA; los códigos de hallazgo ya no chocan entre empresas.
+- [x] `copasst.php`: `sync_election` y `get_admin_sync` (padrón con cédulas, votos) solo la empresa dueña. Antes, cualquiera con el enlace de votación podía reiniciar la elección. Escrituras con bloqueo (votos simultáneos se perdían).
+- [x] `sugerencias.php`: el historial de cada cliente sale de su sesión; ver todas y responder solo Super-Admin.
+- [x] `ia-gemini.php`: `consultar` exige sesión (antes cualquiera en internet gastaba la API Key); el token de sesión ya no se acepta como Super-Admin.
+- [x] `auth-email.php`: `notificar_reunion_copasst` y `enviar_ticket_compras` exigen sesión; `confirmar_cambio` solo avisa al correo registrado y escapa el HTML (servían para enviar correos falsos desde el dominio de AGAE).
+- [x] Escrituras con bloqueo + escritura atómica, y límite de registros **por empresa** (antes era global: una empresa con muchos registros borraba los de otras).
+- [x] Probado con PHP 8.2 real (WebAssembly): 51 casos + los 30 de 3a.
+
+**Efectos al subir 3b**
+- Los enlaces de encuesta de eficacia ya compartidos (sin `?nit=`) siguen funcionando, pero esas respuestas quedan sin empresa: **volver a compartir el enlace nuevo** desde el módulo de Comunicación.
+- Registros viejos guardados con llave `default` o con la llave antigua por dígitos (ej. `"2"`) solo los ve el Super-Admin.
+- En cuentas sin NIT, la administración de elecciones COPASST/CCL puede responder 403 si la organización usa un NIT distinto al de la cuenta.
+
+**Pendientes encontrados (no corregidos)**
+- [ ] `archivos.php`: cualquiera puede subir archivos (hasta 15 MB) y quedan accesibles por URL sin sesión. Evaluar URLs firmadas para documentos sensibles (exámenes médicos, etc.).
+- [ ] COPASST: si el trabajador no tiene correo, el OTP se muestra en pantalla (`fallbackOtp`) y `cast_vote_direct` vota sin OTP: quien conozca una cédula del padrón puede votar por esa persona. Los tokens por defecto (`COPASST-<NIT>`) son adivinables.
+- [ ] Revisar `wompi.php` (pagos) y `normatividad-oficial.php`.
+- [ ] Los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos (ya existía).
 
 ### 4. Mejoras estructurales (después)
 - [ ] Separar `workers` en su propio endpoint o tabla con guardado por registro.

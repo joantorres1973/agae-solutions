@@ -1,3 +1,4 @@
+import { authHeaders } from './auth-token';
 // src/lib/gemini-client.ts
 export type GeminiSstModule = 'ASSISTANT' | 'IPERV' | 'EPP' | 'ACPM' | 'EMERGENCY';
 
@@ -101,7 +102,7 @@ export async function askGeminiSst<T = unknown>(params: {
   try {
     const resp = await fetch('/api/ia-gemini.php?accion=consultar', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify(params)
     });
     return await resp.json();

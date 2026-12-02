@@ -44,3 +44,5 @@
    - Un 401 llama `notifyAuthExpired()`: **nunca** tratar 401/403/error de red como "empresa vacía" (no reiniciar el entorno ni subir datos vacíos). Usar `status` de `fetchTenantCloudStateResult`.
    - Páginas públicas (Aula Virtual, QR) usan `fetchPublicAulaState` u otras acciones públicas mínimas, nunca el estado completo.
    - Tipos de token: `sesion` (login), `enlace` (crear/restablecer clave), Super-Admin (sin `typ`). Cada endpoint verifica el tipo que espera.
+   - Endpoints de módulos (`reportes`, `sociodemografico`, `encuestas`, `inspecciones`, `copasst`, `sugerencias`, `ia-gemini`): usar `lib-modulos.php`. Los formularios públicos solo **crean**; listar, modificar o limpiar exige `moduloExigirSesion()` y filtrar con `moduloTenantPermitido()`. Toda escritura va entre `moduloBloquear()` y `moduloLiberar()`.
+   - **Prohibido** enviar datos de trabajadores o de empresas a servicios externos públicos (ntfy.sh, pastebins, webhooks de terceros).

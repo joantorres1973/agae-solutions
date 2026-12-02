@@ -336,7 +336,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
       const candidates = ['/api/sugerencias.php?accion=listar&admin=1', 'https://agaesolutions.com/api/sugerencias.php?accion=listar&admin=1'];
       for (const url of candidates) {
         try {
-          const res = await fetch(url);
+          const res = await fetch(url, { headers: { 'X-Admin-Token': adminToken || '' } });
           if (res.ok) {
             const data = await res.json();
             if (data?.ok && Array.isArray(data.sugerencias)) {
@@ -360,7 +360,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
       try {
         const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken || '' },
           body: JSON.stringify({ id, estado, respuestaAdmin })
         });
         if (res.ok) {

@@ -1000,13 +1000,15 @@ HTML;
 // ACCIÓN 3: CONFIRMACIÓN DE CAMBIO EXITOSO DE CONTRASEÑA
 // =========================================================================
 if ($accion === 'confirmar_cambio') {
-    $destinatario = strtolower(trim((string) ($entrada['destinatario'] ?? '')));
-    $nombre = trim((string) ($entrada['nombre'] ?? 'Usuario'));
-    $usuario = trim((string) ($entrada['usuario'] ?? ''));
-
-    if (!$destinatario || !filter_var($destinatario, FILTER_VALIDATE_EMAIL)) {
-        responder(422, ['ok' => false, 'error' => 'Correo de destino no válido.']);
+    // SEGURIDAD: antes se enviaba a cualquier correo y con nombre/usuario sin escapar (servía para enviar
+    // correos falsos desde el dominio de AGAE). Ahora solo se avisa al correo REGISTRADO de la cuenta.
+    $cuentaAviso = buscarCuentaCertificada(trim((string) ($entrada['usuario'] ?? '')));
+    if ($cuentaAviso === null || !filter_var($cuentaAviso['email'] ?? '', FILTER_VALIDATE_EMAIL)) {
+        responder(200, ['ok' => true, 'enviado' => false]);
     }
+    $destinatario = strtolower(trim((string) $cuentaAviso['email']));
+    $nombre = htmlspecialchars((string) ($cuentaAviso['nombre'] ?? 'Usuario'), ENT_QUOTES, 'UTF-8');
+    $usuario = htmlspecialchars((string) ($cuentaAviso['usuario'] ?? ''), ENT_QUOTES, 'UTF-8');
 
     $asunto = "🔒 Tu Contraseña ha sido Configurada — AGAE Integral 360+";
 
@@ -1116,6 +1118,10 @@ function generarPdfTicketSstFallback(array $datos): string
 // ACCIÓN 4: ENVIAR TICKET DE REQUISICIÓN SST A COMPRAS CON PDF ADJUNTO
 // =========================================================================
 if ($accion === 'enviar_ticket_compras') {
+    // Envía correos a terceros desde el dominio de AGAE: solo con sesión de una empresa o Super-Admin
+    if (sesionVerificarToken() === null && !adminPeticionValida()) {
+        responder(401, ['ok' => false, 'sesionExpirada' => true, 'error' => 'Sesión no válida o expirada. Inicia sesión nuevamente.']);
+    }
     @set_time_limit(60);
     try {
     $paraEmail = strtolower(trim((string) ($entrada['paraEmail'] ?? '')));
@@ -1528,6 +1534,10 @@ HTML;
 // ACCIÓN 5: NOTIFICAR REUNIÓN PROGRAMADA DEL COPASST A ASISTENTES
 // =========================================================================
 if ($accion === 'notificar_reunion_copasst') {
+    // Envía correos a terceros desde el dominio de AGAE: solo con sesión de una empresa o Super-Admin
+    if (sesionVerificarToken() === null && !adminPeticionValida()) {
+        responder(401, ['ok' => false, 'sesionExpirada' => true, 'error' => 'Sesión no válida o expirada. Inicia sesión nuevamente.']);
+    }
     try {
         $empresa = trim((string) ($entrada['companyName'] ?? 'AGAE Solutions'));
         $fecha = trim((string) ($entrada['date'] ?? ''));

@@ -33,7 +33,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Auth-Token, X-Admin-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -51,6 +51,20 @@ function normalizarTenant(string $raw): string
 {
     $clean = strtolower(preg_replace('/[^a-zA-Z0-9_-]/', '', $raw) ?? '');
     return $clean !== '' ? substr($clean, 0, 64) : 'default';
+}
+
+/** Conserva como máximo $max registros POR EMPRESA (los más recientes primero). */
+function recortarPorTenant(array $items, int $max): array
+{
+    $cuenta = [];
+    $salida = [];
+    foreach ($items as $it) {
+        if (!is_array($it)) continue;
+        $t = normalizarTenant((string) ($it['tenantId'] ?? 'default'));
+        $cuenta[$t] = ($cuenta[$t] ?? 0) + 1;
+        if ($cuenta[$t] <= $max) $salida[] = $it;
+    }
+    return $salida;
 }
 
 $archivoPrincipal = __DIR__ . '/data-encuestas.php';
@@ -89,7 +103,7 @@ function guardarEncuestas(array $datos, string $principal, string $fallback): bo
     }
 
     $cabecera = "<?php http_response_code(404); exit; ?>\n";
-    $guardado = @file_put_contents($principal, $cabecera . $json);
+    $guardado = moduloEscribirAtomico($principal, $cabecera . $json);
 
     if ($guardado === false) {
         $guardado = @file_put_contents($fallback, $json);
@@ -98,6 +112,10 @@ function guardarEncuestas(array $datos, string $principal, string $fallback): bo
     return $guardado !== false;
 }
 
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+
 $accion = $_GET['accion'] ?? 'listar';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $tenantQuery = normalizarTenant((string) ($_GET['tenant'] ?? ($_SERVER['HTTP_X_TENANT_ID'] ?? 'default')));
@@ -105,30 +123,45 @@ $datosActuales = leerEncuestas($archivoPrincipal, $archivoFallback);
 $responses = is_array($datosActuales['responses'] ?? null) ? $datosActuales['responses'] : [];
 $questions = is_array($datosActuales['questions'] ?? null) ? $datosActuales['questions'] : [];
 
-// 1. Listar respuestas y preguntas
+/** Preguntas de una empresa (antes eran globales: una empresa reemplazaba las de todas). */
+function preguntasDeTenant(array $datos, string $tenant): array
+{
+    $porTenant = is_array($datos['questionsPorTenant'] ?? null) ? $datos['questionsPorTenant'] : [];
+    if (isset($porTenant[$tenant]) && is_array($porTenant[$tenant])) {
+        return $porTenant[$tenant];
+    }
+    // Compatibilidad: preguntas globales guardadas antes del cambio
+    return is_array($datos['questions'] ?? null) ? $datos['questions'] : [];
+}
+
+// 1. Listar. Sin sesión (página pública de la encuesta) solo se entregan las PREGUNTAS de la empresa;
+//    las respuestas de los trabajadores solo las ve la empresa dueña o el Super-Admin.
 if ($accion === 'listar') {
-    $filtradas = array_values(array_filter($responses, function ($r) use ($tenantQuery): bool {
+    $conAcceso = $ctx['admin'] || $ctx['sesion'] !== null;
+    $tenantPreguntas = ($ctx['sesion'] !== null && !$ctx['admin']) ? moduloTenantPrincipal($ctx, $tenantQuery) : $tenantQuery;
+
+    $filtradas = !$conAcceso ? [] : array_values(array_filter($responses, function ($r) use ($ctx, $tenantQuery): bool {
         if (!is_array($r)) return false;
         $respTenant = normalizarTenant((string) ($r['tenantId'] ?? 'default'));
-        if ($tenantQuery !== 'default' && $respTenant !== 'default' && $respTenant !== $tenantQuery) {
-            return false;
+        if ($ctx['admin']) {
+            return $tenantQuery === 'default' || $respTenant === $tenantQuery;
         }
-        return true;
+        return moduloTenantPermitido($ctx, $respTenant);
     }));
 
     responder(200, [
         'ok' => true,
         'responses' => $filtradas,
-        'questions' => $questions,
+        'questions' => preguntasDeTenant($datosActuales, $tenantPreguntas),
         'total' => count($filtradas),
-        'ultimaActualizacion' => $datosActuales['ultimaActualizacion'] ?? null
+        'ultimaActualizacion' => $conAcceso ? ($datosActuales['ultimaActualizacion'] ?? null) : null
     ]);
 }
 
-// 2. Guardar una respuesta enviada desde el celular o web
+// 2. Guardar una respuesta enviada desde el celular o web (público: solo crea, no reemplaza)
 if ($accion === 'guardar' && $metodo === 'POST') {
     $cuerpo = json_decode((string) file_get_contents('php://input'), true);
-    $nueva = $cuerpo['response'] ?? null;
+    $nueva = is_array($cuerpo) ? ($cuerpo['response'] ?? null) : null;
 
     if (!is_array($nueva) || empty($nueva['workerDocument']) || empty($nueva['answers'])) {
         responder(400, ['ok' => false, 'error' => 'Datos de encuesta incompletos o inválidos']);
@@ -144,17 +177,19 @@ if ($accion === 'guardar' && $metodo === 'POST') {
         $nueva['submittedAt'] = date('Y-m-d');
     }
 
+    $bloqueo = moduloBloquear($archivoPrincipal);
+    if ($bloqueo === null) {
+        responder(503, ['ok' => false, 'error' => 'El servidor está ocupado guardando otro envío. Intenta de nuevo en unos segundos.']);
+    }
+    $datosActuales = leerEncuestas($archivoPrincipal, $archivoFallback);
+    $responses = is_array($datosActuales['responses'] ?? null) ? $datosActuales['responses'] : [];
+
     $indice = -1;
     foreach ($responses as $i => $r) {
-        if (($r['id'] ?? '') === $nueva['id']) {
-            $indice = $i;
-            break;
-        }
+        if (!is_array($r) || normalizarTenant((string) ($r['tenantId'] ?? 'default')) !== $tenantBody) continue;
         if (
-            !empty($nueva['workerDocument']) &&
-            ($r['workerDocument'] ?? '') === $nueva['workerDocument'] &&
-            ($r['submittedAt'] ?? '') === $nueva['submittedAt'] &&
-            normalizarTenant((string) ($r['tenantId'] ?? 'default')) === $tenantBody
+            (string) ($r['id'] ?? '') === (string) $nueva['id'] ||
+            (($r['workerDocument'] ?? '') === $nueva['workerDocument'] && ($r['submittedAt'] ?? '') === $nueva['submittedAt'])
         ) {
             $indice = $i;
             break;
@@ -162,53 +197,81 @@ if ($accion === 'guardar' && $metodo === 'POST') {
     }
 
     if ($indice >= 0) {
+        if (!moduloTenantPermitido($ctx, $tenantBody)) {
+            moduloLiberar($bloqueo);
+            responder(200, ['ok' => true, 'duplicado' => true, 'mensaje' => 'La respuesta ya estaba registrada.']);
+        }
         $responses[$indice] = $nueva;
     } else {
         array_unshift($responses, $nueva);
     }
 
-    $datosActuales['responses'] = array_slice($responses, 0, 5000);
+    $datosActuales['responses'] = recortarPorTenant($responses, 5000);
     $exito = guardarEncuestas($datosActuales, $archivoPrincipal, $archivoFallback);
+    moduloLiberar($bloqueo);
 
-    responder(200, [
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
-        'mensaje' => 'Respuesta de encuesta guardada y sincronizada con éxito',
-        'response' => $nueva,
-        'total' => count($responses)
+        'mensaje' => $exito ? 'Respuesta de encuesta guardada y sincronizada con éxito' : 'No se pudo guardar la respuesta en el servidor.',
+        'response' => $nueva
     ]);
 }
 
-// 3. Guardar configuración de preguntas
+// 3. Guardar las preguntas de la empresa de la sesión
 if ($accion === 'guardar_preguntas' && $metodo === 'POST') {
+    moduloExigirSesion($ctx);
     $cuerpo = json_decode((string) file_get_contents('php://input'), true);
-    $nuevasPreguntas = $cuerpo['questions'] ?? null;
+    $nuevasPreguntas = is_array($cuerpo) ? ($cuerpo['questions'] ?? null) : null;
 
     if (!is_array($nuevasPreguntas)) {
         responder(400, ['ok' => false, 'error' => 'Lista de preguntas inválida']);
     }
+    $tenantDestino = $ctx['sesion'] !== null ? moduloTenantPrincipal($ctx) : $tenantQuery;
+    if ($tenantDestino === 'default') {
+        responder(400, ['ok' => false, 'error' => 'Indica la empresa (tenant).']);
+    }
 
-    $datosActuales['questions'] = $nuevasPreguntas;
+    $bloqueo = moduloBloquear($archivoPrincipal);
+    if ($bloqueo === null) {
+        responder(503, ['ok' => false, 'error' => 'El servidor está ocupado guardando otro envío. Intenta de nuevo en unos segundos.']);
+    }
+    $datosActuales = leerEncuestas($archivoPrincipal, $archivoFallback);
+    if (!is_array($datosActuales['questionsPorTenant'] ?? null)) {
+        $datosActuales['questionsPorTenant'] = [];
+    }
+    $datosActuales['questionsPorTenant'][$tenantDestino] = array_values($nuevasPreguntas);
     $exito = guardarEncuestas($datosActuales, $archivoPrincipal, $archivoFallback);
+    moduloLiberar($bloqueo);
 
-    responder(200, [
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
         'mensaje' => 'Preguntas guardadas con éxito',
         'questions' => $nuevasPreguntas
     ]);
 }
 
-// 4. Limpiar respuestas de prueba (para iniciar recolección limpia con trabajadores)
+// 4. Limpiar respuestas de prueba: solo las de la propia empresa (antes, sin tenant se borraban TODAS)
 if ($accion === 'limpiar' && $metodo === 'POST') {
-    if ($tenantQuery !== 'default') {
-        $datosActuales['responses'] = array_values(array_filter($responses, function ($r) use ($tenantQuery): bool {
-            return normalizarTenant((string) ($r['tenantId'] ?? 'default')) !== $tenantQuery;
-        }));
-    } else {
-        $datosActuales['responses'] = [];
+    moduloExigirSesion($ctx);
+    if ($ctx['admin'] && $ctx['sesion'] === null && $tenantQuery === 'default') {
+        responder(400, ['ok' => false, 'error' => 'Indica la empresa (tenant) a limpiar.']);
     }
-    $exito = guardarEncuestas($datosActuales, $archivoPrincipal, $archivoFallback);
 
-    responder(200, [
+    $bloqueo = moduloBloquear($archivoPrincipal);
+    if ($bloqueo === null) {
+        responder(503, ['ok' => false, 'error' => 'El servidor está ocupado guardando otro envío. Intenta de nuevo en unos segundos.']);
+    }
+    $datosActuales = leerEncuestas($archivoPrincipal, $archivoFallback);
+    $responses = is_array($datosActuales['responses'] ?? null) ? $datosActuales['responses'] : [];
+    $datosActuales['responses'] = array_values(array_filter($responses, function ($r) use ($ctx, $tenantQuery): bool {
+        $t = normalizarTenant((string) (is_array($r) ? ($r['tenantId'] ?? 'default') : 'default'));
+        $borrar = ($ctx['admin'] && $ctx['sesion'] === null) ? $t === $tenantQuery : moduloTenantPermitido($ctx, $t);
+        return !$borrar;
+    }));
+    $exito = guardarEncuestas($datosActuales, $archivoPrincipal, $archivoFallback);
+    moduloLiberar($bloqueo);
+
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
         'mensaje' => 'Respuestas de prueba eliminadas. El consolidado iniciará desde 0 con trabajadores reales.',
         'responses' => [],

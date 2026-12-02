@@ -1,6 +1,7 @@
 import { SstQrReport } from '@/types/communication';
 import { Finding } from '@/types';
 import { normalizeNitKey } from './characterization-draft';
+import { authHeaders } from './auth-token';
 
 export const QR_REPORTS_STORAGE_KEY = 'agae_qr_public_reports_v1';
 export const CORE_STATE_STORAGE_KEY = 'agae_solutions_core_state_v1';
@@ -175,7 +176,7 @@ export async function pushPublicQrReportToServer(report: SstQrReport): Promise<b
   try {
     const res = await fetch(`${REPORTS_API_URL}?accion=guardar&tenant=${encodeURIComponent(tenantId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ report: { ...report, tenantId }, tenantId })
     });
     if (res.ok) {
@@ -211,7 +212,7 @@ export async function syncPublicQrReportsWithServer(
     const empresaParam = companyKey ? `&empresa=${encodeURIComponent(companyKey)}` : '';
     const res = await fetch(
       `${REPORTS_API_URL}?accion=listar&tenant=${encodeURIComponent(tenantId)}${empresaParam}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', headers: authHeaders() }
     );
     if (res.ok) {
       const data = await res.json();

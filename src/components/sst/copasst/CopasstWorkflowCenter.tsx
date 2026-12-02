@@ -1,4 +1,5 @@
 'use client';
+import { authHeaders } from '@/lib/auth-token';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import QRCode from 'qrcode';
@@ -260,7 +261,7 @@ export const CopasstWorkflowCenter: React.FC<CopasstWorkflowCenterProps> = ({
 
       await fetch('/api/copasst.php?accion=sync_election', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify(payload)
       });
     } catch {
@@ -279,7 +280,7 @@ export const CopasstWorkflowCenter: React.FC<CopasstWorkflowCenterProps> = ({
         nit: orgNit,
         token: electionToken
       });
-      const resp = await fetch(`/api/copasst.php?${qs.toString()}`);
+      const resp = await fetch(`/api/copasst.php?${qs.toString()}`, { headers: authHeaders() });
       const data = await resp.json();
       if (resp.ok && data.ok && data.exists) {
         setExtras(prev => {

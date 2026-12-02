@@ -32,7 +32,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Auth-Token, X-Admin-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -55,6 +55,20 @@ function normalizarTenant(string $raw): string
 function normalizarCedula(string $raw): string
 {
     return preg_replace('/[^0-9a-zA-Z]/', '', trim($raw)) ?? '';
+}
+
+/** Conserva como máximo $max registros POR EMPRESA (los más recientes primero). */
+function recortarPorTenant(array $items, int $max): array
+{
+    $cuenta = [];
+    $salida = [];
+    foreach ($items as $it) {
+        if (!is_array($it)) continue;
+        $t = normalizarTenant((string) ($it['tenantId'] ?? 'default'));
+        $cuenta[$t] = ($cuenta[$t] ?? 0) + 1;
+        if ($cuenta[$t] <= $max) $salida[] = $it;
+    }
+    return $salida;
 }
 
 $archivoPrincipal = __DIR__ . '/data-sociodemografico.php';
@@ -92,7 +106,7 @@ function guardarDatos(array $datos, string $principal, string $fallback): bool
     }
 
     $cabecera = "<?php http_response_code(404); exit; ?>\n";
-    $guardado = @file_put_contents($principal, $cabecera . $json);
+    $guardado = moduloEscribirAtomico($principal, $cabecera . $json);
 
     if ($guardado === false) {
         $guardado = @file_put_contents($fallback, $json);
@@ -101,20 +115,26 @@ function guardarDatos(array $datos, string $principal, string $fallback): bool
     return $guardado !== false;
 }
 
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+
 $accion = $_GET['accion'] ?? 'listar';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $tenantQuery = normalizarTenant((string) ($_GET['tenant'] ?? ($_SERVER['HTTP_X_TENANT_ID'] ?? 'default')));
 $datosActuales = leerDatos($archivoPrincipal, $archivoFallback);
 $responses = is_array($datosActuales['responses'] ?? null) ? $datosActuales['responses'] : [];
 
+// Listar perfiles (datos personales y de salud: Ley 1581): solo la empresa dueña o el Super-Admin
 if ($accion === 'listar') {
-    $filtradas = array_values(array_filter($responses, function ($r) use ($tenantQuery): bool {
+    moduloExigirSesion($ctx);
+    $filtradas = array_values(array_filter($responses, function ($r) use ($ctx, $tenantQuery): bool {
         if (!is_array($r)) return false;
         $respTenant = normalizarTenant((string) ($r['tenantId'] ?? 'default'));
-        if ($tenantQuery !== 'default') {
-            return $respTenant === $tenantQuery;
+        if ($ctx['admin']) {
+            return $tenantQuery === 'default' || $respTenant === $tenantQuery;
         }
-        return $respTenant === 'default';
+        return moduloTenantPermitido($ctx, $respTenant);
     }));
 
     responder(200, [
@@ -125,9 +145,10 @@ if ($accion === 'listar') {
     ]);
 }
 
+// Guardar desde el enlace público: se actualiza por cédula DENTRO de la misma empresa (nunca de otra)
 if ($accion === 'guardar' && $metodo === 'POST') {
     $cuerpo = json_decode((string) file_get_contents('php://input'), true);
-    $nueva = $cuerpo['response'] ?? null;
+    $nueva = is_array($cuerpo) ? ($cuerpo['response'] ?? null) : null;
 
     if (!is_array($nueva) || empty($nueva['docNumber']) || empty($nueva['firstName'])) {
         responder(400, ['ok' => false, 'error' => 'Datos del perfil sociodemográfico incompletos']);
@@ -144,15 +165,20 @@ if ($accion === 'guardar' && $metodo === 'POST') {
         $nueva['submittedAt'] = date('Y-m-d');
     }
 
+    $bloqueo = moduloBloquear($archivoPrincipal);
+    if ($bloqueo === null) {
+        responder(503, ['ok' => false, 'error' => 'El servidor está ocupado guardando otro envío. Intenta de nuevo en unos segundos.']);
+    }
+    $datosActuales = leerDatos($archivoPrincipal, $archivoFallback);
+    $responses = is_array($datosActuales['responses'] ?? null) ? $datosActuales['responses'] : [];
+
     $indice = -1;
     foreach ($responses as $i => $r) {
-        if (($r['id'] ?? '') === $nueva['id']) {
-            $indice = $i;
-            break;
-        }
-        $rDoc = normalizarCedula((string) ($r['docNumber'] ?? ''));
+        if (!is_array($r)) continue;
         $rTenant = normalizarTenant((string) ($r['tenantId'] ?? 'default'));
-        if ($docClean !== '' && $rDoc === $docClean && $rTenant === $tenantBody) {
+        if ($rTenant !== $tenantBody) continue;
+        $rDoc = normalizarCedula((string) ($r['docNumber'] ?? ''));
+        if ((string) ($r['id'] ?? '') === (string) $nueva['id'] || ($docClean !== '' && $rDoc === $docClean)) {
             $indice = $i;
             break;
         }
@@ -164,28 +190,39 @@ if ($accion === 'guardar' && $metodo === 'POST') {
         array_unshift($responses, $nueva);
     }
 
-    $datosActuales['responses'] = array_slice($responses, 0, 5000);
+    $datosActuales['responses'] = recortarPorTenant($responses, 5000);
     $exito = guardarDatos($datosActuales, $archivoPrincipal, $archivoFallback);
+    moduloLiberar($bloqueo);
 
-    responder(200, [
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
-        'mensaje' => 'Perfil sociodemográfico registrado y sincronizado con éxito',
-        'response' => $nueva,
-        'total' => count($responses)
+        'mensaje' => $exito ? 'Perfil sociodemográfico registrado y sincronizado con éxito' : 'No se pudo guardar el perfil en el servidor.',
+        'response' => $nueva
     ]);
 }
 
+// Limpiar: solo las respuestas de la propia empresa. Antes, sin tenant se borraban las de TODAS.
 if ($accion === 'limpiar' && $metodo === 'POST') {
-    if ($tenantQuery !== 'default') {
-        $datosActuales['responses'] = array_values(array_filter($responses, function ($r) use ($tenantQuery): bool {
-            return normalizarTenant((string) ($r['tenantId'] ?? 'default')) !== $tenantQuery;
-        }));
-    } else {
-        $datosActuales['responses'] = [];
+    moduloExigirSesion($ctx);
+    if ($ctx['admin'] && $ctx['sesion'] === null && $tenantQuery === 'default') {
+        responder(400, ['ok' => false, 'error' => 'Indica la empresa (tenant) a limpiar.']);
     }
-    $exito = guardarDatos($datosActuales, $archivoPrincipal, $archivoFallback);
 
-    responder(200, [
+    $bloqueo = moduloBloquear($archivoPrincipal);
+    if ($bloqueo === null) {
+        responder(503, ['ok' => false, 'error' => 'El servidor está ocupado guardando otro envío. Intenta de nuevo en unos segundos.']);
+    }
+    $datosActuales = leerDatos($archivoPrincipal, $archivoFallback);
+    $responses = is_array($datosActuales['responses'] ?? null) ? $datosActuales['responses'] : [];
+    $datosActuales['responses'] = array_values(array_filter($responses, function ($r) use ($ctx, $tenantQuery): bool {
+        $t = normalizarTenant((string) (is_array($r) ? ($r['tenantId'] ?? 'default') : 'default'));
+        $borrar = ($ctx['admin'] && $ctx['sesion'] === null) ? $t === $tenantQuery : moduloTenantPermitido($ctx, $t);
+        return !$borrar;
+    }));
+    $exito = guardarDatos($datosActuales, $archivoPrincipal, $archivoFallback);
+    moduloLiberar($bloqueo);
+
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
         'mensaje' => 'Respuestas sociodemográficas reiniciadas.',
         'responses' => [],
@@ -194,4 +231,3 @@ if ($accion === 'limpiar' && $metodo === 'POST') {
 }
 
 responder(400, ['ok' => false, 'error' => 'Acción no permitida']);
-

@@ -1,4 +1,5 @@
 'use client';
+import { authHeaders } from '@/lib/auth-token';
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
@@ -245,7 +246,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
 
       const resp = await fetch('/api/copasst.php?accion=sync_election', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           nit: organization.nit,
           token: electionToken,
@@ -280,7 +281,8 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     if (!organization.nit) return;
     try {
       const resp = await fetch(
-        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(organization.nit)}&token=${encodeURIComponent(electionToken)}`
+        `/api/copasst.php?accion=get_admin_sync&nit=${encodeURIComponent(organization.nit)}&token=${encodeURIComponent(electionToken)}`,
+        { headers: authHeaders() }
       );
       const data = await resp.json();
       if (resp.ok && data.ok && Array.isArray(data.publicNominations)) {
@@ -779,7 +781,7 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
     if (recipientsWithEmail.length > 0) {
       void fetch('/api/auth-email.php?accion=notificar_reunion_copasst', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           companyName: organization?.name || 'AGAE Solutions',
           date: newMeetingDate,

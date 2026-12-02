@@ -3,6 +3,9 @@
  * para Encuestas de Eficacia en SST (Estándar 2.5.1 - Dec. 1072/15 Art. 2.2.4.6.14)
  */
 
+import { authHeaders } from './auth-token';
+import { resolveCurrentTenantId } from './qr-reports-storage';
+
 export interface SurveyQuestionItem {
   id: string;
   number: number;
@@ -18,12 +21,47 @@ export interface WorkerSurveyAnswerItem {
   submittedAt: string;
   answers: Record<string, 'SI' | 'PARCIAL' | 'NO'>;
   comments?: string;
+  tenantId?: string;
 }
 
 export const SURVEY_RESPONSES_STORAGE_KEY = 'agae_sst_comm_survey_responses';
 export const SURVEY_QUESTIONS_STORAGE_KEY = 'agae_sst_comm_survey_questions';
 export const SURVEYS_API_URL = '/api/encuestas.php';
-export const CLOUD_RELAY_SURVEYS_TOPIC = 'https://ntfy.sh/agae_sst_surveys_relay_v2';
+
+/** Enlace público de la encuesta para los trabajadores, con la empresa (?nit=) para no mezclar respuestas. */
+export function buildSurveyPublicUrl(): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://agaesolutions.com';
+  const tenantId = resolveCurrentTenantId();
+  return tenantId && tenantId !== 'default'
+    ? `${origin}/encuesta-eficacia?nit=${encodeURIComponent(tenantId)}`
+    : `${origin}/encuesta-eficacia`;
+}
+
+/** Guarda en el servidor las preguntas de la encuesta de la empresa de la sesión. */
+export async function saveSurveyQuestionsOnServer(questions: SurveyQuestionItem[]): Promise<boolean> {
+  try {
+    const res = await fetch(`${SURVEYS_API_URL}?accion=guardar_preguntas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ questions })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Preguntas publicadas por la empresa del enlace (página pública, sin sesión). */
+export async function fetchPublicSurveyQuestions(): Promise<SurveyQuestionItem[] | null> {
+  try {
+    const tenantId = resolveCurrentTenantId();
+    const res = await fetch(`${SURVEYS_API_URL}?accion=listar&tenant=${encodeURIComponent(tenantId)}`, { cache: 'no-store' });
+    const data = await res.json();
+    return data?.ok && Array.isArray(data.questions) && data.questions.length > 0 ? data.questions : null;
+  } catch {
+    return null;
+  }
+}
 
 export const DEFAULT_SURVEY_QUESTIONS: SurveyQuestionItem[] = [
   {
@@ -126,14 +164,15 @@ export async function pushSurveyResponseToServer(response: WorkerSurveyAnswerIte
   saveLocalSurveyResponses(updated);
 
   let phpSuccess = false;
-  let relaySuccess = false;
 
   // 2. Canal Primario: Servidor DonWeb PHP
   try {
-    const res = await fetch(`${SURVEYS_API_URL}?accion=guardar`, {
+    // La respuesta se asocia a la empresa del enlace (?nit=...) para no mezclar empresas
+    const tenantId = response.tenantId || resolveCurrentTenantId();
+    const res = await fetch(`${SURVEYS_API_URL}?accion=guardar&tenant=${encodeURIComponent(tenantId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response })
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ response: { ...response, tenantId }, tenantId })
     });
     if (res.ok) {
       const data = await res.json();
@@ -143,33 +182,12 @@ export async function pushSurveyResponseToServer(response: WorkerSurveyAnswerIte
     console.warn('Servidor PHP no alcanzable directamente (modo offline/local):', err);
   }
 
-  // 3. Canal de Respaldo Universal: Cloud Relay para sincronización móvil cruzada instantánea
-  try {
-    const relayRes = await fetch(CLOUD_RELAY_SURVEYS_TOPIC, {
-      method: 'POST',
-      headers: {
-        'Title': `Encuesta Eficacia SST: ${response.workerName} (C.C. ${response.workerDocument})`,
-        'Priority': 'default',
-        'X-Cache': 'yes',
-        'Tags': 'clipboard,ballot_box'
-      },
-      body: JSON.stringify({
-        type: 'SURVEY_RESPONSE_SUBMITTED',
-        response,
-        timestamp: new Date().toISOString()
-      })
-    });
-    relaySuccess = relayRes.ok;
-  } catch (err) {
-    console.warn('Cloud Relay no respondió:', err);
-  }
-
   // Disparar eventos para actualización en pestañas abiertas
   window.dispatchEvent(new CustomEvent('agae-survey-submitted', { detail: response }));
   window.dispatchEvent(new CustomEvent('agae-survey-updated', { detail: updated }));
   window.dispatchEvent(new Event('storage'));
 
-  return phpSuccess || relaySuccess;
+  return phpSuccess;
 }
 
 /**
@@ -188,7 +206,7 @@ export async function syncSurveysWithServer(): Promise<{
 
   // 1. Consultar servidor DonWeb PHP
   try {
-    const res = await fetch(`${SURVEYS_API_URL}?accion=listar`, { cache: 'no-store' });
+    const res = await fetch(`${SURVEYS_API_URL}?accion=listar`, { cache: 'no-store', headers: authHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (data.ok && Array.isArray(data.responses)) {
@@ -197,36 +215,6 @@ export async function syncSurveysWithServer(): Promise<{
     }
   } catch {
     // PHP no disponible en local
-  }
-
-  // 2. Consultar Cloud Relay universal para capturar respuestas de celulares (recupera mensajes de las últimas 24 horas)
-  try {
-    const relayRes = await fetch(`${CLOUD_RELAY_SURVEYS_TOPIC}/json?poll=1&since=24h`, { cache: 'no-store' });
-    if (relayRes.ok) {
-      const text = await relayRes.text();
-      const lines = text.trim().split('\n');
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const msg = JSON.parse(line);
-          if (msg.event === 'message' && msg.message) {
-            const payload = JSON.parse(msg.message);
-            if (payload.type === 'SURVEY_RESPONSE_SUBMITTED' && payload.response) {
-              const resp = payload.response as WorkerSurveyAnswerItem;
-              if (
-                !serverResponses.some(
-                  r => r.id === resp.id || (r.workerDocument === resp.workerDocument && r.submittedAt === resp.submittedAt)
-                )
-              ) {
-                serverResponses.push(resp);
-              }
-            }
-          }
-        } catch {}
-      }
-    }
-  } catch {
-    // Relay no disponible
   }
 
   const localResponses = getStoredSurveyResponses();
@@ -255,7 +243,7 @@ export async function clearSurveyResponsesOnServer(): Promise<boolean> {
   saveLocalSurveyResponses([]);
 
   try {
-    await fetch(`${SURVEYS_API_URL}?accion=limpiar`, { method: 'POST' });
+    await fetch(`${SURVEYS_API_URL}?accion=limpiar`, { method: 'POST', headers: authHeaders() });
   } catch {}
 
   window.dispatchEvent(new CustomEvent('agae-survey-updated', { detail: [] }));

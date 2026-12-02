@@ -31,7 +31,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Auth-Token, X-Admin-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -86,7 +86,7 @@ function guardarProceso(string $nit, string $token, array $data): bool
 {
     $ruta = rutaArchivoProceso($nit, $token);
     $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-    return @file_put_contents($ruta, $json, LOCK_EX) !== false;
+    return $json !== false && moduloEscribirAtomico($ruta, $json);
 }
 
 function enmascararContacto(string $email, string $phone): string
@@ -103,6 +103,10 @@ function enmascararContacto(string $email, string $phone): string
     return 'Contacto registrado';
 }
 
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+
 $accion = $_GET['accion'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $body = [];
@@ -116,6 +120,24 @@ if ($method === 'POST') {
 
 $nit = (string)($body['nit'] ?? $_GET['nit'] ?? '');
 $token = (string)($body['token'] ?? $_GET['token'] ?? '');
+
+// Administrar el proceso (sincronizar padrón/candidatos, ver votos y padrón con cédulas) es solo para la
+// empresa dueña. El token de la elección viaja en los enlaces públicos de votación: no basta como permiso.
+if (in_array($accion, ['sync_election', 'get_admin_sync'], true)) {
+    moduloExigirSesion($ctx);
+    if (!moduloTenantPermitido($ctx, tenantClaveNormalizada($nit))) {
+        responder(403, ['ok' => false, 'error' => 'No tienes permiso para administrar el proceso electoral de esta empresa.']);
+    }
+}
+
+// Toda escritura (votos, postulaciones, sincronización) se hace con el proceso bloqueado: antes dos votos
+// simultáneos podían leer el mismo archivo y uno de los dos se perdía. El bloqueo se libera al terminar.
+if ($method === 'POST' && $nit !== '' && $token !== '') {
+    $bloqueoProceso = moduloBloquear(rutaArchivoProceso($nit, $token));
+    if ($bloqueoProceso === null) {
+        responder(503, ['ok' => false, 'error' => 'Hay muchos votos llegando al mismo tiempo. Intenta de nuevo en unos segundos.']);
+    }
+}
 
 if ($accion === 'sync_election' && $method === 'POST') {
     if ($nit === '' || $token === '') {
