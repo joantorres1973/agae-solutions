@@ -22,5 +22,11 @@ check('con sesión de A, aunque pida la carpeta de B, se guarda en la de A', r.j
 check('nombre con 32 caracteres aleatorios', /_[0-9a-f]{32}\.png$/.test(r.json?.url || ''), r.text);
 r = await call('normatividad-oficial.php', '', { normNumber: '1', title: 'Falsa', officialSourceUrl: 'javascript:alert(1)' });
 check('agregar norma al catálogo central sin Super-Admin → 403', r.status === 403, r.text);
+const hta = php.readFileAsText('/www/uploads/.htaccess');
+check('uploads: sin listado, sin scripts y sin indexación en buscadores', hta.includes('Options -Indexes') && hta.includes('Require all denied') && hta.includes('noindex'), hta);
+// El servidor actual ya tiene un .htaccess viejo: debe actualizarse con la siguiente subida
+php.writeFile('/www/uploads/.htaccess', 'Options -Indexes\n');
+await call('archivos.php', 'tenant=900123456', { fileName: 'y.png', dataUrl: png, tenantId: '900123456' }, { 'X-Auth-Token': A });
+check('un .htaccess viejo se actualiza a las reglas nuevas', php.readFileAsText('/www/uploads/.htaccess').includes('noindex'));
 console.log(fallos === 0 ? '\nTODAS LAS PRUEBAS PASARON' : `\n${fallos} PRUEBA(S) FALLARON`);
 process.exit(fallos ? 1 : 0);

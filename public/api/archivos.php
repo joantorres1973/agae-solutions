@@ -119,10 +119,21 @@ if (!is_dir($raizUploads)) {
     @mkdir($raizUploads, 0755, true);
 }
 
-// .htaccess que desactiva ejecución de scripts en /uploads
+// .htaccess de /uploads: sin listado de carpetas, sin ejecución de scripts, y los archivos (soportes con
+// datos personales: hoja de vida, licencias, cursos) nunca se indexan en buscadores ni se guardan en cachés
+// compartidas aunque alguien comparta el enlace. Se reescribe cuando cambia la versión de las reglas.
+// (Los exámenes médicos e incapacidades NO se suben aquí: viajan dentro del estado de la empresa, con sesión.)
 $htaccessUploads = $raizUploads . '/.htaccess';
-if (!is_file($htaccessUploads)) {
-    $reglas = "Options -Indexes\n<FilesMatch \"\\.(php|phtml|php3|php4|php5|php7|phps|phar|pl|py|cgi|sh)$\">\n  Deny from all\n</FilesMatch>\n";
+$reglas = "# agae-uploads-v2\n"
+    . "Options -Indexes\n"
+    . "<FilesMatch \"\\.(php|phtml|php3|php4|php5|php7|phps|phar|pl|py|cgi|sh|htaccess)$\">\n  Require all denied\n</FilesMatch>\n"
+    . "<IfModule mod_headers.c>\n"
+    . "  Header set X-Robots-Tag \"noindex, nofollow, noarchive\"\n"
+    . "  Header set Cache-Control \"private, max-age=86400\"\n"
+    . "  Header set X-Content-Type-Options \"nosniff\"\n"
+    . "  Header set Referrer-Policy \"no-referrer\"\n"
+    . "</IfModule>\n";
+if (!is_file($htaccessUploads) || !str_contains((string) @file_get_contents($htaccessUploads), '# agae-uploads-v2')) {
     @file_put_contents($htaccessUploads, $reglas);
 }
 
