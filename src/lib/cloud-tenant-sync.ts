@@ -127,6 +127,69 @@ export async function fetchPublicAulaState(tenantId: string): Promise<Record<str
   return null;
 }
 
+export interface PublicAulaResultResponse {
+  ok: boolean;
+  error?: string;
+  resultId?: string;
+  scorePercentage?: number;
+  minPassingPercentage?: number;
+  passed?: boolean;
+  certificate?: Record<string, unknown> | null;
+}
+
+/**
+ * Aula Virtual pública (sin sesión): envía las RESPUESTAS al servidor, que califica con las preguntas
+ * guardadas, emite el certificado y deja el resultado en la bandeja de la empresa.
+ */
+export async function submitPublicAulaResult(
+  tenantId: string,
+  data: { courseId: string; docNumber: string; workerName: string; answers: Record<string, number>; inductionId?: string }
+): Promise<PublicAulaResultResponse> {
+  if (typeof window === 'undefined' || !tenantId) return { ok: false, error: 'Enlace del Aula Virtual incompleto (falta la empresa).' };
+  try {
+    const res = await fetch(`${TENANT_STATE_API}?accion=aula_registrar_resultado&tenant=${encodeURIComponent(tenantId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    });
+    const json = await res.json().catch(() => null);
+    if (json && typeof json === 'object') return json as PublicAulaResultResponse;
+    return { ok: false, error: 'Respuesta inválida del servidor.' };
+  } catch {
+    return { ok: false, error: 'Sin conexión. Revisa tu internet e intenta de nuevo.' };
+  }
+}
+
+/** Resultado del Aula Virtual pública pendiente de incorporar en la plataforma de la empresa. */
+export interface AulaPendingResult {
+  id: string;
+  courseId: string;
+  docNumber: string;
+  workerName: string;
+  inductionId?: string;
+  answers?: Record<string, number>;
+  scorePercentage: number;
+  passed: boolean;
+  certificateCode?: string;
+  issueDate?: string;
+}
+
+/** La plataforma ya aplicó estos resultados: quitarlos de la bandeja del servidor (requiere sesión). */
+export async function confirmAulaPendingResults(tenantId: string, ids: string[]): Promise<boolean> {
+  if (typeof window === 'undefined' || !tenantId || ids.length === 0) return false;
+  try {
+    const res = await fetch(`${TENANT_STATE_API}?accion=aula_confirmar_resultados&tenant=${encodeURIComponent(tenantId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ ids })
+    });
+    if (res.status === 401) notifyAuthExpired();
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 function isEmptyValue(v: unknown): boolean {
   if (v === null || v === undefined) return true;
   if (Array.isArray(v)) return v.length === 0;

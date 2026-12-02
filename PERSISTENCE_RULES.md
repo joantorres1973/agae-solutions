@@ -50,6 +50,7 @@
    - Toda llamada a `estado-empresa.php` (salvo `aula_publica`) lleva el token de sesión con `authHeaders()` de `src/lib/auth-token.ts`. El servidor solo acepta la empresa de `tenantClaveDeSesion()` del token.
    - Un 401 llama `notifyAuthExpired()`: **nunca** tratar 401/403/error de red como "empresa vacía" (no reiniciar el entorno ni subir datos vacíos). Usar `status` de `fetchTenantCloudStateResult`.
    - Páginas públicas (Aula Virtual, QR) usan `fetchPublicAulaState` u otras acciones públicas mínimas, nunca el estado completo.
+   - `aulaResultadosPendientes` es una clave que SOLO escribe el servidor (`guardar` la descarta del payload). Las evaluaciones públicas las califica el servidor; nunca aceptar un puntaje enviado por el navegador ni exponer `correctAnswerIndex` en `aula_publica`.
    - Tipos de token: `sesion` (login), `enlace` (crear/restablecer clave), Super-Admin (sin `typ`). Cada endpoint verifica el tipo que espera.
    - Endpoints de módulos (`reportes`, `sociodemografico`, `encuestas`, `inspecciones`, `copasst`, `sugerencias`, `ia-gemini`): usar `lib-modulos.php`. Los formularios públicos solo **crean**; listar, modificar o limpiar exige `moduloExigirSesion()` y filtrar con `moduloTenantPermitido()`. Toda escritura va entre `moduloBloquear()` y `moduloLiberar()`.
    - **Prohibido** enviar datos de trabajadores o de empresas a servicios externos públicos (ntfy.sh, pastebins, webhooks de terceros).

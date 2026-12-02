@@ -2,6 +2,9 @@
 
 import React, { useState, useMemo } from 'react';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
+import { normalizeNitKey } from '@/lib/characterization-draft';
+import { submitPublicAulaResult } from '@/lib/cloud-tenant-sync';
 import {
   GraduationCap,
   Video,
@@ -39,6 +42,8 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
     completeVirtualCourseForWorker,
     showNotification
   } = useApp();
+  const { user } = useAuth();
+  const [submittingQuiz, setSubmittingQuiz] = useState(false);
 
   // Find course by code, token or id; fallback to first published course
   const selectedCourse = useMemo(() => {
@@ -130,8 +135,34 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
   };
 
   // Submit Quiz
-  const handleSubmitQuiz = () => {
-    if (!activeCourse) return;
+  const handleSubmitQuiz = async () => {
+    if (!activeCourse || submittingQuiz) return;
+
+    // Sin sesión (enlace público en cualquier dispositivo): el servidor califica y guarda el resultado
+    // en la empresa. Antes se calificaba aquí y el resultado no llegaba al servidor.
+    if (!user) {
+      const tenantKey = normalizeNitKey(urlNit || organization.nit || '');
+      setSubmittingQuiz(true);
+      const res = await submitPublicAulaResult(tenantKey, {
+        courseId: activeCourse.id,
+        docNumber,
+        workerName: workerName.trim(),
+        answers: quizAnswers,
+        inductionId: urlIndId || undefined
+      });
+      setSubmittingQuiz(false);
+      if (!res.ok) {
+        showNotification(res.error || 'No se pudo registrar la evaluación. Intenta de nuevo.', 'warning');
+        return;
+      }
+      setQuizResult({
+        score: res.scorePercentage ?? 0,
+        passed: Boolean(res.passed),
+        certificate: (res.certificate as unknown as VirtualCertificate | null) || undefined
+      });
+      setStep('RESULT');
+      return;
+    }
 
     let correctCount = 0;
     activeCourse.questions.forEach((q: QuizQuestion) => {
@@ -516,12 +547,12 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
 
                 <button
                   type="button"
-                  disabled={Object.keys(quizAnswers).length < activeCourse.questions.length}
+                  disabled={submittingQuiz || Object.keys(quizAnswers).length < activeCourse.questions.length}
                   onClick={handleSubmitQuiz}
                   className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold text-xs shadow-lg shadow-emerald-600/20 transition-all flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Finalizar y Calificar Evaluación</span>
+                  <span>{submittingQuiz ? 'Enviando evaluación…' : 'Finalizar y Calificar Evaluación'}</span>
                 </button>
               </div>
             </div>

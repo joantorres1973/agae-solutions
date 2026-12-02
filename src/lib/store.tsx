@@ -227,10 +227,12 @@ import { getPublicQrReports, savePublicQrReport } from './qr-reports-storage';
 import {
   safeSetLocalStorageItem,
   fetchPublicAulaState,
+  confirmAulaPendingResults,
   pushTenantCloudState,
   fetchTenantCloudStateWithLegacy,
   stripServerMetadata,
-  type LegacyTenantCandidate
+  type LegacyTenantCandidate,
+  type AulaPendingResult
 } from './cloud-tenant-sync';
 import {
   initialProcurementState,
@@ -895,6 +897,11 @@ interface AppContextType {
     answers: Record<string, number>;
     inductionId?: string;
     tenantNit?: string;
+    /** Resultado ya calificado por el servidor (Aula Virtual pública): usar su código y fecha */
+    certificateCode?: string;
+    issueDate?: string;
+    /** Sin notificación por cada resultado (al incorporar varios pendientes) */
+    silent?: boolean;
   }) => { success: boolean; certificate?: VirtualCertificate; message: string };
   assignWorkerInduction: (
     workerId: string,
@@ -3208,6 +3215,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [hydrationEpoch, setHydrationEpoch] = useState(0);
   // Trabajadores agregados mientras cargaban los datos de la nube: se conservan al restaurar la lista
   const workerIdsAddedDuringHydration = useRef<Set<string>>(new Set());
+  // Resultados del Aula Virtual pública que el servidor dejó en la bandeja de la empresa
+  const [pendingAulaResults, setPendingAulaResults] = useState<{ tenantKey: string; items: AulaPendingResult[] } | null>(null);
+  const processedAulaBatch = useRef<object | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -4759,10 +4769,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     isCloudHydrationInFlight.current = true;
     let hydrationResolved = false;
+    let pendingAulaFromCloud: AulaPendingResult[] = [];
     fetchTenantCloudStateWithLegacy(tenantKey, legacyCandidates)
       .then(({ state: cloudState, migratedFrom, status }) => {
         // Solo con respuesta real del servidor se repiten los guardados omitidos (nunca tras 401/403/sin red)
         hydrationResolved = status === 'found' || status === 'empty';
+        if (cloudState && Array.isArray(cloudState.aulaResultadosPendientes)) {
+          pendingAulaFromCloud = cloudState.aulaResultadosPendientes;
+        }
         if (!cloudState) {
           // Solo una respuesta "empty" CONFIRMADA por el servidor significa empresa nueva.
           // Sin sesión (401), sin permiso (403) o sin conexión NO se toca nada: el aviso de sesión
@@ -5043,6 +5057,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const repeatSaves = hydrationResolved && saveSkippedDuringHydration.current;
           saveSkippedDuringHydration.current = false;
           if (repeatSaves) setHydrationEpoch(n => n + 1);
+          // Con los datos de la nube ya aplicados, incorporar los resultados del Aula Virtual pública
+          if (hydrationResolved && pendingAulaFromCloud.length > 0) {
+            setPendingAulaResults({ tenantKey, items: pendingAulaFromCloud });
+          }
         }, 750);
       });
   }, [user?.usuario, user?.nit]);
@@ -11389,14 +11407,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     workerName: string;
     scorePercentage: number;
     answers: Record<string, number>;
+    certificateCode?: string;
+    issueDate?: string;
+    silent?: boolean;
   }): { success: boolean; certificate?: VirtualCertificate; message: string } => {
     const course = trainingState.virtualCourses.find(c => c.id === data.courseId);
     if (!course) {
       return { success: false, message: 'Curso no encontrado en el catálogo del Aula Virtual.' };
     }
+    // Un resultado del servidor que ya se había incorporado (p. ej. la confirmación no alcanzó a salir)
+    if (data.certificateCode && trainingState.certificates.some(c => c.code === data.certificateCode)) {
+      return { success: true, message: `Certificado ${data.certificateCode} ya registrado.` };
+    }
 
     const passed = data.scorePercentage >= course.minPassingPercentage;
-    const today = new Date().toISOString().split('T')[0];
+    const today = data.issueDate || new Date().toISOString().split('T')[0];
     const matchedWorker = workers.find(w => w.docNumber.trim() === data.workerDocNumber.trim());
     const isInductionCourse = course.category === 'INDUCCION_GENERAL' || course.id === 'CUR-IND-001' || course.title.toLowerCase().includes('inducci');
 
@@ -11427,7 +11452,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      showNotification(`Evaluación completada con ${data.scorePercentage}%. No alcanzó el puntaje mínimo de ${course.minPassingPercentage}%. Registro guardado en estado REPROBADO. Puede reintentar el examen.`, 'warning');
+      if (!data.silent) showNotification(`Evaluación completada con ${data.scorePercentage}%. No alcanzó el puntaje mínimo de ${course.minPassingPercentage}%. Registro guardado en estado REPROBADO. Puede reintentar el examen.`, 'warning');
       return {
         success: false,
         message: `No aprobado (${data.scorePercentage}%). Se requiere mínimo ${course.minPassingPercentage}%. Puede reintentar la evaluación en el Aula Virtual.`
@@ -11435,11 +11460,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const certIndex = (trainingState.certificates.length + 1).toString().padStart(6, '0');
-    const certCode = `AGA-CAP-${new Date().getFullYear()}-${certIndex}`;
+    const certCode = data.certificateCode || `AGA-CAP-${new Date().getFullYear()}-${certIndex}`;
     const certUrl = `https://agae-solutions.com/certificados/verificar/${certCode}`;
 
     const newCertificate: VirtualCertificate = {
-      id: `cert-${Date.now()}`,
+      id: data.certificateCode ? `cert-${data.certificateCode}` : `cert-${Date.now()}`,
       code: certCode,
       courseId: course.id,
       courseTitle: course.title,
@@ -11608,13 +11633,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    showNotification(`¡Aprobado con ${data.scorePercentage}%! Certificado digital ${certCode} emitido e incorporado a la inducción y expediente laboral`, 'success');
+    if (!data.silent) showNotification(`¡Aprobado con ${data.scorePercentage}%! Certificado digital ${certCode} emitido e incorporado a la inducción y expediente laboral`, 'success');
     return {
       success: true,
       certificate: newCertificate,
       message: `¡Felicitaciones! Ha aprobado satisfactoriamente con ${data.scorePercentage}%. Su certificado ha sido emitido.`
     };
   };
+
+  // Incorporar los resultados del Aula Virtual pública (presentados en dispositivos sin sesión) con la
+  // misma lógica que un resultado local: certificado, inducción, asistencia, expediente y estándar 1.2.2.
+  useEffect(() => {
+    if (!pendingAulaResults || pendingAulaResults.items.length === 0) return;
+    if (processedAulaBatch.current === pendingAulaResults) return; // cada lote se aplica una sola vez
+    processedAulaBatch.current = pendingAulaResults;
+    const { tenantKey: pendingTenantKey, items } = pendingAulaResults;
+    let applied = 0;
+    let approved = 0;
+    items.forEach(r => {
+      if (!r || !r.courseId || !r.docNumber) return;
+      const res = completeVirtualCourseForWorker({
+        courseId: String(r.courseId),
+        workerDocNumber: String(r.docNumber),
+        workerName: String(r.workerName || 'Participante Aula Virtual'),
+        scorePercentage: Number(r.scorePercentage) || 0,
+        answers: r.answers || {},
+        certificateCode: r.passed && r.certificateCode ? String(r.certificateCode) : undefined,
+        issueDate: r.issueDate || undefined,
+        silent: true
+      });
+      applied++;
+      if (res.success) approved++;
+    });
+    if (applied > 0) {
+      showNotification(`Aula Virtual: se incorporaron ${applied} evaluación(es) presentada(s) en línea (${approved} aprobada(s)).`, 'success');
+    }
+    // Confirmar después de que el autoguardado haya enviado los cambios al servidor
+    const ids = items.map(r => r.id).filter(Boolean);
+    setTimeout(() => { confirmAulaPendingResults(pendingTenantKey, ids).catch(() => { }); }, 4000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAulaResults]);
 
   const assignWorkerInduction = (
     workerId: string,

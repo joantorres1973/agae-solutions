@@ -116,6 +116,16 @@ if ($accion === 'aula_publica') {
         is_array($estado['trainingState']['virtualCourses'] ?? null) ? $estado['trainingState']['virtualCourses'] : [],
         fn ($c) => is_array($c) && !empty($c['isPublished'])
     ));
+    // Sin la respuesta correcta ni la explicación: la evaluación la califica el servidor (aula_registrar_resultado)
+    foreach ($cursos as &$curso) {
+        if (is_array($curso['questions'] ?? null)) {
+            $curso['questions'] = array_map(static function ($q) {
+                if (is_array($q)) unset($q['correctAnswerIndex'], $q['explanation']);
+                return $q;
+            }, $curso['questions']);
+        }
+    }
+    unset($curso);
     $org = is_array($estado['organization'] ?? null) ? $estado['organization'] : [];
     responder(200, [
         'ok' => true,
@@ -129,6 +139,118 @@ if ($accion === 'aula_publica') {
             'trainingState' => ['virtualCourses' => $cursos]
         ]
     ]);
+}
+
+// Aula Virtual pública: un participante (sin sesión, desde cualquier dispositivo) envía sus RESPUESTAS.
+// El servidor califica con las preguntas guardadas (nunca confía en un puntaje enviado por el navegador),
+// emite el código del certificado y deja el resultado en la bandeja `aulaResultadosPendientes` de la
+// empresa. La plataforma de la empresa lo aplica (certificado, inducción, asistencia, expediente) al
+// iniciar sesión y lo confirma con `aula_confirmar_resultados`.
+if ($accion === 'aula_registrar_resultado' && $metodo === 'POST') {
+    if ($tenantQuery === '' || $tenantQuery === 'default' || $tenantQuery === 'demo') {
+        responder(400, ['ok' => false, 'error' => 'Enlace del Aula Virtual incompleto (falta la empresa).']);
+    }
+    if (verificarEstadoAdministrativoTenant($tenantQuery) !== null) {
+        responder(403, ['ok' => false, 'error' => 'El Aula Virtual de esta empresa no está disponible.']);
+    }
+    $cuerpo = json_decode((string) file_get_contents('php://input'), true);
+    if (!is_array($cuerpo)) {
+        responder(400, ['ok' => false, 'error' => 'Datos inválidos.']);
+    }
+    $cursoId = substr(trim((string) ($cuerpo['courseId'] ?? '')), 0, 80);
+    $documento = substr(preg_replace('/[^0-9A-Za-z]/', '', (string) ($cuerpo['docNumber'] ?? '')) ?? '', 0, 20);
+    $nombre = trim(preg_replace('/\s+/', ' ', strip_tags((string) ($cuerpo['workerName'] ?? ''))) ?? '');
+    $nombre = function_exists('mb_substr') ? mb_substr($nombre, 0, 120) : substr($nombre, 0, 120);
+    $induccionId = substr(trim((string) ($cuerpo['inductionId'] ?? '')), 0, 80);
+    $respuestas = is_array($cuerpo['answers'] ?? null) ? $cuerpo['answers'] : [];
+    if ($cursoId === '' || strlen($documento) < 4 || strlen($nombre) < 3) {
+        responder(422, ['ok' => false, 'error' => 'Escribe tu número de documento y tu nombre completo.']);
+    }
+
+    $resultado = null;
+    $error = null;
+    conBloqueoTenant($tenantQuery, function () use ($tenantQuery, $cursoId, $documento, $nombre, $induccionId, $respuestas, &$resultado, &$error) {
+        $estado = leerEstadoTenant($tenantQuery);
+        if ($estado === null) { $error = [404, 'Empresa no encontrada.']; return false; }
+        $curso = null;
+        foreach ((is_array($estado['trainingState']['virtualCourses'] ?? null) ? $estado['trainingState']['virtualCourses'] : []) as $c) {
+            if (is_array($c) && !empty($c['isPublished']) && (string) ($c['id'] ?? '') === $cursoId) { $curso = $c; break; }
+        }
+        if ($curso === null) { $error = [404, 'El curso no existe o no está publicado.']; return false; }
+
+        $pendientes = is_array($estado['aulaResultadosPendientes'] ?? null) ? $estado['aulaResultadosPendientes'] : [];
+        // Máximo 10 envíos por documento y hora (evita llenar la bandeja de la empresa)
+        $haceUnaHora = time() - 3600;
+        $recientes = count(array_filter($pendientes, fn ($r) => ($r['docNumber'] ?? '') === $documento && (int) ($r['ts'] ?? 0) > $haceUnaHora));
+        if ($recientes >= 10) { $error = [429, 'Demasiados intentos. Espera una hora antes de volver a presentar la evaluación.']; return false; }
+
+        $preguntas = is_array($curso['questions'] ?? null) ? $curso['questions'] : [];
+        $correctas = 0;
+        foreach ($preguntas as $q) {
+            $qid = (string) ($q['id'] ?? '');
+            if ($qid !== '' && isset($respuestas[$qid]) && is_numeric($respuestas[$qid])
+                && (int) $respuestas[$qid] === (int) ($q['correctAnswerIndex'] ?? -1)) {
+                $correctas++;
+            }
+        }
+        $puntaje = (int) round($correctas / max(1, count($preguntas)) * 100);
+        $minimo = (int) ($curso['minPassingPercentage'] ?? 80);
+        $aprobado = $puntaje >= $minimo;
+        $hoy = date('Y-m-d');
+        $codigo = $aprobado ? 'AGA-CAP-' . date('Y') . '-' . strtoupper(bin2hex(random_bytes(3))) : '';
+
+        $respuestasLimpias = [];
+        foreach ($respuestas as $k => $v) {
+            if (is_numeric($v) && count($respuestasLimpias) < 200) $respuestasLimpias[substr((string) $k, 0, 80)] = (int) $v;
+        }
+        $registro = [
+            'id' => 'aula-' . bin2hex(random_bytes(8)),
+            'ts' => time(),
+            'courseId' => $cursoId,
+            'docNumber' => $documento,
+            'workerName' => $nombre,
+            'inductionId' => $induccionId,
+            'answers' => $respuestasLimpias,
+            'scorePercentage' => $puntaje,
+            'passed' => $aprobado,
+            'certificateCode' => $codigo,
+            'issueDate' => $hoy
+        ];
+        $pendientes[] = $registro;
+        // Bandeja acotada: se conservan los 3.000 más recientes
+        $estado['aulaResultadosPendientes'] = array_slice($pendientes, -3000);
+        if (!guardarEstadoTenant($tenantQuery, $estado)) { $error = [503, 'No se pudo guardar el resultado. Intenta de nuevo.']; return false; }
+
+        $org = is_array($estado['organization'] ?? null) ? $estado['organization'] : [];
+        $url = 'https://agae-solutions.com/certificados/verificar/' . $codigo;
+        $resultado = [
+            'resultId' => $registro['id'],
+            'scorePercentage' => $puntaje,
+            'minPassingPercentage' => $minimo,
+            'passed' => $aprobado,
+            'certificate' => $aprobado ? [
+                'id' => 'cert-' . $registro['id'],
+                'code' => $codigo,
+                'courseId' => $cursoId,
+                'courseTitle' => (string) ($curso['title'] ?? ''),
+                'workerName' => $nombre,
+                'workerDocNumber' => $documento,
+                'companyName' => (string) ($org['name'] ?? ''),
+                'issueDate' => $hoy,
+                'hours' => (int) round(((int) ($curso['durationMinutes'] ?? 0)) / 60),
+                'scorePercentage' => $puntaje,
+                'status' => 'VALIDO',
+                'facilitatorName' => (string) ($curso['facilitatorName'] ?? ''),
+                'verificationUrl' => $url,
+                'qrCodeData' => $url,
+                'registeredInMasterWorker' => false
+            ] : null
+        ];
+        return true;
+    });
+    if ($error !== null) responder($error[0], ['ok' => false, 'error' => $error[1]]);
+    if ($resultado === null) responder(503, ['ok' => false, 'error' => 'Servidor ocupado. Intenta de nuevo.']);
+    responder(200, ['ok' => true] + $resultado);
 }
 
 // ---------------------------------------------------------------------------
@@ -166,6 +288,24 @@ if ($accion === 'obtener') {
     ]);
 }
 
+// La plataforma de la empresa ya aplicó estos resultados del Aula Virtual: quitarlos de la bandeja
+if ($accion === 'aula_confirmar_resultados' && $metodo === 'POST') {
+    $cuerpo = json_decode((string) file_get_contents('php://input'), true);
+    $ids = is_array($cuerpo['ids'] ?? null) ? array_map('strval', $cuerpo['ids']) : [];
+    if ($tenantQuery === '' || $tenantQuery !== $tenantSesion) {
+        responder(403, ['ok' => false, 'error' => 'No tienes permiso para modificar los datos de esta empresa.']);
+    }
+    $quitar = array_flip($ids);
+    $ok = conBloqueoTenant($tenantQuery, function () use ($tenantQuery, $quitar) {
+        $estado = leerEstadoTenant($tenantQuery);
+        if ($estado === null) return true;
+        $pendientes = is_array($estado['aulaResultadosPendientes'] ?? null) ? $estado['aulaResultadosPendientes'] : [];
+        $estado['aulaResultadosPendientes'] = array_values(array_filter($pendientes, fn ($r) => !isset($quitar[(string) ($r['id'] ?? '')])));
+        return guardarEstadoTenant($tenantQuery, $estado);
+    });
+    responder($ok ? 200 : 503, ['ok' => (bool) $ok]);
+}
+
 if ($accion === 'guardar' && $metodo === 'POST') {
     $cuerpo = json_decode((string) file_get_contents('php://input'), true);
     if (!is_array($cuerpo)) {
@@ -182,7 +322,7 @@ if ($accion === 'guardar' && $metodo === 'POST') {
         responder(400, ['ok' => false, 'error' => 'Objeto state inválido']);
     }
     // Metadatos que solo asigna el servidor
-    unset($statePayload['updatedAtServer'], $statePayload['dbEngine']);
+    unset($statePayload['updatedAtServer'], $statePayload['dbEngine'], $statePayload['aulaResultadosPendientes']);
 
     // Solo se puede escribir en la empresa de la propia sesión
     if ($tenantBody !== $tenantSesion) {
