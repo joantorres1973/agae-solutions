@@ -420,7 +420,7 @@ function ClientPortal() {
             setPayingWompiReactivation(false);
             return;
           }
-          await confirmWompiPaymentOnServer({
+          const confirmation = await confirmWompiPaymentOnServer({
             reference: session.reference,
             transactionId: widgetRes.transactionId,
             nit: nitClean,
@@ -429,24 +429,23 @@ function ClientPortal() {
             paymentMethod: widgetRes.paymentMethod,
             status: 'APPROVED'
           });
+          // Solo se desbloquea si el servidor verificó el pago directamente con Wompi
+          if (confirmation.cuentaActivadaYAlDia) {
+            clearBlockedAccountInfo();
+            showNotification(
+              'Pago aprobado en línea con Wompi. Tu cuenta ha sido desbloqueada y reactivada automáticamente.',
+              'success'
+            );
+          } else {
+            showNotification(confirmation.mensaje, 'info');
+          }
         } else {
-          // Confirmación directa en modo pre-activación / prueba de Wompi
-          await confirmWompiPaymentOnServer({
-            reference: session.reference,
-            transactionId: `WOMPI-REACTIVACION-${Date.now()}`,
-            nit: nitClean,
-            empresa: blockedAccountInfo.empresa,
-            montoCop: session.amountCop,
-            paymentMethod: 'WOMPI_ONLINE',
-            status: 'APPROVED'
-          });
+          // Sin pasarela real configurada no hay cobro: la reactivación la hace el equipo AGAE
+          showNotification(
+            'El pago en línea no está habilitado en este momento. Comunícate con soporte@agaesolutions.com para reactivar tu cuenta.',
+            'info'
+          );
         }
-
-        clearBlockedAccountInfo();
-        showNotification(
-          'Pago aprobado en línea con Wompi. Tu cuenta ha sido desbloqueada y reactivada automáticamente.',
-          'success'
-        );
       } catch (e) {
         console.warn('Error reactivando cuenta con Wompi:', e);
       } finally {

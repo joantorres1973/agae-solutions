@@ -33,9 +33,26 @@ function saveCustomNorms($file, $norms) {
     @file_put_contents($file, json_encode(array_values($norms), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 }
 
-// POST: Registrar una nueva actualización normativa oficial en el servidor central
+/** Solo enlaces http(s): un enlace "javascript:" en el catálogo se ejecutaría en el navegador de todas las empresas. */
+function urlFuenteSegura($url) {
+    $url = trim((string) $url);
+    return preg_match('#^https?://[^\s"<>]+$#i', $url) ? $url : 'https://www.suin-juriscol.gov.co/';
+}
+
+// POST: Registrar una nueva actualización normativa oficial en el catálogo central (lo ven TODAS las empresas).
+// SEGURIDAD: antes cualquiera en internet podía agregar normas; ahora solo el Super-Admin.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    define('AGAE_AUTH_LIB', true);
+    require_once __DIR__ . '/lib-auth-sesion.php';
+    if (!adminPeticionValida()) {
+        http_response_code(403);
+        echo json_encode(['ok' => false, 'message' => 'Solo el Super-Admin puede modificar el catálogo normativo central.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     $input = json_decode(file_get_contents('php://input'), true);
+    if (is_array($input) && is_array($input['norm'] ?? null)) {
+        $input = $input['norm'];
+    }
     if (!is_array($input) || empty($input['normNumber']) || empty($input['title'])) {
         http_response_code(400);
         echo json_encode([
@@ -60,7 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'specificLegalObligation' => isset($input['specificLegalObligation']) ? trim($input['specificLegalObligation']) : '',
         'applicabilityReason' => isset($input['applicabilityReason']) ? trim($input['applicabilityReason']) : 'Actualización normativa emitida por entidad pública oficial.',
         'sourceCategory' => isset($input['sourceCategory']) ? $input['sourceCategory'] : 'MINTRABAJO',
-        'officialSourceUrl' => isset($input['officialSourceUrl']) ? trim($input['officialSourceUrl']) : 'https://www.suin-juriscol.gov.co/',
+        'officialSourceUrl' => urlFuenteSegura($input['officialSourceUrl'] ?? ''),
         'defaultJuridicalStatus' => 'VIGENTE',
         'defaultResponsibleRole' => isset($input['defaultResponsibleRole']) ? $input['defaultResponsibleRole'] : 'Responsable del SG-SST',
         'defaultControl' => isset($input['defaultControl']) ? $input['defaultControl'] : 'Verificación e implementación del requisito legal en el sistema.',
@@ -82,7 +99,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // GET: Consultar y sincronizar fuentes oficiales (Datos Abiertos Colombia / SUIN / Ministerios)
-$customNorms = loadCustomNorms($customCatalogFile);
+$customNorms = array_map(function ($n) {
+    if (is_array($n)) $n['officialSourceUrl'] = urlFuenteSegura($n['officialSourceUrl'] ?? '');
+    return $n;
+}, loadCustomNorms($customCatalogFile));
 
 // Boletín vivo de actualizaciones normativas oficiales verificadas
 $liveBulletins = [

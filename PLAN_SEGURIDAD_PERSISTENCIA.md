@@ -50,7 +50,7 @@
 - Re-registrar un NIT que ya tiene cuenta (asistente/checkout) da 409: el cliente debe usar "¿Olvidaste tu contraseña?".
 - El enlace copiable de restablecer clave solo lo ve el Super-Admin.
 
-**3b. Resto de endpoints (hecho, falta commit y subir)**
+**3b. Resto de endpoints (hecho, commit `e98db18`, falta subir)**
 - [x] **Fuga de datos a internet:** perfiles sociodemográficos (cédula, salud), encuestas e inspecciones se publicaban en temas **públicos** de `ntfy.sh` que cualquiera podía leer. Se eliminó ese "relay" por completo.
 - [x] `lib-modulos.php`: control común. Formularios públicos (QR, enlaces) solo **crean** registros; listar, modificar, limpiar y administrar exigen la sesión de la empresa dueña o el Super-Admin.
 - [x] `reportes.php`: `listar` exige sesión (antes `tenant=default` devolvía los reportes de **todas** las empresas). Un anónimo ya no reemplaza reportes existentes; el mismo consecutivo desde dos celulares ya no borra uno.
@@ -69,10 +69,19 @@
 - Registros viejos guardados con llave `default` o con la llave antigua por dígitos (ej. `"2"`) solo los ve el Super-Admin.
 - En cuentas sin NIT, la administración de elecciones COPASST/CCL puede responder 403 si la organización usa un NIT distinto al de la cuenta.
 
-**Pendientes encontrados (no corregidos)**
-- [ ] `archivos.php`: cualquiera puede subir archivos (hasta 15 MB) y quedan accesibles por URL sin sesión. Evaluar URLs firmadas para documentos sensibles (exámenes médicos, etc.).
-- [ ] COPASST: si el trabajador no tiene correo, el OTP se muestra en pantalla (`fallbackOtp`) y `cast_vote_direct` vota sin OTP: quien conozca una cédula del padrón puede votar por esa persona. Los tokens por defecto (`COPASST-<NIT>`) son adivinables.
-- [ ] Revisar `wompi.php` (pagos) y `normatividad-oficial.php`.
+**3c. Pagos, archivos y catálogo normativo (hecho, falta commit y subir)**
+- [x] `wompi.php`: `confirmar_pago` aceptaba el estado `APPROVED` y el NIT que enviaba el navegador: cualquiera podía marcar como pagada (y **desbloquear**) cualquier empresa. Ahora solo cuenta lo que responde la API de Wompi, y el NIT sale de la referencia firmada por el servidor.
+- [x] `wompi.php`: el webhook aceptaba eventos sin firma. Ahora la firma es obligatoria (requiere configurar el *secreto de eventos* en el Super-Admin).
+- [x] Modo SIMULADO (sin llaves de Wompi): ya no activa ni desbloquea cuentas. La pantalla de cuenta bloqueada pide contactar a soporte.
+- [x] `archivos.php`: subir exige sesión y el archivo va siempre a la carpeta de la empresa de la sesión; nombre con 32 caracteres aleatorios.
+- [x] `normatividad-oficial.php`: agregar normas al catálogo central (lo ven todas las empresas) solo Super-Admin; enlaces solo `http(s)`.
+- [x] Probado con PHP 8.2 real: 7 casos de Wompi + 4 de archivos/normas, y se repitieron los 81 anteriores.
+
+**Pendientes (requieren decisión)**
+- [ ] **Votación COPASST/CCL:** la página pública vota solo con la cédula (`cast_vote_direct`) y el token del enlace es predecible (`cop-<NIT>-<año>`). Quien tenga el enlace y conozca cédulas del padrón puede votar por otros. Opciones: OTP por correo/SMS (excluye a quien no tiene correo), token aleatorio por elección, o código personal entregado a cada trabajador.
+- [ ] **Precio en Wompi:** el monto lo calcula el navegador (`montoCop`); un cliente podría pagar menos. Calcular el precio en el servidor.
+- [ ] Archivos subidos: siguen siendo públicos para quien tenga la URL (ahora inadivinable). Evaluar URLs firmadas para documentos médicos.
+- [ ] `data-superadmin-config.php` lo escriben `wompi.php` y `admin-master.php` sin bloqueo compartido.
 - [ ] Los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos (ya existía).
 
 ### 4. Mejoras estructurales (después)

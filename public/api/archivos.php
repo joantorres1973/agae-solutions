@@ -32,7 +32,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id, X-Auth-Token, X-Admin-Token');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -61,7 +61,16 @@ if (!is_array($cuerpo)) {
     responder(400, ['ok' => false, 'error' => 'Cuerpo JSON inválido']);
 }
 
-$tenantId = normalizarTenant((string) ($cuerpo['tenantId'] ?? ($_GET['tenant'] ?? 'general')));
+// SEGURIDAD: antes cualquiera en internet podía subir archivos (hasta 15 MB) a la carpeta de cualquier empresa.
+// Ahora se exige sesión y el archivo va SIEMPRE a la carpeta de la empresa de la sesión.
+define('AGAE_MODULOS_LIB', true);
+require_once __DIR__ . '/lib-modulos.php';
+$ctx = moduloContextoAcceso();
+moduloExigirSesion($ctx);
+$tenantSolicitado = normalizarTenant((string) ($cuerpo['tenantId'] ?? ($_GET['tenant'] ?? 'general')));
+$tenantId = ($ctx['admin'] || moduloTenantPermitido($ctx, $tenantSolicitado))
+    ? $tenantSolicitado
+    : normalizarTenant(moduloTenantPrincipal($ctx, 'general'));
 $nombreOriginal = basename((string) ($cuerpo['fileName'] ?? 'evidencia'));
 $dataUrl = (string) ($cuerpo['dataUrl'] ?? '');
 
@@ -102,7 +111,8 @@ if (!isset($mimesPermitidos[$mimeReal])) {
 $ext = $mimesPermitidos[$mimeReal];
 $baseLimpio = preg_replace('/[^a-zA-Z0-9_-]/', '_', pathinfo($nombreOriginal, PATHINFO_FILENAME)) ?? 'soporte';
 $baseLimpio = substr($baseLimpio, 0, 50);
-$nombreFinal = $baseLimpio . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+// Parte aleatoria larga: la URL del archivo es su única protección de lectura, no debe poder adivinarse
+$nombreFinal = $baseLimpio . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(16)) . '.' . $ext;
 
 $raizUploads = dirname(__DIR__) . '/uploads';
 if (!is_dir($raizUploads)) {

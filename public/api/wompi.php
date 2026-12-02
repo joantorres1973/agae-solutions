@@ -124,9 +124,47 @@ function verificarTokenAdminWompi(): bool
     $json = base64_decode(strtr($b64, '-_', '+/'), true);
     if ($json === false) return false;
     $payload = json_decode($json, true);
-    if (!is_array($payload) || ($payload['rol'] ?? '') !== 'superadmin') return false;
+    // Los tokens de Super-Admin no llevan `typ` (los de sesión de cliente y los de enlace sí)
+    if (!is_array($payload) || ($payload['rol'] ?? '') !== 'superadmin' || isset($payload['typ'])) return false;
     if (!empty($payload['exp']) && time() > (int) $payload['exp']) return false;
     return true;
+}
+
+/**
+ * Consulta una transacción directamente en la API de Wompi. Es la ÚNICA fuente válida para dar un pago
+ * por aprobado (el navegador puede enviar cualquier estado). Devuelve `data` de Wompi o null.
+ */
+function consultarTransaccionWompi(array $w, string $transactionId): ?array
+{
+    if ($transactionId === '' || !$w['tieneLlavesReales']) return null;
+    $baseUrl = ($w['modo'] === 'PRODUCCION' || str_starts_with($w['publicKey'], 'pub_prod_'))
+        ? 'https://production.wompi.co/v1/transactions/'
+        : 'https://sandbox.wompi.co/v1/transactions/';
+    $ctx = stream_context_create([
+        'http' => [
+            'method' => 'GET',
+            'timeout' => 10,
+            'ignore_errors' => true,
+            'header' => "Accept: application/json\r\n"
+        ]
+    ]);
+    $respRaw = @file_get_contents($baseUrl . rawurlencode($transactionId), false, $ctx);
+    if ($respRaw === false) return null;
+    $respJson = json_decode($respRaw, true);
+    return is_array($respJson['data'] ?? null) ? $respJson['data'] : null;
+}
+
+/**
+ * NIT de una referencia generada por ESTE servidor (AGAE-<nit>-<fecha>-<sufijo>). Wompi solo acepta la
+ * referencia con la firma de integridad que calcula el servidor, así que una transacción APROBADA por Wompi
+ * con esta referencia es confiable. El NIT nunca se toma del navegador ni de customer_data.
+ */
+function nitDeReferenciaWompi(string $reference): string
+{
+    if (preg_match('/^AGAE-([A-Za-z0-9]+)-\d{14}-[A-F0-9]{6}$/', $reference, $m) && $m[1] !== 'SINNIT') {
+        return normalizarNitWompi($m[1]);
+    }
+    return '';
 }
 
 function leerConfigSuperAdminWompi(): array
@@ -425,80 +463,86 @@ if ($accion === 'crear_transaccion' && $metodo === 'POST') {
 // 3. CONFIRMAR / VERIFICAR TRANSACCIÓN WOMPI Y DESBLOQUEAR / ACTIVAR CUENTA
 // ============================================================================
 if ($accion === 'confirmar_pago' && $metodo === 'POST') {
+    // SEGURIDAD: antes el estado "APPROVED" y el NIT venían del navegador, así que cualquiera podía marcar
+    // como pagada (y desbloquear) cualquier empresa. Ahora solo cuenta lo que responde la API de Wompi.
     $entrada = obtenerEntradaJsonWompi();
     $reference = trim((string) ($entrada['reference'] ?? ''));
     $transactionId = trim((string) ($entrada['transactionId'] ?? ''));
-    $nitRaw = trim((string) ($entrada['nit'] ?? ''));
-    $metodoPago = strtoupper(trim((string) ($entrada['paymentMethod'] ?? 'WOMPI')));
-    $statusRecibido = strtoupper(trim((string) ($entrada['status'] ?? 'APPROVED')));
 
     $cfg = leerConfigSuperAdminWompi();
     $w = obtenerConfigWompiActual($cfg);
     if (!is_array($cfg['transaccionesWompi'] ?? null)) {
         $cfg['transaccionesWompi'] = [];
     }
+    $txGuardada = $reference !== '' ? ($cfg['transaccionesWompi'][$reference] ?? null) : null;
 
-    $txGuardada = $cfg['transaccionesWompi'][$reference] ?? null;
-    $nitKey = normalizarNitWompi($nitRaw ?: (string) ($txGuardada['nit'] ?? ''));
-
-    // Si viene un transactionId real de Wompi y estamos en SANDBOX o PRODUCCION, consultar API de Wompi para validar
-    $statusFinal = $statusRecibido;
-    $datosApiWompi = null;
-
-    if ($transactionId !== '' && !str_starts_with($transactionId, 'SIM-') && $w['tieneLlavesReales']) {
-        $baseUrl = ($w['modo'] === 'PRODUCCION' || str_starts_with($w['publicKey'], 'pub_prod_'))
-            ? 'https://production.wompi.co/v1/transactions/'
-            : 'https://sandbox.wompi.co/v1/transactions/';
-
-        $ctx = stream_context_create([
-            'http' => [
-                'method' => 'GET',
-                'timeout' => 10,
-                'ignore_errors' => true,
-                'header' => "Accept: application/json\r\n"
-            ]
-        ]);
-        $respRaw = @file_get_contents($baseUrl . urlencode($transactionId), false, $ctx);
-        if ($respRaw !== false) {
-            $respJson = json_decode($respRaw, true);
-            if (is_array($respJson['data'] ?? null)) {
-                $datosApiWompi = $respJson['data'];
-                $statusFinal = strtoupper((string) ($datosApiWompi['status'] ?? $statusFinal));
-                $metodoPago = strtoupper((string) ($datosApiWompi['payment_method_type'] ?? $metodoPago));
-                if ($reference === '' && !empty($datosApiWompi['reference'])) {
-                    $reference = (string) $datosApiWompi['reference'];
-                    $txGuardada = $cfg['transaccionesWompi'][$reference] ?? null;
-                }
-            }
+    // Modo SIMULADO (sin llaves reales): no hay pago real, así que NO se activa ni desbloquea ninguna cuenta.
+    if (!$w['tieneLlavesReales'] || $w['modo'] === 'SIMULADO') {
+        if (is_array($txGuardada)) {
+            $cfg['transaccionesWompi'][$reference] = array_merge($txGuardada, [
+                'status' => 'SIMULADO',
+                'updatedAt' => date('c')
+            ]);
+            guardarConfigSuperAdminWompi($cfg);
         }
+        responderWompi(200, [
+            'ok' => false,
+            'simulado' => true,
+            'status' => 'SIMULADO',
+            'reference' => $reference,
+            'transactionId' => $transactionId,
+            'cuentaActivadaYAlDia' => false,
+            'mensaje' => 'La pasarela Wompi está en modo simulado: no se procesó ningún cobro real ni se modificó el estado de pago de la cuenta.'
+        ]);
     }
 
-    if ($nitKey === '' && $reference !== '' && preg_match('/^AGAE-([A-Za-z0-9]+)-/', $reference, $m)) {
-        $nitKey = normalizarNitWompi($m[1]);
+    $datosApiWompi = consultarTransaccionWompi($w, $transactionId);
+    if ($datosApiWompi === null) {
+        responderWompi(202, [
+            'ok' => false,
+            'status' => 'PENDING',
+            'reference' => $reference,
+            'transactionId' => $transactionId,
+            'cuentaActivadaYAlDia' => false,
+            'mensaje' => 'No fue posible verificar el pago con Wompi en este momento. Si el cobro fue exitoso, la cuenta se activará automáticamente al recibir la confirmación de Wompi.'
+        ]);
     }
 
-    $montoCop = (int) ($txGuardada['amountCop'] ?? ($entrada['montoCop'] ?? 0));
-    if ($datosApiWompi && isset($datosApiWompi['amount_in_cents'])) {
-        $montoCop = (int) round(((int) $datosApiWompi['amount_in_cents']) / 100);
-    }
+    $statusFinal = strtoupper((string) ($datosApiWompi['status'] ?? 'PENDING'));
+    $referenciaWompi = (string) ($datosApiWompi['reference'] ?? '');
+    $metodoPago = strtoupper((string) ($datosApiWompi['payment_method_type'] ?? 'WOMPI'));
+    $montoCop = (int) round(((int) ($datosApiWompi['amount_in_cents'] ?? 0)) / 100);
+    $monedaOk = strtoupper((string) ($datosApiWompi['currency'] ?? '')) === 'COP';
+    $txGuardada = $cfg['transaccionesWompi'][$referenciaWompi] ?? null;
+    $nitKey = nitDeReferenciaWompi($referenciaWompi);
 
-    if ($reference === '') {
-        $reference = 'AGAE-' . ($nitKey ?: 'PAG') . '-' . date('YmdHis');
+    // La referencia de Wompi debe ser una generada por este servidor y coincidir con la que se confirma
+    if ($nitKey === '' || ($reference !== '' && $reference !== $referenciaWompi) || !$monedaOk) {
+        responderWompi(400, [
+            'ok' => false,
+            'status' => 'RECHAZADO',
+            'reference' => $reference,
+            'transactionId' => $transactionId,
+            'cuentaActivadaYAlDia' => false,
+            'mensaje' => 'La transacción no corresponde a un pago generado por AGAE Integral 360+.'
+        ]);
+    }
+    // Si el pago es menor al monto con el que se creó la transacción, no se acepta
+    if (is_array($txGuardada) && $montoCop < (int) ($txGuardada['amountCop'] ?? 0)) {
+        $statusFinal = 'MONTO_INSUFICIENTE';
     }
 
     $txActualizada = array_merge($txGuardada ?? [], [
-        'reference' => $reference,
-        'transactionId' => $transactionId !== '' ? $transactionId : ('WOMPI-' . date('YmdHis')),
+        'reference' => $referenciaWompi,
+        'transactionId' => (string) ($datosApiWompi['id'] ?? $transactionId),
         'nit' => $nitKey,
-        'empresa' => (string) ($txGuardada['empresa'] ?? ($entrada['empresa'] ?? '')),
-        'email' => (string) ($txGuardada['email'] ?? ($entrada['email'] ?? '')),
         'amountCop' => $montoCop,
         'paymentMethod' => $metodoPago,
         'status' => $statusFinal,
+        'verificadoConWompi' => true,
         'updatedAt' => date('c')
     ]);
-
-    $cfg['transaccionesWompi'][$reference] = $txActualizada;
+    $cfg['transaccionesWompi'][$referenciaWompi] = $txActualizada;
 
     if ($statusFinal === 'APPROVED') {
         activarCuentaPorPagoExitoso($nitKey, $cfg, $txActualizada);
@@ -509,7 +553,7 @@ if ($accion === 'confirmar_pago' && $metodo === 'POST') {
     responderWompi(200, [
         'ok' => ($statusFinal === 'APPROVED'),
         'status' => $statusFinal,
-        'reference' => $reference,
+        'reference' => $referenciaWompi,
         'transactionId' => $txActualizada['transactionId'],
         'nitKey' => $nitKey,
         'paymentMethod' => $metodoPago,
@@ -534,8 +578,12 @@ if ($accion === 'webhook' && $metodo === 'POST') {
         responderWompi(400, ['ok' => false, 'error' => 'Payload de evento Wompi inválido.']);
     }
 
-    // Validar firma del evento (checksum) si el comercio ya configuró eventsSecret
-    if ($w['eventsSecret'] !== '' && isset($evento['signature']['properties'], $evento['signature']['checksum'])) {
+    // SEGURIDAD: la firma del evento es OBLIGATORIA. Antes, si faltaba la firma o no había eventsSecret,
+    // se aceptaba cualquier evento falso "APPROVED" y se activaba/desbloqueaba la cuenta.
+    if ($w['eventsSecret'] === '' || !isset($evento['signature']['properties'], $evento['signature']['checksum'])) {
+        responderWompi(401, ['ok' => false, 'error' => 'Evento Webhook sin firma o sin secreto de eventos configurado.']);
+    }
+    {
         $propiedades = (array) $evento['signature']['properties'];
         $concatenado = '';
         foreach ($propiedades as $prop) {
@@ -569,9 +617,10 @@ if ($accion === 'webhook' && $metodo === 'POST') {
     }
 
     $txGuardada = $cfg['transaccionesWompi'][$reference] ?? [];
-    $nitKey = normalizarNitWompi((string) ($txGuardada['nit'] ?? ($txData['customer_data']['legal_id'] ?? '')));
-    if ($nitKey === '' && $reference !== '' && preg_match('/^AGAE-([A-Za-z0-9]+)-/', $reference, $m)) {
-        $nitKey = normalizarNitWompi($m[1]);
+    $nitKey = nitDeReferenciaWompi($reference);
+    if (strtoupper((string) ($txData['currency'] ?? 'COP')) !== 'COP'
+        || (!empty($txGuardada['amountCop']) && $amountCop < (int) $txGuardada['amountCop'])) {
+        $status = 'MONTO_INSUFICIENTE';
     }
 
     $txActualizada = array_merge($txGuardada, [

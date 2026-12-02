@@ -352,11 +352,12 @@ export async function confirmWompiPaymentOnServer(params: {
   cuentaActivadaYAlDia: boolean;
   mensaje: string;
 }> {
-  // Actualizar también en localStorage por si está en entorno local
-  if (typeof window !== 'undefined') {
+  // Copia local del resultado: SOLO se marca AL_DIA si el servidor verificó el pago con Wompi
+  const recordLocally = (status: string, verified: boolean) => {
+    if (typeof window === 'undefined') return;
     try {
       const nitClean = (params.nit || '').replace(/^admin\./i, '').split('-')[0].replace(/[^0-9]/g, '').slice(0, 9);
-      if (params.status === 'APPROVED' && nitClean) {
+      if (verified && nitClean) {
         const payRaw = localStorage.getItem('agae_superadmin_payment_control_v1');
         const payMap = payRaw ? JSON.parse(payRaw) : {};
         const todayStr = new Date().toISOString().slice(0, 10);
@@ -380,13 +381,13 @@ export async function confirmWompiPaymentOnServer(params: {
         amountInCents: params.montoCop * 100,
         currency: 'COP',
         paymentMethod: params.paymentMethod,
-        status: params.status,
+        status,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       });
       localStorage.setItem(LOCAL_WOMPI_TX_KEY, JSON.stringify(txList.slice(0, 100)));
     } catch {}
-  }
+  };
 
   try {
     const res = await fetch('/api/wompi.php?accion=confirmar_pago', {
@@ -394,9 +395,10 @@ export async function confirmWompiPaymentOnServer(params: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data) {
+    const data = await res.json().catch(() => null);
+    if (data) {
+      recordLocally(String(data.status || params.status), Boolean(data.cuentaActivadaYAlDia));
+      {
         return {
           ok: Boolean(data.ok),
           status: String(data.status || params.status),
@@ -409,16 +411,15 @@ export async function confirmWompiPaymentOnServer(params: {
     }
   } catch {}
 
+  // Sin respuesta del servidor el pago NO se da por aprobado (se confirmará con el webhook de Wompi)
+  recordLocally('PENDING', false);
   return {
-    ok: params.status === 'APPROVED',
-    status: params.status,
+    ok: false,
+    status: 'PENDING',
     reference: params.reference,
     transactionId: params.transactionId,
-    cuentaActivadaYAlDia: params.status === 'APPROVED',
-    mensaje:
-      params.status === 'APPROVED'
-        ? 'Pago aprobado exitosamente con Wompi. Tu cuenta empresarial está AL DÍA y activa.'
-        : `Estado de la transacción: ${params.status}`
+    cuentaActivadaYAlDia: false,
+    mensaje: 'No fue posible confirmar el pago con el servidor. Si el cobro fue exitoso, la cuenta se activará automáticamente al recibir la confirmación de Wompi.'
   };
 }
 

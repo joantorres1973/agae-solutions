@@ -46,7 +46,7 @@ export async function uploadEvidenceToServerIfAvailable(
   try {
     const res = await fetch(`${FILES_API}?tenant=${encodeURIComponent(tenantId)}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ fileName, dataUrl, tenantId })
     });
     if (res.ok) {
