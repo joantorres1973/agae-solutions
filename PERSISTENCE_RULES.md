@@ -24,3 +24,7 @@
    - `addWorker` y `bulkAddWorkers` deben invocar `persistWorkersImmediately(...)` fuera del updater `setWorkers(prev => ...)`.
    - El servidor (`public/api/estado-empresa.php`) ignora cualquier payload `workers: []` si la empresa ya tiene trabajadores guardados, salvo que se envíe explícitamente `allowEmptyWorkers: true` desde `purgeWorkers()`.
    - El desbloqueo de `isCloudHydrationInFlight` en `.finally(...)` debe esperar al menos `750ms` (> debounce máximo de `600ms`).
+6. **Prohibición de `resetToCleanClientEnvironment` destructivo en relogueo:**
+   - `resetToCleanClientEnvironment` **nunca** debe llamar `pushTenantCloudState` salvo cuando `options?.syncToCloud === true` (caracterización explícita del usuario).
+   - Al iniciar o reiniciar sesión (`useEffect` de `user`), si no existe `tenantDb` en `localStorage`, **no** se debe inicializar entorno limpio ni mostrar el toast de entorno limpio hasta confirmar que `fetchTenantCloudState(tenantKey)` devolvió `null` desde el servidor.
+   - El `useEffect` de cambio de usuario debe depender únicamente de `[user?.usuario, user?.nit]` (nunca de `resetToCleanClientEnvironment` ni `characterization`).

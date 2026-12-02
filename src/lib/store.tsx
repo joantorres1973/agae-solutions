@@ -458,7 +458,12 @@ interface AppContextType {
   applyCharacterizationToPlatform: (selectedModules: ModuleType[], customChar?: CompanyCharacterization) => void;
   isCleanClientEnvironment: boolean;
   setIsCleanClientEnvironment: (isClean: boolean) => void;
-  resetToCleanClientEnvironment: (customChar?: Partial<CompanyCharacterization>, modules?: ModuleType[], portalUser?: any) => void;
+  resetToCleanClientEnvironment: (
+    customChar?: Partial<CompanyCharacterization>,
+    modules?: ModuleType[],
+    portalUser?: any,
+    options?: { syncToCloud?: boolean; silent?: boolean }
+  ) => void;
   loadDemoEnvironment: () => void;
   addValidationDecision: (decision: Omit<ValidationDecision, 'id' | 'timestamp'>) => void;
   loadCharacterizationArchetype: (archetypeId: string) => void;
@@ -4857,7 +4862,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isCloudHydrationInFlight.current = true;
     fetchTenantCloudState(tenantKey)
       .then(cloudState => {
-        if (!cloudState) return;
+        if (!cloudState) {
+          const hasLocalTenant = Boolean(loadTenantDatabase(tenantKey) || loadTenantCharacterization(tenantKey));
+          if (!hasLocalTenant) {
+            resetToCleanClientEnvironment(undefined, ['SST'], user, { syncToCloud: false, silent: false });
+          }
+          return;
+        }
         // Verificar que el estado del servidor corresponda estrictamente a este NIT
         const cloudNitKey = normalizeNitKey(
           cloudState.organization?.nit || cloudState.characterization?.identification?.nit
@@ -5288,7 +5299,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resetToCleanClientEnvironment = useCallback((
     customChar?: Partial<CompanyCharacterization>,
     modules?: ModuleType[],
-    portalUser?: any
+    portalUser?: any,
+    options?: { syncToCloud?: boolean; silent?: boolean }
   ) => {
     // 0. Purgar cualquier residuo en localStorage que mencione Logística Andina o sesiones de otra empresa
     if (typeof window !== 'undefined') {
@@ -6001,7 +6013,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           };
           saveTenantDatabase(tenantKey, cleanPayload);
-          if (!existingTenantDb) {
+          if (!existingTenantDb && options?.syncToCloud) {
             pushTenantCloudState(cleanPayload, tenantKey).catch(() => { });
           }
         }
@@ -6014,10 +6026,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    showNotification(
-      `✓ Entorno limpio configurado exitosamente para "${companyName}" (${computedStandards} estándares Res. 0312).`,
-      'success'
-    );
+    if (!options?.silent) {
+      showNotification(
+        `✓ Entorno limpio configurado exitosamente para "${companyName}" (${computedStandards} estándares Res. 0312).`,
+        'success'
+      );
+    }
   }, [characterization, showNotification]);
 
   // Cargar conjunto de datos demo de ejemplo para pruebas y previsualización
@@ -6092,7 +6106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
 
     // 2. Ejecutar reinicio a entorno limpio con las variables de la empresa caracterizada
-    resetToCleanClientEnvironment(targetChar, selectedModules, user);
+    resetToCleanClientEnvironment(targetChar, selectedModules, user, { syncToCloud: true });
   };
 
   const lastProcessedSessionUserRef = useRef<string | null>(null);
@@ -6176,12 +6190,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const tenantDb = userNitKey ? loadTenantDatabase(userNitKey) : null;
       const tenantChar = userNitKey ? loadTenantCharacterization(userNitKey) : null;
 
-      // 1. Inicializar entorno 100% limpio con la caracterización propia de ESTA empresa
-      resetToCleanClientEnvironment(
-        tenantChar || undefined,
-        tenantDb?.activeModules || ['SST'],
-        user
-      );
+      // 1. Solo inicializar entorno limpio localmente si ya existe caché local de esta empresa;
+      // si no existe en localStorage, esperar a que fetchTenantCloudState restaure desde la nube (sin sobrescribir).
+      if (tenantDb || tenantChar) {
+        resetToCleanClientEnvironment(
+          tenantChar || undefined,
+          tenantDb?.activeModules || ['SST'],
+          user,
+          { syncToCloud: false, silent: true }
+        );
+      }
 
       // 2. Si esta empresa ya tenía registros propios en su base de datos aislada, restaurarlos
       if (tenantDb) {
@@ -6251,7 +6269,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
-  }, [user, resetToCleanClientEnvironment]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.usuario, user?.nit]);
 
   // Sincronización reactiva en entorno limpio: sugerir riesgos según áreas definidas, procesos y actividad económica y mantener 0 reportes/químicos/higiene demo
   useEffect(() => {
