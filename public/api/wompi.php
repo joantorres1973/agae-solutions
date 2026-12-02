@@ -187,14 +187,29 @@ function leerConfigSuperAdminWompi(): array
     ];
 }
 
+if (!defined('AGAE_AUTH_LIB')) {
+    define('AGAE_AUTH_LIB', true);
+}
+require_once __DIR__ . '/lib-auth-sesion.php'; // superAdminConfigBloquear / superAdminConfigGuardarSeguro
+
 function guardarConfigSuperAdminWompi(array $config): void
 {
+    if (function_exists('superAdminConfigGuardarSeguro')) {
+        superAdminConfigGuardarSeguro($config);
+        return;
+    }
     $ruta = __DIR__ . '/data-superadmin-config.php';
-    $config['updatedAt'] = date('c');
-    @file_put_contents(
-        $ruta,
-        "<?php http_response_code(404); exit; ?>\n" . json_encode($config, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
-    );
+    $lockPath = __DIR__ . '/data-superadmin-config.lock';
+    $fh = @fopen($lockPath, 'c+');
+    if ($fh !== false) @flock($fh, LOCK_EX);
+    try {
+        $config['updatedAt'] = date('c');
+        $contenido = "<?php http_response_code(404); exit; ?>\n" .
+            json_encode($config, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+        @file_put_contents($ruta, $contenido);
+    } finally {
+        if ($fh !== false) { @flock($fh, LOCK_UN); @fclose($fh); }
+    }
 }
 
 function leerUsuariosClientesWompi(): array
@@ -353,6 +368,7 @@ if ($accion === 'config_publica') {
 // ============================================================================
 if ($accion === 'crear_transaccion' && $metodo === 'POST') {
     $entrada = obtenerEntradaJsonWompi();
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = leerConfigSuperAdminWompi();
     $w = obtenerConfigWompiActual($cfg);
 
@@ -497,6 +513,7 @@ if ($accion === 'confirmar_pago' && $metodo === 'POST') {
     $reference = trim((string) ($entrada['reference'] ?? ''));
     $transactionId = trim((string) ($entrada['transactionId'] ?? ''));
 
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = leerConfigSuperAdminWompi();
     $w = obtenerConfigWompiActual($cfg);
     if (!is_array($cfg['transaccionesWompi'] ?? null)) {
@@ -598,6 +615,7 @@ if ($accion === 'confirmar_pago' && $metodo === 'POST') {
 // ============================================================================
 if ($accion === 'webhook' && $metodo === 'POST') {
     $evento = obtenerEntradaJsonWompi();
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = leerConfigSuperAdminWompi();
     $w = obtenerConfigWompiActual($cfg);
 
@@ -712,6 +730,7 @@ if ($accion === 'obtener_config_admin') {
 
 if ($accion === 'guardar_config_admin' && $metodo === 'POST') {
     $entrada = obtenerEntradaJsonWompi();
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = leerConfigSuperAdminWompi();
     $actual = obtenerConfigWompiActual($cfg);
 

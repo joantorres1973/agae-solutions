@@ -356,6 +356,7 @@ function guardarActualizarUsuarioCliente(
 
     $rutaAdminCfg = __DIR__ . '/data-superadmin-config.php';
     if (is_file($rutaAdminCfg)) {
+        superAdminConfigBloquear();
         $cfg = leerConfigAdminCorreo();
         if (!empty($cfg)) {
             $mod = false;
@@ -376,10 +377,7 @@ function guardarActualizarUsuarioCliente(
                 }
             }
             if ($mod) {
-                @file_put_contents(
-                    $rutaAdminCfg,
-                    "<?php http_response_code(404); exit; ?>\n" . json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
-                );
+                superAdminConfigGuardarSeguro($cfg);
             }
         }
     }

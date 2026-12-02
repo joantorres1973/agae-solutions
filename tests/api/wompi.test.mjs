@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const API = fileURLToPath(new URL('../../public/api', import.meta.url));
 const php = new PHP(await loadNodeRuntime('8.2', { emscriptenOptions: { processId: 1 } }));
 php.mkdir('/www/api');
-for (const f of ['wompi.php', 'lib-precios.php']) php.writeFile(`/www/api/${f}`, fs.readFileSync(`${API}/${f}`, 'utf8'));
+for (const f of ['wompi.php', 'lib-precios.php', 'lib-auth-sesion.php']) php.writeFile(`/www/api/${f}`, fs.readFileSync(`${API}/${f}`, 'utf8'));
 
 let fallos = 0;
 const check = (n, c, extra = '') => { console.log(`${c ? 'OK  ' : 'FAIL'} ${n}${!c ? '  → ' + String(extra).slice(0, 300) : ''}`); if (!c) fallos++; };

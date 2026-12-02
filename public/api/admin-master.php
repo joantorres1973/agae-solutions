@@ -224,14 +224,29 @@ function obtenerCredencialesAdmin(): array
     return $inicial;
 }
 
+if (!defined('AGAE_AUTH_LIB')) {
+    define('AGAE_AUTH_LIB', true);
+}
+require_once __DIR__ . '/lib-auth-sesion.php'; // superAdminConfigBloquear / superAdminConfigGuardarSeguro
+
 function guardarCredencialesAdmin(array $config): void
 {
+    if (function_exists('superAdminConfigGuardarSeguro')) {
+        superAdminConfigGuardarSeguro($config);
+        return;
+    }
     $ruta = __DIR__ . '/data-superadmin-config.php';
-    $config['updatedAt'] = date('c');
-    @file_put_contents(
-        $ruta,
-        "<?php http_response_code(404); exit; ?>\n" . json_encode($config, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
-    );
+    $lockPath = __DIR__ . '/data-superadmin-config.lock';
+    $fh = @fopen($lockPath, 'c+');
+    if ($fh !== false) @flock($fh, LOCK_EX);
+    try {
+        $config['updatedAt'] = date('c');
+        $contenido = "<?php http_response_code(404); exit; ?>\n" .
+            json_encode($config, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+        @file_put_contents($ruta, $contenido);
+    } finally {
+        if ($fh !== false) { @flock($fh, LOCK_UN); @fclose($fh); }
+    }
 }
 
 function leerUsuariosClientes(): array
@@ -378,6 +393,7 @@ function evaluarPlazoCincoDiasHabiles(string $fechaInicioStr, int $limiteDiasHab
  */
 function sincronizarBloqueosAutomaticosPorPago(): array
 {
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = obtenerCredencialesAdmin();
     if (!is_array($cfg['empresasBloqueadas'] ?? null)) $cfg['empresasBloqueadas'] = [];
     if (!is_array($cfg['controlPagos'] ?? null)) $cfg['controlPagos'] = [];
@@ -506,6 +522,8 @@ function sincronizarBloqueosAutomaticosPorPago(): array
     if ($modCfg) {
         guardarCredencialesAdmin($cfg);
     }
+    // Se llama al listar empresas: soltar el bloqueo ya, no al final del listado
+    superAdminConfigLiberar();
     return $cfg;
 }
 
@@ -792,6 +810,7 @@ if (($accion === 'cambiar_estado_empresa' || $accion === 'configurar_pago_empres
     $nitKey = normalizarNitBase($nitRaw);
     $usuarioTarget = strtolower(trim((string) ($entrada['usuario'] ?? '')));
 
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = obtenerCredencialesAdmin();
     if (!is_array($cfg['empresasBloqueadas'] ?? null)) $cfg['empresasBloqueadas'] = [];
     if (!is_array($cfg['controlPagos'] ?? null)) $cfg['controlPagos'] = [];
@@ -990,6 +1009,7 @@ if ($accion === 'eliminar_empresa' && $metodo === 'POST') {
     }
 
     // Registrar baja en data-superadmin-config.php para cerrar cualquier sesión activa y limpiar el navegador
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = obtenerCredencialesAdmin();
     if (!is_array($cfg['cuentasEliminadas'] ?? null)) $cfg['cuentasEliminadas'] = [];
     if (!is_array($cfg['correosEliminados'] ?? null)) $cfg['correosEliminados'] = [];
@@ -1312,6 +1332,7 @@ if ($accion === 'purgar_todo_sistema' && $metodo === 'POST') {
     }
 
     // 5. Actualizar systemResetEpoch para que todos los navegadores purguen su localStorage automáticamente
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = obtenerCredencialesAdmin();
     $nuevoEpoch = 'agae-clean-' . date('Ymd-His') . '-' . substr(bin2hex(random_bytes(3)), 0, 6);
     $cfg['systemResetEpoch'] = $nuevoEpoch;
@@ -1334,6 +1355,7 @@ if ($accion === 'cambiar_clave_admin' && $metodo === 'POST') {
     if (strlen($nuevaClave) < 8) {
         responder(422, ['ok' => false, 'error' => 'La nueva contraseña debe tener al menos 8 caracteres.']);
     }
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = obtenerCredencialesAdmin();
     $cfg['claveHash'] = hashearClavePbkdf2($nuevaClave);
     guardarCredencialesAdmin($cfg);
@@ -1355,6 +1377,7 @@ if ($accion === 'habilitar_permisos_correo' && $metodo === 'POST') {
     $nuevaClave = trim((string) ($entrada['nuevaClave'] ?? ''));
     $limpiarTodoRastro = !empty($entrada['limpiarTodoRastro']);
 
+    superAdminConfigBloquear(); // leer → modificar → guardar sin choques
     $cfg = obtenerCredencialesAdmin();
     if (!is_array($cfg['cuentasEliminadas'] ?? null)) $cfg['cuentasEliminadas'] = [];
     if (!is_array($cfg['correosEliminados'] ?? null)) $cfg['correosEliminados'] = [];

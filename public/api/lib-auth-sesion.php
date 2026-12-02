@@ -189,3 +189,77 @@ function tenantEstadoPerteneceASesion(array $estado, array $sesion): bool
     }
     return false;
 }
+
+/**
+ * Bloqueo de `data-superadmin-config.php` para TODA la petición: llamarlo ANTES de leer la configuración
+ * en cualquier acción que la vaya a modificar. Así dos peticiones simultáneas (p. ej. dos pagos Wompi,
+ * o un webhook mientras el Super-Admin edita) no se pisan: la segunda espera y lee lo que guardó la primera.
+ * Se libera solo al terminar la petición (o con superAdminConfigLiberar()).
+ */
+function superAdminConfigBloquear(): void
+{
+    if (!empty($GLOBALS['agaeConfigLockHandle'])) return;
+    $fh = @fopen(__DIR__ . '/data-superadmin-config.lock', 'c+');
+    if ($fh === false) return;
+    @flock($fh, LOCK_EX);
+    $GLOBALS['agaeConfigLockHandle'] = $fh;
+    register_shutdown_function('superAdminConfigLiberar');
+}
+
+function superAdminConfigLiberar(): void
+{
+    $fh = $GLOBALS['agaeConfigLockHandle'] ?? null;
+    if (!$fh) return;
+    @flock($fh, LOCK_UN);
+    @fclose($fh);
+    $GLOBALS['agaeConfigLockHandle'] = null;
+}
+
+/**
+ * Escritura atómica y con bloqueo compartido (flock) para `data-superadmin-config.php`
+ * compartida entre `admin-master.php`, `wompi.php`, `auth.php` y `auth-email.php`.
+ * Si la petición ya tiene el bloqueo (superAdminConfigBloquear), no lo vuelve a pedir.
+ */
+function superAdminConfigGuardarSeguro(array $config): bool
+{
+    $ruta = __DIR__ . '/data-superadmin-config.php';
+    $yaBloqueado = !empty($GLOBALS['agaeConfigLockHandle']);
+    $fh = false;
+    if (!$yaBloqueado) {
+        $fh = @fopen(__DIR__ . '/data-superadmin-config.lock', 'c+');
+        if ($fh !== false) {
+            @flock($fh, LOCK_EX);
+        }
+    }
+
+    try {
+        $enDisco = [];
+        if (is_file($ruta)) {
+            $texto = (string) @file_get_contents($ruta);
+            $pos = strpos($texto, '{');
+            if ($pos !== false) {
+                $decoded = json_decode(substr($texto, $pos), true);
+                if (is_array($decoded)) {
+                    $enDisco = $decoded;
+                }
+            }
+        }
+
+        $fusionado = array_merge($enDisco, $config);
+        $fusionado['updatedAt'] = date('c');
+        $contenido = "<?php http_response_code(404); exit; ?>\n" .
+            json_encode($fusionado, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        $tmp = $ruta . '.tmp.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, $contenido) !== false && @rename($tmp, $ruta)) {
+            return true;
+        }
+        @unlink($tmp);
+        return @file_put_contents($ruta, $contenido) !== false;
+    } finally {
+        if ($fh !== false) {
+            @flock($fh, LOCK_UN);
+            @fclose($fh);
+        }
+    }
+}

@@ -211,6 +211,7 @@ function limpiarBajaSuperAdmin(string $nitBase, string $email): void
 {
     $ruta = __DIR__ . '/data-superadmin-config.php';
     if (!is_file($ruta)) return;
+    superAdminConfigBloquear();
     $cfg = leerConfigSuperAdmin();
     if (empty($cfg)) return;
     $cambio = false;
@@ -233,11 +234,7 @@ function limpiarBajaSuperAdmin(string $nitBase, string $email): void
         }
     }
     if ($cambio) {
-        $cfg['updatedAt'] = date('c');
-        @file_put_contents(
-            $ruta,
-            "<?php http_response_code(404); exit; ?>\n" . json_encode($cfg, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
-        );
+        superAdminConfigGuardarSeguro($cfg);
     }
 }
 

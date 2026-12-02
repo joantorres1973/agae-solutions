@@ -44,6 +44,7 @@
    - Cualquier leer → modificar → escribir va dentro de `conBloqueoTenant()` o entre `adquirirBloqueoTenant()` y `liberarBloqueoTenant()`.
    - No volver a escribir en SQLite de `/tmp`. Fuente de verdad: el archivo por empresa; MySQL es opcional.
    - En el cliente, `pushTenantCloudState` encola los envíos: no hacer `fetch` directo a `estado-empresa.php`.
+   - `data-superadmin-config.php`: llamar `superAdminConfigBloquear()` antes de leerlo en cualquier acción que lo modifique, y guardar solo con `superAdminConfigGuardarSeguro()` (`lib-auth-sesion.php`). Nunca `file_put_contents` directo.
 
 9. **Autenticación de la API (02/12/2026):**
    - Toda llamada a `estado-empresa.php` (salvo `aula_publica`) lleva el token de sesión con `authHeaders()` de `src/lib/auth-token.ts`. El servidor solo acepta la empresa de `tenantClaveDeSesion()` del token.

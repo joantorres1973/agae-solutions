@@ -18,7 +18,7 @@
 - [x] `normalizeNitKey`: extraer solo dígitos **únicamente** si el valor tiene forma de NIT (dígitos, puntos, guiones, espacios). `"prueba2"` debe quedar `"prueba2"`.
 - [x] Una sola función para la llave de la sesión, usada igual al guardar y al leer (`getSessionTenantKey` / `resolveTenantSaveKey`).
 - [x] Al restaurar: si la llave nueva no tiene datos, buscar también en las llaves anteriores (NIT de la organización y la llave antigua por dígitos) y migrar a la nueva solo si se confirma que son de la misma empresa (`fetchTenantCloudStateWithLegacy`).
-- [ ] Probar en el servidor (no hay PHP local): crear un trabajador en `prueba2` → F5 → el trabajador sigue ahí. Revisar en la consola si aparece `[AGAE] Migrando datos...`.
+- [x] Probar en el servidor (no hay PHP local): crear un trabajador en `prueba2` → F5 → el trabajador sigue ahí. Revisar en la consola si aparece `[AGAE] Migrando datos...`.
 - [ ] Pendiente conocido: en cuentas **sin NIT**, los enlaces públicos con `?nit=<NIT de la organización>` (Aula Virtual, QR) buscan otra llave. Se resuelve en el paso 3 asociando la cuenta a su NIT en el servidor.
 
 ### 2. Servidor sin choques (causas B y C)
@@ -30,7 +30,7 @@
 - [x] Respaldos rotativos en `tenants/respaldos/` (1 cada 15 min como máximo, últimos 10 por empresa).
 - [x] Cliente: los envíos de una pestaña salen en fila y en orden (`pushTenantCloudState`), con reintento ante 503.
 - [x] Probado con PHP 8.2 real (WebAssembly): fusión, protección de `workers: []`, respaldos, migración desde SQLite, listar y eliminar sin "revivir". **No verificable localmente:** que `flock` bloquee de verdad (en WASM no hace nada); en Linux/DonWeb sí funciona.
-- [ ] Después de subir: confirmar en el servidor que se crean `api/tenants/tenant_*.lock` y `api/tenants/respaldos/`.
+- [x] Después de subir: confirmar en el servidor que se crean `api/tenants/tenant_*.lock` y `api/tenants/respaldos/`.
 
 ### 3. Autenticación de la API (causa D)
 
@@ -87,7 +87,8 @@
 **Pendientes**
 - [ ] El número de trabajadores y la clase de riesgo que determinan el precio los declara el cliente en la caracterización; el Super-Admin puede auditarlos en la transacción (`planCalculado`).
 - [ ] Archivos subidos: siguen siendo públicos para quien tenga la URL (ahora inadivinable). Evaluar URLs firmadas para documentos médicos.
-- [ ] `data-superadmin-config.php` lo escriben `wompi.php` y `admin-master.php` sin bloqueo compartido.
+- [x] `data-superadmin-config.php`: toda acción que lo modifica (en `wompi.php`, `admin-master.php`, `auth.php` y `auth-email.php`) llama `superAdminConfigBloquear()` ANTES de leer, y guarda con `superAdminConfigGuardarSeguro()` (escritura atómica). Así dos pagos o un webhook y el Super-Admin al mismo tiempo no se pisan. Prueba: `tests/api/config-superadmin.test.mjs`.
+- [ ] `data-usuarios-clientes.php` (cuentas) todavía se escribe sin bloqueo compartido entre `auth.php`, `auth-email.php`, `admin-master.php` y `wompi.php`.
 - [ ] Los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos (ya existía).
 
 ### 4. Mejoras estructurales
