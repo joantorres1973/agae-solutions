@@ -162,7 +162,8 @@ function verificarTokenAdmin(): bool
     $json = base64_decode(strtr($b64, '-_', '+/'), true);
     if ($json === false) return false;
     $payload = json_decode($json, true);
-    if (!is_array($payload) || ($payload['rol'] ?? '') !== 'superadmin') return false;
+    // Los tokens de sesión de clientes ("typ": "sesion") y de enlace nunca son tokens de administrador
+    if (!is_array($payload) || ($payload['rol'] ?? '') !== 'superadmin' || isset($payload['typ'])) return false;
     if (!empty($payload['exp']) && time() > (int) $payload['exp']) return false;
     return true;
 }

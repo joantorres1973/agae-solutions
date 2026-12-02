@@ -31,7 +31,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Credentials: true');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Auth-Token, X-Admin-Token, X-Requested-With');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -77,39 +77,34 @@ function obtenerClaveSecretaToken(): string
     return $nuevoSecreto;
 }
 
+define('AGAE_AUTH_LIB', true);
+require_once __DIR__ . '/lib-auth-sesion.php';
+
+/** Token de SESIÓN (typ "sesion"). Ver lib-auth-sesion.php. */
 function emitirTokenFirmado(array $usuarioPublico): string
 {
-    $payload = [
-        'sub' => $usuarioPublico['usuario'] ?? '',
-        'email' => $usuarioPublico['email'] ?? '',
-        'nit' => $usuarioPublico['nit'] ?? '',
-        'empresa' => $usuarioPublico['empresa'] ?? '',
-        'rol' => $usuarioPublico['rol'] ?? 'cliente',
-        'iat' => time(),
-        'exp' => time() + DURACION_SESION
-    ];
-    $b64 = rtrim(strtr(base64_encode((string) json_encode($payload)), '+/', '-_'), '=');
-    $firma = rtrim(strtr(base64_encode(hash_hmac('sha256', $b64, obtenerClaveSecretaToken(), true)), '+/', '-_'), '=');
-    return $b64 . '.' . $firma;
+    return sesionEmitirToken($usuarioPublico);
 }
 
+/**
+ * Token de ENLACE para crear/restablecer contraseña (emitido por auth-email.php y enviado al correo).
+ * SEGURIDAD: se rechazan los tokens de SESIÓN (tienen `sub` o `typ: sesion`). Antes ambos tipos eran
+ * intercambiables y un token de sesión permitía cambiar la contraseña de la cuenta.
+ */
 function verificarTokenEnlaceClave(string $token): ?array
 {
-    $partes = explode('.', trim($token));
-    if (count($partes) !== 2) return null;
-    [$b64, $firmaRecibida] = $partes;
-    $firmaEsperada = rtrim(strtr(base64_encode(hash_hmac('sha256', $b64, obtenerClaveSecretaToken(), true)), '+/', '-_'), '=');
-    if (!hash_equals($firmaEsperada, $firmaRecibida)) {
-        return null;
-    }
-    $json = base64_decode(strtr($b64, '-_', '+/'), true);
-    if ($json === false) return null;
-    $payload = json_decode($json, true);
-    if (!is_array($payload)) return null;
-    if (!empty($payload['exp']) && time() > (int) $payload['exp']) {
-        return null;
-    }
+    $payload = tokenFirmadoDecodificar($token);
+    if ($payload === null) return null;
+    $tipo = (string) ($payload['typ'] ?? '');
+    if ($tipo !== '' && $tipo !== 'enlace') return null;
+    if (array_key_exists('sub', $payload) || !array_key_exists('usuario', $payload)) return null;
     return $payload;
+}
+
+/** ¿La petición trae un token válido de Super-Administrador? (emitido por admin-master.php) */
+function esPeticionSuperAdmin(): bool
+{
+    return adminPeticionValida();
 }
 
 function validarPoliticaClave(string $clave): ?string
@@ -367,13 +362,20 @@ function guardarUsuarioUnificado(array $datosUsuario): array
         if ($itemNitBase !== '' && $itemNitBase !== $nitBase && isset($nitsBorrados[$itemNitBase]) && $email !== '' && $itemEmail === $email) {
             continue;
         }
-        $esMismoNit = ($nitBase !== '' && $itemNitBase !== '' && $nitBase === $itemNitBase);
+        // Misma cuenta = mismo usuario o mismo correo (y NIT compatible). Antes bastaba el mismo NIT, por lo
+        // que crear un usuario adicional de la empresa REEMPLAZABA la cuenta del administrador principal.
+        $itemUsuario = strtolower(trim((string) ($item['usuario'] ?? '')));
+        $nitCompatible = ($nitBase === '' || $itemNitBase === '' || $nitBase === $itemNitBase);
+        $esMismaCuenta = $nitCompatible && (
+            ($itemUsuario !== '' && $itemUsuario === $usuarioCanonico) ||
+            ($email !== '' && $itemEmail === $email)
+        );
         $esMismoUsuarioSinNit = ($nitBase === '' && $itemNitBase === '' && (
             coincideIdentificadorUsuario($item, $usuarioCanonico) ||
             ($email !== '' && coincideIdentificadorUsuario($item, $email))
         ));
 
-        if ($esMismoNit || $esMismoUsuarioSinNit) {
+        if ($esMismaCuenta || $esMismoUsuarioSinNit) {
             if ($previo === null) {
                 $previo = $item;
             }
@@ -450,8 +452,17 @@ $accion = $_GET['accion'] ?? '';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? '';
 
 if ($accion === 'sesion') {
-    $idConsulta = strtolower(trim((string) ($_GET['usuario'] ?? ($_SESSION['usuario']['usuario'] ?? ''))));
-    $nitConsulta = normalizarNitBase((string) ($_GET['nit'] ?? ($_SESSION['usuario']['nit'] ?? $idConsulta)));
+    // SEGURIDAD: los datos de la cuenta y un token nuevo SOLO se entregan si la petición ya está
+    // autenticada como ESE usuario (token de sesión vigente o cookie de sesión PHP). Antes bastaba
+    // con enviar ?usuario=… para recibir un token válido de cualquier empresa.
+    $sesionToken = sesionVerificarToken();
+    $sesionCookie = is_array($_SESSION['usuario'] ?? null) ? $_SESSION['usuario'] : null;
+    $idAutenticado = $sesionToken !== null
+        ? strtolower(trim((string) $sesionToken['sub']))
+        : strtolower(trim((string) ($sesionCookie['usuario'] ?? '')));
+
+    $idConsulta = strtolower(trim((string) ($_GET['usuario'] ?? ''))) ?: $idAutenticado;
+    $nitConsulta = normalizarNitBase((string) ($_GET['nit'] ?? ($sesionToken['nit'] ?? ($sesionCookie['nit'] ?? $idConsulta))));
 
     $cfgAdmin = leerConfigSuperAdmin();
     $nitsEliminados = is_array($cfgAdmin['cuentasEliminadas'] ?? null) ? $cfgAdmin['cuentasEliminadas'] : [];
@@ -479,7 +490,7 @@ if ($accion === 'sesion') {
         ]);
     }
 
-    if ($idConsulta === '' && !isset($_SESSION['usuario'])) {
+    if ($idConsulta === '') {
         responder(200, ['ok' => false, 'authenticated' => false]);
     }
 
@@ -507,15 +518,26 @@ if ($accion === 'sesion') {
                     'error' => 'Acceso suspendido por Administración AGAE SOLUTIONS. Motivo: ' . ($motivo ?: 'Suspensión administrativa del servicio.')
                 ]);
             }
-            $_SESSION['ultimo'] = time();
-            $pub = publico($u);
-            $_SESSION['usuario'] = $pub;
-            responder(200, ['ok' => true, 'usuario' => $pub, 'token' => emitirTokenFirmado($pub)]);
         }
     }
 
-    $_SESSION = [];
-    @session_destroy();
+    // Cuenta activa: solo se confirma la sesión si la petición está autenticada, y se responde con
+    // la cuenta EXACTA del token/cookie (una empresa puede tener varios usuarios con el mismo NIT).
+    if ($idAutenticado !== '') {
+        foreach (cargarUsuarios() as $u) {
+            if (strtolower(trim((string) ($u['usuario'] ?? ''))) !== $idAutenticado) continue;
+            $uNit = extraerNitUsuario($u);
+            if (!($u['activo'] ?? true) || ($uNit !== '' && (isset($nitsEliminados[$uNit]) || isset($empresasBloqueadas[$uNit])))) {
+                break;
+            }
+            $_SESSION['ultimo'] = time();
+            $pub = publico($u);
+            $_SESSION['usuario'] = $pub;
+            // Token renovado (sesión deslizante de 8 h)
+            responder(200, ['ok' => true, 'authenticated' => true, 'usuario' => $pub, 'token' => emitirTokenFirmado($pub)]);
+        }
+    }
+
     responder(200, ['ok' => false, 'authenticated' => false]);
 }
 
@@ -636,6 +658,46 @@ if ($accion === 'registrar_cliente') {
             'codigo' => $conflicto['codigo'],
             'error' => $conflicto['error']
         ]);
+    }
+
+    // SEGURIDAD: sin autenticación solo se pueden crear cuentas NUEVAS. Antes, enviar el NIT de una
+    // empresa existente con otro correo y otra clave sobrescribía la cuenta (toma de control).
+    // Modificar una cuenta existente o crear usuarios adicionales de una empresa requiere la sesión de
+    // esa misma empresa (o del mismo usuario) o un token de Super-Administrador.
+    $nitSolicitado = normalizarNitBase($nit !== '' ? $nit : $usuario);
+    $usuarioSolicitado = $usuario !== '' ? $usuario : $email;
+    $cfgRegistro = leerConfigSuperAdmin();
+    $nitsBorradosRegistro = is_array($cfgRegistro['cuentasEliminadas'] ?? null) ? $cfgRegistro['cuentasEliminadas'] : [];
+    $cuentaExistente = false;
+    foreach (cargarUsuarios() as $item) {
+        $itemNit = extraerNitUsuario($item);
+        if ($itemNit !== '' && isset($nitsBorradosRegistro[$itemNit])) continue; // empresa dada de baja
+        $itemUsuario = strtolower(trim((string) ($item['usuario'] ?? '')));
+        $itemEmail = strtolower(trim((string) ($item['email'] ?? '')));
+        if (
+            ($nitSolicitado !== '' && $itemNit === $nitSolicitado) ||
+            ($usuarioSolicitado !== '' && $itemUsuario === $usuarioSolicitado) ||
+            ($email !== '' && $itemEmail === $email)
+        ) {
+            $cuentaExistente = true;
+            break;
+        }
+    }
+    if ($cuentaExistente && !esPeticionSuperAdmin()) {
+        $sesionRegistro = sesionVerificarToken();
+        $sesionNit = $sesionRegistro !== null ? normalizarNitBase((string) ($sesionRegistro['nit'] ?? '')) : '';
+        $sesionSub = $sesionRegistro !== null ? strtolower(trim((string) $sesionRegistro['sub'])) : '';
+        $autorizado = $sesionRegistro !== null && (
+            ($nitSolicitado !== '' && $sesionNit === $nitSolicitado) ||
+            ($nitSolicitado === '' && $sesionSub !== '' && ($sesionSub === $usuarioSolicitado || $sesionSub === $email))
+        );
+        if (!$autorizado) {
+            responder(409, [
+                'ok' => false,
+                'codigo' => 'CUENTA_EXISTENTE',
+                'error' => 'Esta empresa o usuario ya tiene una cuenta registrada. Inicia sesión o usa "¿Olvidaste tu contraseña?" para recuperar el acceso.'
+            ]);
+        }
     }
 
     $guardado = guardarUsuarioUnificado([

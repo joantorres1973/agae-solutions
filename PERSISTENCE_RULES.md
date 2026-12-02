@@ -38,3 +38,9 @@
    - Cualquier leer → modificar → escribir va dentro de `conBloqueoTenant()` o entre `adquirirBloqueoTenant()` y `liberarBloqueoTenant()`.
    - No volver a escribir en SQLite de `/tmp`. Fuente de verdad: el archivo por empresa; MySQL es opcional.
    - En el cliente, `pushTenantCloudState` encola los envíos: no hacer `fetch` directo a `estado-empresa.php`.
+
+9. **Autenticación de la API (02/12/2026):**
+   - Toda llamada a `estado-empresa.php` (salvo `aula_publica`) lleva el token de sesión con `authHeaders()` de `src/lib/auth-token.ts`. El servidor solo acepta la empresa de `tenantClaveDeSesion()` del token.
+   - Un 401 llama `notifyAuthExpired()`: **nunca** tratar 401/403/error de red como "empresa vacía" (no reiniciar el entorno ni subir datos vacíos). Usar `status` de `fetchTenantCloudStateResult`.
+   - Páginas públicas (Aula Virtual, QR) usan `fetchPublicAulaState` u otras acciones públicas mínimas, nunca el estado completo.
+   - Tipos de token: `sesion` (login), `enlace` (crear/restablecer clave), Super-Admin (sin `typ`). Cada endpoint verifica el tipo que espera.

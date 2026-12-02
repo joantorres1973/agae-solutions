@@ -33,10 +33,26 @@
 - [ ] Después de subir: confirmar en el servidor que se crean `api/tenants/tenant_*.lock` y `api/tenants/respaldos/`.
 
 ### 3. Autenticación de la API (causa D)
-- [ ] `auth.php`: al iniciar sesión, emitir un token firmado (HMAC, como el de superadmin) que incluya la llave de la empresa.
-- [ ] `estado-empresa.php`: exigir el token y verificar que la llave del token sea la misma empresa que se pide.
+
+**3a. Sesión y estado de empresa (hecho, falta commit y subir)**
+- [x] `lib-auth-sesion.php`: token firmado HMAC de tipo `sesion` (8 h) con la llave de la empresa. Los tokens de enlace (`enlace`) y de Super-Admin ya no son intercambiables con los de sesión.
+- [x] `auth.php ?accion=sesion` solo entrega datos y renueva token si el que pregunta tiene token o cookie válidos de **esa misma** cuenta (antes bastaba con enviar `?usuario=...` para obtener un token de cualquier empresa).
+- [x] `estado-empresa.php`: exige token; 401 sin sesión, 403 si se pide otra empresa. Nueva acción pública `aula_publica` que solo devuelve nombre/logo y cursos publicados.
+- [x] Corregida toma de control de cuentas: `registrar_cliente` y `enviar_credenciales` ya no sobrescriben una cuenta existente sin sesión de esa empresa o token de Super-Admin (409 `CUENTA_EXISTENTE`). `recuperar_clave` envía el enlace solo al correo registrado y nunca lo devuelve al navegador (salvo al Super-Admin).
+- [x] Un usuario adicional (ej. `juan`) ya no reemplaza la cuenta `admin.<NIT>` de la empresa.
+- [x] El inicio de sesión ya no acepta la clave guardada en el navegador si el servidor la rechaza.
+- [x] Un POST de cliente ya no puede quitar la marca de "cuenta eliminada" del superadmin.
+- [x] Cliente: envía `Authorization` + `X-Auth-Token` (`src/lib/auth-token.ts`); ante 401 cierra la sesión y avisa "Tu sesión expiró".
+- [x] Probado con PHP 8.2 real (WebAssembly): 30 casos (tokens alterados, otra empresa, NIT ajeno, enlaces, aula pública).
+
+**Efectos al subir 3a**
+- Todas las sesiones abiertas se cierran una vez (los tokens viejos no tienen tipo) → todos vuelven a iniciar sesión.
+- Re-registrar un NIT que ya tiene cuenta (asistente/checkout) da 409: el cliente debe usar "¿Olvidaste tu contraseña?".
+- El enlace copiable de restablecer clave solo lo ve el Super-Admin.
+
+**3b. Resto de endpoints (pendiente)**
 - [ ] Proteger las acciones de listar y administrar: `reportes.php?accion=listar`, `sociodemografico.php` (`listar`, `limpiar`), `copasst.php?accion=get_admin_sync`, `archivos.php`, `inspecciones.php`, `encuestas.php`. Los formularios públicos por QR siguen siendo públicos solo para **enviar**.
-- [ ] `estado-empresa.php`: un POST de cliente no debe poder quitar la marca de "cuenta eliminada" del superadmin.
+- [ ] Pendiente conocido (ya existía): los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos.
 
 ### 4. Mejoras estructurales (después)
 - [ ] Separar `workers` en su propio endpoint o tabla con guardado por registro.

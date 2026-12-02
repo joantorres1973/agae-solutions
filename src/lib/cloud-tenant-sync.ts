@@ -1,4 +1,5 @@
 import { resolveCurrentTenantId } from './qr-reports-storage';
+import { authHeaders, notifyAuthExpired } from './auth-token';
 
 const TENANT_STATE_API = '/api/estado-empresa.php';
 const FILES_API = '/api/archivos.php';
@@ -61,26 +62,67 @@ export async function uploadEvidenceToServerIfAvailable(
 }
 
 /**
- * Descarga el estado persistido en el servidor para la empresa activa (multi-dispositivo).
+ * Resultado de leer el estado de una empresa:
+ * - found: hay datos · empty: la empresa aún no tiene datos en el servidor
+ * - unauthorized: sesión inválida/expirada (401) · forbidden: no es tu empresa (403)
+ * - error: red caída / servidor no disponible (NO significa "empresa vacía")
  */
-export async function fetchTenantCloudState(customTenantId?: string): Promise<Record<string, any> | null> {
-  if (typeof window === 'undefined') return null;
+export type TenantFetchStatus = 'found' | 'empty' | 'unauthorized' | 'forbidden' | 'error';
+export type TenantFetchResult = { status: TenantFetchStatus; state: Record<string, any> | null };
+
+export async function fetchTenantCloudStateResult(customTenantId?: string): Promise<TenantFetchResult> {
+  if (typeof window === 'undefined') return { status: 'error', state: null };
   const tenantId = customTenantId || resolveCurrentTenantId();
-  if (!tenantId || tenantId === 'default' || tenantId === 'demo') return null;
+  if (!tenantId || tenantId === 'default' || tenantId === 'demo') return { status: 'empty', state: null };
 
   try {
     const res = await fetch(
       `${TENANT_STATE_API}?accion=obtener&tenant=${encodeURIComponent(tenantId)}`,
+      { cache: 'no-store', headers: authHeaders() }
+    );
+    if (res.status === 401) {
+      notifyAuthExpired();
+      return { status: 'unauthorized', state: null };
+    }
+    if (res.status === 403) return { status: 'forbidden', state: null };
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.ok && data?.state && typeof data.state === 'object') {
+        return { status: 'found', state: data.state };
+      }
+      if (data?.ok) return { status: 'empty', state: null };
+    }
+  } catch {
+    // Modo local offline / sin PHP
+  }
+  return { status: 'error', state: null };
+}
+
+/**
+ * Descarga el estado persistido en el servidor para la empresa activa (multi-dispositivo).
+ * Devuelve null si no hay datos o no se pudo leer (usar fetchTenantCloudStateResult para distinguirlo).
+ */
+export async function fetchTenantCloudState(customTenantId?: string): Promise<Record<string, any> | null> {
+  const r = await fetchTenantCloudStateResult(customTenantId);
+  return r.state;
+}
+
+/**
+ * Aula Virtual pública (sin sesión): solo catálogo de cursos publicados y datos visibles de la empresa.
+ */
+export async function fetchPublicAulaState(tenantId: string): Promise<Record<string, any> | null> {
+  if (typeof window === 'undefined' || !tenantId || tenantId === 'default' || tenantId === 'demo') return null;
+  try {
+    const res = await fetch(
+      `${TENANT_STATE_API}?accion=aula_publica&tenant=${encodeURIComponent(tenantId)}`,
       { cache: 'no-store' }
     );
     if (res.ok) {
       const data = await res.json();
-      if (data?.ok && data?.state && typeof data.state === 'object') {
-        return data.state;
-      }
+      if (data?.ok && data?.state && typeof data.state === 'object') return data.state;
     }
   } catch {
-    // Modo local offline
+    // Sin conexión
   }
   return null;
 }
@@ -114,17 +156,22 @@ export type LegacyTenantCandidate = {
 export async function fetchTenantCloudStateWithLegacy(
   primaryKey: string,
   legacyCandidates: LegacyTenantCandidate[]
-): Promise<{ state: Record<string, any> | null; migratedFrom: string | null }> {
-  const primaryState = await fetchTenantCloudState(primaryKey);
+): Promise<{ state: Record<string, any> | null; migratedFrom: string | null; status: TenantFetchStatus }> {
+  const primary = await fetchTenantCloudStateResult(primaryKey);
+  const primaryState = primary.state;
+  // Sin sesión o sin conexión: no seguir buscando ni tomar decisiones sobre datos "vacíos"
+  if (primary.status === 'unauthorized' || primary.status === 'error' || primary.status === 'forbidden') {
+    return { state: null, migratedFrom: null, status: primary.status };
+  }
   if (hasMeaningfulTenantData(primaryState)) {
-    return { state: primaryState, migratedFrom: null };
+    return { state: primaryState, migratedFrom: null, status: 'found' };
   }
 
   const tried = new Set<string>([primaryKey]);
   for (const cand of legacyCandidates) {
     if (!cand.key || tried.has(cand.key) || cand.key === 'default' || cand.key === 'demo') continue;
     tried.add(cand.key);
-    const legacyState = await fetchTenantCloudState(cand.key);
+    const legacyState = (await fetchTenantCloudStateResult(cand.key)).state;
     if (!hasMeaningfulTenantData(legacyState) || !legacyState || !cand.accept(legacyState)) continue;
 
     // Fusión: lo que exista en la llave nueva gana, salvo valores vacíos que la llave antigua sí tiene
@@ -134,10 +181,10 @@ export async function fetchTenantCloudStateWithLegacy(
         merged[k] = legacyState[k];
       }
     }
-    return { state: merged, migratedFrom: cand.key };
+    return { state: merged, migratedFrom: cand.key, status: 'found' };
   }
 
-  return { state: primaryState, migratedFrom: null };
+  return { state: primaryState, migratedFrom: null, status: primary.status };
 }
 
 /**
@@ -169,13 +216,17 @@ async function sendTenantState(
         `${TENANT_STATE_API}?accion=guardar&tenant=${encodeURIComponent(tenantId)}`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
           body
         }
       );
       if (res.ok) {
         const data = await res.json();
         return !!data?.ok;
+      }
+      if (res.status === 401) {
+        notifyAuthExpired();
+        return false;
       }
       // 503 = el servidor está ocupado guardando otro cambio de la misma empresa: reintentar
       if (res.status !== 503) return false;

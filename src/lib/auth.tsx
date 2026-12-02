@@ -1,6 +1,14 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AUTH_EXPIRED_EVENT,
+  authHeaders,
+  clearAuthToken,
+  getAdminToken,
+  getAuthToken,
+  setAuthToken
+} from './auth-token';
 
 /**
  * Sesión del Portal Clientes (AGAE Integral 360+).
@@ -48,7 +56,6 @@ export const DEMO_CREDENTIALS = { usuario: '', clave: '' };
 
 const API = '/api/auth.php';
 const DEV_SESSION_KEY = 'agae360-dev-session';
-const AUTH_TOKEN_KEY = 'agae360-auth-token';
 const PROVISIONED_KEY = 'agae360_provisioned_users';
 const CLEAN_DB_EPOCH_KEY = 'agae_clean_db_epoch_2026_10_30_v6_zero';
 const SERVER_RESET_EPOCH_KEY = 'agae_server_reset_epoch';
@@ -175,14 +182,8 @@ function verifyLocalSecret(plainInput: string, storedSecret: string): boolean {
   return storedSecret === plainInput.trim();
 }
 
-export function getAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return sessionStorage.getItem(AUTH_TOKEN_KEY) || localStorage.getItem(AUTH_TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
+// El token de sesión se gestiona en ./auth-token (re-exportado aquí por compatibilidad)
+export { getAuthToken };
 
 export function getProvisionedAccounts(): ProvisionedAccount[] {
   if (typeof window === 'undefined') return [];
@@ -402,9 +403,15 @@ export function saveProvisionedAccount(account: ProvisionedAccount): void {
 
     // Registrar también en el servidor PHP con PBKDF2-SHA256 para acceso multi-dispositivo
     if (rawPassword && !rawPassword.startsWith('h1$')) {
+      const adminToken = getAdminToken();
       fetch(`${API}?accion=registrar_cliente`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // Modificar una cuenta existente exige la sesión de esa empresa o el token de Super-Admin
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(),
+          ...(adminToken ? { 'X-Admin-Token': adminToken } : {})
+        },
         body: JSON.stringify({
           usuario: normalized.usuario,
           email: normalized.email || '',
@@ -415,9 +422,16 @@ export function saveProvisionedAccount(account: ProvisionedAccount): void {
           nit: normalized.nit || '',
           rol: normalized.rol
         })
-      }).catch(() => {
-        // Modo local sin PHP
-      });
+      })
+        .then(async res => {
+          if (!res.ok) {
+            const data = await res.json().catch(() => null);
+            console.warn('[AGAE] El servidor no aceptó el registro de la cuenta:', data?.error || res.status);
+          }
+        })
+        .catch(() => {
+          // Modo local sin PHP
+        });
     }
   } catch {}
 }
@@ -479,8 +493,7 @@ export function deleteProvisionedAccount(usuarioOrNitOrEmail: string): void {
         if ((targetNit && sNit === targetNit) || sEmail === target || sess?.usuario?.toLowerCase() === target) {
           sessionStorage.removeItem(DEV_SESSION_KEY);
           localStorage.removeItem(DEV_SESSION_KEY);
-          sessionStorage.removeItem(AUTH_TOKEN_KEY);
-          localStorage.removeItem(AUTH_TOKEN_KEY);
+          clearAuthToken();
         }
       } catch {}
     }
@@ -648,7 +661,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const qs = queryUser
           ? `&usuario=${encodeURIComponent(queryUser)}&nit=${encodeURIComponent(queryNit)}`
           : '';
-        const res = await fetch(`${API}?accion=sesion${qs}`, { cache: 'no-store' });
+        const res = await fetch(`${API}?accion=sesion${qs}`, { cache: 'no-store', headers: authHeaders() });
         if (isJson(res)) {
           const json = await res.json();
           if (res.status === 410 || json.eliminada) {
@@ -670,12 +683,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return;
           }
           if (json.ok && json.usuario) {
-            if (json.token) {
-              try {
-                sessionStorage.setItem(AUTH_TOKEN_KEY, json.token);
-                localStorage.setItem(AUTH_TOKEN_KEY, json.token);
-              } catch {}
-            }
+            if (json.token) setAuthToken(json.token);
             let uData: PortalUser = json.usuario;
             const provisioned = getProvisionedAccounts();
             const matched = provisioned.find(a => matchesProvisionedAccount(a, uData.usuario));
@@ -684,7 +692,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 ...uData,
                 email: matched.email || uData.email,
                 empresa: matched.empresa || uData.empresa,
-                nit: matched.nit || uData.nit,
+                nit: uData.nit || matched.nit,
                 nombre: matched.nombre || uData.nombre
               };
             } else if (uData.usuario.startsWith('admin.')) {
@@ -696,6 +704,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               setBlockedAccountInfo(null);
               startSession(uData);
             }
+            return;
+          }
+          // El servidor respondió que NO hay sesión válida (token vencido o inexistente): pedir login.
+          // Antes se continuaba con la sesión guardada en el navegador y los guardados fallaban en silencio.
+          if (json.authenticated === false && savedLocal && savedLocal.rol !== 'demo') {
+            try {
+              sessionStorage.removeItem(DEV_SESSION_KEY);
+              localStorage.removeItem(DEV_SESSION_KEY);
+            } catch {}
+            clearAuthToken();
+            if (!cancelled) startSession(null);
             return;
           }
         }
@@ -754,7 +773,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch(
           `${API}?accion=sesion&usuario=${encodeURIComponent(user.usuario)}&nit=${encodeURIComponent(uNit)}`,
-          { cache: 'no-store' }
+          { cache: 'no-store', headers: authHeaders() }
         );
         if (!active || !isJson(res)) return;
         const json = await res.json();
@@ -776,6 +795,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         if (json.ok) {
           setBlockedAccountInfo(null);
+          if (json.token) setAuthToken(json.token); // sesión deslizante
+        } else if (json.authenticated === false && getAuthToken()) {
+          // Había token pero el servidor ya no lo acepta (vencido / revocado)
+          window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
         }
       } catch {
         // Fallback localStorage
@@ -793,6 +816,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     const interval = setInterval(verifyLiveStatus, 7000);
+    // (la renovación del token también ocurre aquí: cada verificación exitosa devuelve uno nuevo)
     const onFocus = () => verifyLiveStatus();
     window.addEventListener('focus', onFocus);
     return () => {
@@ -800,6 +824,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
+  }, [user, startSession]);
+
+  // La API respondió 401: la sesión ya no es válida. Cerrar sesión con aviso (una sola vez), en lugar de
+  // dejar al usuario trabajando mientras sus cambios no se guardan en el servidor.
+  const authExpiredHandledRef = useRef(false);
+  useEffect(() => {
+    if (!user || user.rol === 'demo') {
+      authExpiredHandledRef.current = false;
+      return;
+    }
+    const onExpired = () => {
+      if (authExpiredHandledRef.current) return;
+      authExpiredHandledRef.current = true;
+      try {
+        sessionStorage.removeItem(DEV_SESSION_KEY);
+        localStorage.removeItem(DEV_SESSION_KEY);
+      } catch {}
+      clearAuthToken();
+      startSession(null);
+      setTimeout(() => {
+        window.alert('Tu sesión expiró o ya no es válida. Inicia sesión nuevamente para seguir guardando tus cambios.');
+      }, 50);
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
   }, [user, startSession]);
 
   const directLogin = useCallback(
@@ -854,12 +903,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             serverOk = true;
             serverUser = json.usuario;
             setBlockedAccountInfo(null);
-            if (json.token) {
-              try {
-                sessionStorage.setItem(AUTH_TOKEN_KEY, json.token);
-                localStorage.setItem(AUTH_TOKEN_KEY, json.token);
-              } catch {}
-            }
+            if (json.token) setAuthToken(json.token);
           } else {
             if (res.status === 410 || json.eliminada) {
               serverDeleted = true;
@@ -891,16 +935,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (serverResponded && (!serverOk || !serverUser)) {
-        const provisioned = getProvisionedAccounts();
-        const localMatch = provisioned.find(a => matchesProvisionedAccount(a, u));
-        if (!localMatch || !verifyLocalSecret(c, localMatch.clave)) {
-          throw new Error(serverError || 'Usuario o contraseña incorrectos.');
-        }
-        // Si coincidió en el navegador pero el servidor aún no tenía la última clave, sincronizarla al servidor
-        saveProvisionedAccount({
-          ...localMatch,
-          clave: c
-        });
+        // SEGURIDAD: el servidor es la única autoridad. Antes, si la clave coincidía con la copia guardada
+        // en ESTE navegador se entraba igual y se "sincronizaba" esa clave al servidor.
+        throw new Error(serverError || 'Usuario o contraseña incorrectos.');
       }
 
       if (serverOk && serverUser) {
@@ -912,7 +949,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ...uData,
             email: matched.email || uData.email,
             empresa: matched.empresa || uData.empresa,
-            nit: matched.nit || uData.nit,
+            nit: uData.nit || matched.nit,
             nombre: matched.nombre || uData.nombre
           };
         } else if (uData.usuario.startsWith('admin.')) {
@@ -959,9 +996,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       sessionStorage.removeItem(DEV_SESSION_KEY);
       localStorage.removeItem(DEV_SESSION_KEY);
-      sessionStorage.removeItem(AUTH_TOKEN_KEY);
-      localStorage.removeItem(AUTH_TOKEN_KEY);
     } catch {}
+    clearAuthToken();
     setUpsellReason(null);
     setBlockedAccountInfo(null);
     startSession(null);

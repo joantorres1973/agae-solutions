@@ -10,6 +10,7 @@ import {
   matchesProvisionedAccount,
   normalizeNitBase
 } from '@/lib/auth';
+import { authHeaders, getAdminToken } from '@/lib/auth-token';
 import { loadDraft } from '@/lib/characterization-draft';
 
 const SYSTEM_USERS_KEY = 'agae_system_users_v2';
@@ -66,12 +67,22 @@ export async function sendCredentialsByEmail(params: SendCredentialsParams): Pro
   const targetName = (params.name || params.recipientName || 'Gerente General').trim();
   const targetPassword = (params.password || params.temporaryPassword || '').trim();
   const cleanNit = normalizeNitBase(params.nit || params.username.replace(/^admin\./, ''));
-  const canonicalUser = cleanNit ? `admin.${cleanNit}` : params.username.trim().toLowerCase();
+  const rawUser = params.username.trim().toLowerCase();
+  // Solo la cuenta principal ("admin.<NIT>" o sin usuario) se canoniza a admin.<NIT>. Un usuario adicional
+  // de la empresa (ej. "juan") conserva su propio usuario; antes se convertía en admin.<NIT> y
+  // sobrescribía la cuenta del administrador principal.
+  const canonicalUser = cleanNit && (!rawUser || rawUser.startsWith('admin.')) ? `admin.${cleanNit}` : rawUser;
+  const adminToken = getAdminToken();
 
   try {
     const res = await fetch(`${API_URL}?accion=enviar_credenciales`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Actualizar una cuenta existente exige la sesión de esa empresa o el token de Super-Admin
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {})
+      },
       body: JSON.stringify({
         destinatario: targetEmail,
         nombre: targetName,

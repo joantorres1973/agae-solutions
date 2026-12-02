@@ -946,7 +946,8 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
     try {
       const res = await fetch('/api/auth-email.php?accion=recuperar_clave', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // El servidor solo devuelve el enlace copiable cuando la petición trae el token de Super-Admin
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Token': adminToken || '' },
         body: JSON.stringify({
           destinatario: comp.email,
           email: comp.email,

@@ -226,7 +226,7 @@ import {
 import { getPublicQrReports, savePublicQrReport } from './qr-reports-storage';
 import {
   safeSetLocalStorageItem,
-  fetchTenantCloudState,
+  fetchPublicAulaState,
   pushTenantCloudState,
   fetchTenantCloudStateWithLegacy,
   stripServerMetadata,
@@ -4714,7 +4714,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       applyTenantData(localDb);
     }
 
-    fetchTenantCloudState(nitKey)
+    // Sin sesión solo se puede leer el catálogo público de cursos (no la base completa de la empresa)
+    fetchPublicAulaState(nitKey)
       .then(cloudDb => {
         if (cloudDb) applyTenantData(cloudDb);
       })
@@ -4890,8 +4891,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     isCloudHydrationInFlight.current = true;
     fetchTenantCloudStateWithLegacy(tenantKey, legacyCandidates)
-      .then(({ state: cloudState, migratedFrom }) => {
+      .then(({ state: cloudState, migratedFrom, status }) => {
         if (!cloudState) {
+          // Solo una respuesta "empty" CONFIRMADA por el servidor significa empresa nueva.
+          // Sin sesión (401), sin permiso (403) o sin conexión NO se toca nada: el aviso de sesión
+          // expirada lo gestiona auth.tsx (evento AUTH_EXPIRED_EVENT).
+          if (status !== 'empty') return;
           const hasLocalTenant = Boolean(loadTenantDatabase(tenantKey) || loadTenantCharacterization(tenantKey));
           if (!hasLocalTenant) {
             resetToCleanClientEnvironment(undefined, ['SST'], user, { syncToCloud: false, silent: false });

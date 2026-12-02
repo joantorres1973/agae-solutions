@@ -29,6 +29,9 @@ if (!is_array($entrada)) {
     responder(400, ['ok' => false, 'error' => 'Cuerpo JSON inválido.']);
 }
 
+define('AGAE_AUTH_LIB', true);
+require_once __DIR__ . '/lib-auth-sesion.php';
+
 // Configuración SMTP
 define('AGAE_CORREO', true);
 $configArchivo = __DIR__ . '/config-correo.php';
@@ -55,6 +58,7 @@ function obtenerClaveSecretaTokenCorreo(): string
 function generarTokenEnlaceClave(array $datosCuenta, int $duracionSegundos = 259200): string
 {
     $payload = [
+        'typ' => 'enlace', // nunca es un token de sesión (ver lib-auth-sesion.php)
         'usuario' => $datosCuenta['usuario'] ?? '',
         'email' => $datosCuenta['email'] ?? '',
         'nombre' => $datosCuenta['nombre'] ?? 'Gerente General',
@@ -401,20 +405,8 @@ function buscarCuentaCertificada(string $identificador): ?array
         }
     }
 
-    // Si se buscó por correo y hay una única cuenta admin.* en data-usuarios-clientes.php sin correo aún asignado, vincularla
-    if (filter_var($id, FILTER_VALIDATE_EMAIL) && count($usuarios) === 1 && empty($usuarios[0]['email'])) {
-        $u = $usuarios[0];
-        $nitVal = extraerNitCorreo($u);
-        return [
-            'usuario' => $nitVal !== '' ? "admin.{$nitVal}" : ($u['usuario'] ?? ''),
-            'email' => $id,
-            'nombre' => $u['nombre'] ?? 'Gerente General',
-            'empresa' => $u['empresa'] ?? 'Empresa Cliente',
-            'cargo' => $u['cargo'] ?? 'Gerente General / Administrador',
-            'nit' => $nitVal
-        ];
-    }
-
+    // SEGURIDAD: antes, si existía una única cuenta sin correo, se le vinculaba el correo que enviara
+    // cualquier persona (y recibía el enlace para cambiar la contraseña). Eso se eliminó.
     return null;
 }
 
@@ -533,13 +525,21 @@ function guardarActualizarUsuarioCliente(
     $filtrados = [];
     foreach ($actuales as $item) {
         $itemNitBase = extraerNitCorreo($item);
-        $esMismoNit = ($nitBase !== '' && $itemNitBase !== '' && $nitBase === $itemNitBase);
+        // Misma cuenta = mismo usuario o mismo correo con NIT compatible (antes bastaba el mismo NIT y
+        // un usuario adicional de la empresa reemplazaba la cuenta del administrador principal).
+        $itemUsuario = strtolower(trim((string) ($item['usuario'] ?? '')));
+        $itemEmail = strtolower(trim((string) ($item['email'] ?? '')));
+        $nitCompatible = ($nitBase === '' || $itemNitBase === '' || $nitBase === $itemNitBase);
+        $esMismaCuenta = $nitCompatible && (
+            ($itemUsuario !== '' && $itemUsuario === $usuarioCanonico) ||
+            ($eL !== '' && $itemEmail === $eL)
+        );
         $esMismoUsuarioSinNit = ($nitBase === '' && $itemNitBase === '' && (
             coincideUsuarioCorreo($item, $usuarioCanonico) ||
             ($eL !== '' && coincideUsuarioCorreo($item, $eL))
         ));
 
-        if ($esMismoNit || $esMismoUsuarioSinNit) {
+        if ($esMismaCuenta || $esMismoUsuarioSinNit) {
             if ($previo === null) {
                 $previo = $item;
             }
@@ -642,6 +642,27 @@ if ($accion === 'enviar_credenciales') {
             'codigo' => $conflicto['codigo'],
             'error' => $conflicto['error']
         ]);
+    }
+
+    // SEGURIDAD: sin autenticación solo se registran cuentas NUEVAS. Modificar una cuenta existente
+    // (otra clave / otro correo) requiere la sesión de esa misma empresa o el Super-Administrador.
+    $cuentaExistente = buscarCuentaCertificada($destinatario)
+        ?: ($usuario !== '' ? buscarCuentaCertificada($usuario) : null)
+        ?: ($nit !== '' ? buscarCuentaCertificada($nit) : null);
+    if ($cuentaExistente !== null && !adminPeticionValida()) {
+        $sesionEnvio = sesionVerificarToken();
+        $nitCuenta = (string) ($cuentaExistente['nit'] ?? '');
+        $autorizado = $sesionEnvio !== null && (
+            ($nitCuenta !== '' && normalizarNitBaseCorreo((string) ($sesionEnvio['nit'] ?? '')) === $nitCuenta) ||
+            ($nitCuenta === '' && strtolower((string) $sesionEnvio['sub']) === strtolower((string) ($cuentaExistente['usuario'] ?? '')))
+        );
+        if (!$autorizado) {
+            responder(409, [
+                'ok' => false,
+                'codigo' => 'CUENTA_EXISTENTE',
+                'error' => 'Esta empresa o usuario ya tiene una cuenta registrada. Inicia sesión o usa "¿Olvidaste tu contraseña?" para recuperar el acceso.'
+            ]);
+        }
     }
 
     $registro = guardarActualizarUsuarioCliente($usuario, $destinatario, $clave, $nombre, $empresa, $cargo, $nit);
@@ -781,7 +802,8 @@ HTML;
         'ok' => true,
         'enviado' => $enviado,
         'usuario' => $usuarioFinal,
-        'enlace' => $urlCrearClave,
+        // El enlace solo se devuelve al Super-Administrador; a cualquier otro solo le llega por correo
+        'enlace' => adminPeticionValida() ? $urlCrearClave : null,
         'mensaje' => $enviado
             ? "Enlace de creación de contraseña enviado exitosamente al correo {$destinatario}."
             : "Cuenta registrada. Enlace preparado para {$destinatario}."
@@ -801,19 +823,7 @@ if ($accion === 'recuperar_clave') {
 
     $cuentaCertificada = buscarCuentaCertificada($destinatario) ?: buscarCuentaCertificada($usuario);
 
-    if (!$cuentaCertificada && filter_var($destinatario, FILTER_VALIDATE_EMAIL)) {
-        $nitExtraido = normalizarNitBaseCorreo((string) ($entrada['nit'] ?? $usuario));
-        $usuarioResuelto = $nitExtraido !== '' ? "admin.{$nitExtraido}" : ($usuario ?: $destinatario);
-        $cuentaCertificada = [
-            'usuario' => $usuarioResuelto,
-            'email' => $destinatario,
-            'nombre' => trim((string) ($entrada['nombre'] ?? 'Gerente General')),
-            'empresa' => trim((string) ($entrada['empresa'] ?? 'Empresa Cliente')),
-            'cargo' => 'Gerente General / Administrador',
-            'nit' => $nitExtraido
-        ];
-    }
-
+    // SEGURIDAD: ya no se crea una cuenta "al vuelo" con el correo que envíe cualquier persona.
     if (!$cuentaCertificada) {
         responder(404, [
             'ok' => false,
@@ -822,14 +832,15 @@ if ($accion === 'recuperar_clave') {
         ]);
     }
 
+    // SEGURIDAD: el enlace SOLO se envía al correo ya registrado en la cuenta (nunca a uno recibido en la petición)
     $destinatarioFinal = !empty($cuentaCertificada['email']) && filter_var($cuentaCertificada['email'], FILTER_VALIDATE_EMAIL)
         ? $cuentaCertificada['email']
-        : $destinatario;
+        : '';
 
-    if (!$destinatarioFinal || !filter_var($destinatarioFinal, FILTER_VALIDATE_EMAIL)) {
+    if ($destinatarioFinal === '') {
         responder(422, [
             'ok' => false,
-            'error' => 'Por favor ingresa tu correo electrónico para enviarte el enlace de creación de contraseña.'
+            'error' => 'Esta cuenta no tiene un correo electrónico registrado. Comunícate con soporte@agaesolutions.com para recuperar el acceso.'
         ]);
     }
 
@@ -842,16 +853,15 @@ if ($accion === 'recuperar_clave') {
     $nitFinal = extraerNitCorreo($cuentaCertificada);
     $usuarioFinal = $nitFinal !== '' ? "admin.{$nitFinal}" : (string) ($cuentaCertificada['usuario'] ?: $usuario);
 
-    // Sincronizar datos del usuario en data-usuarios-clientes.php
-    $registro = guardarActualizarUsuarioCliente(
-        $usuarioFinal,
-        $destinatarioFinal,
-        '',
-        (string) $nombre,
-        (string) $empresa,
-        (string) ($cuentaCertificada['cargo'] ?? 'Gerente General / Administrador'),
-        $nitFinal
-    );
+    // Solo lectura: recuperar la clave no modifica la cuenta (antes la re-escribía con los datos recibidos)
+    $registro = [
+        'usuario' => (string) ($cuentaCertificada['usuario'] ?: $usuarioFinal),
+        'email' => $destinatarioFinal,
+        'nombre' => (string) $nombre,
+        'empresa' => (string) $empresa,
+        'cargo' => (string) ($cuentaCertificada['cargo'] ?? 'Gerente General / Administrador'),
+        'nit' => $nitFinal
+    ];
 
     $tokenEnlace = generarTokenEnlaceClave($registro, 86400); // Válido por 24 horas
     $urlCrearClave = 'https://agaesolutions.com/?establecer_clave=1&token=' . rawurlencode($tokenEnlace);
@@ -980,7 +990,8 @@ HTML;
         'destinatario' => $destinatarioFinal,
         'usuario' => $registro['usuario'],
         'empresa' => $registro['empresa'],
-        'enlace' => $urlCrearClave,
+        // El enlace solo se devuelve al Super-Administrador; a cualquier otro solo le llega por correo
+        'enlace' => adminPeticionValida() ? $urlCrearClave : null,
         'mensaje' => "Enlace seguro para crear tu contraseña enviado al correo {$destinatarioFinal}."
     ]);
 }

@@ -33,7 +33,7 @@ if (in_array($origen, $origenesPermitidos, true)) {
     header('Access-Control-Allow-Origin: https://agaesolutions.com');
 }
 header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Tenant-Id');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-Auth-Token, X-Requested-With, X-Tenant-Id');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(200);
@@ -42,6 +42,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
 
 define('AGAE_TENANT_LIB', true);
 require_once __DIR__ . '/lib-estado-tenants.php';
+define('AGAE_AUTH_LIB', true);
+require_once __DIR__ . '/lib-auth-sesion.php';
 
 function responder(int $codigo, array $datos): void
 {
@@ -97,6 +99,48 @@ $accion = $_GET['accion'] ?? 'obtener';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $tenantQuery = normalizarTenant((string) ($_GET['tenant'] ?? ($_SERVER['HTTP_X_TENANT_ID'] ?? '')));
 
+// Aula Virtual pública (?aula=…&nit=…): SIN sesión, pero SOLO el catálogo de cursos publicados y los
+// datos visibles de la empresa. Nunca trabajadores, certificados ni el resto de la base de la empresa.
+if ($accion === 'aula_publica') {
+    if ($tenantQuery === '' || $tenantQuery === 'default' || $tenantQuery === 'demo') {
+        responder(200, ['ok' => true, 'state' => null]);
+    }
+    if (verificarEstadoAdministrativoTenant($tenantQuery) !== null) {
+        responder(200, ['ok' => true, 'state' => null]);
+    }
+    $estado = leerEstadoTenant($tenantQuery);
+    if ($estado === null) {
+        responder(200, ['ok' => true, 'state' => null]);
+    }
+    $cursos = array_values(array_filter(
+        is_array($estado['trainingState']['virtualCourses'] ?? null) ? $estado['trainingState']['virtualCourses'] : [],
+        fn ($c) => is_array($c) && !empty($c['isPublished'])
+    ));
+    $org = is_array($estado['organization'] ?? null) ? $estado['organization'] : [];
+    responder(200, [
+        'ok' => true,
+        'tenantId' => $tenantQuery,
+        'state' => [
+            'organization' => [
+                'name' => (string) ($org['name'] ?? ''),
+                'nit' => (string) ($org['nit'] ?? ''),
+                'logoUrl' => (string) ($org['logoUrl'] ?? '')
+            ],
+            'trainingState' => ['virtualCourses' => $cursos]
+        ]
+    ]);
+}
+
+// ---------------------------------------------------------------------------
+// Todo lo demás exige sesión: token de sesión válido (Authorization: Bearer …).
+// Antes cualquiera con un NIT podía leer o sobrescribir la base completa de una empresa.
+// ---------------------------------------------------------------------------
+$sesion = sesionVerificarToken();
+if ($sesion === null) {
+    responder(401, ['ok' => false, 'sesionExpirada' => true, 'error' => 'Sesión no válida o expirada. Inicia sesión nuevamente.']);
+}
+$tenantSesion = tenantClaveDeSesion($sesion);
+
 if ($accion === 'obtener') {
     if ($tenantQuery === '' || $tenantQuery === 'default' || $tenantQuery === 'demo') {
         responder(200, ['ok' => true, 'state' => null]);
@@ -106,6 +150,15 @@ if ($accion === 'obtener') {
         responder($bloqueo['codigo'], $bloqueo['payload']);
     }
     $estado = leerEstadoTenant($tenantQuery);
+
+    if ($tenantQuery !== $tenantSesion) {
+        // Otra llave: solo se permite leer datos guardados con una llave ANTIGUA de esta misma empresa
+        // (migración "prueba2" → "2" o del NIT de la organización), y solo si se confirma que son suyos.
+        if ($estado !== null && !tenantEstadoPerteneceASesion($estado, $sesion)) {
+            responder(403, ['ok' => false, 'error' => 'No tienes acceso a los datos de esta empresa.']);
+        }
+    }
+
     responder(200, [
         'ok' => true,
         'tenantId' => $tenantQuery,
@@ -131,44 +184,14 @@ if ($accion === 'guardar' && $metodo === 'POST') {
     // Metadatos que solo asigna el servidor
     unset($statePayload['updatedAtServer'], $statePayload['dbEngine']);
 
-    // Si viene una caracterización válida, levantar cualquier rastro de baja previa sobre este NIT o correo
-    // (PENDIENTE paso 3 del plan: exigir autenticación antes de permitir esto)
-    if (!empty($statePayload['characterization']['identification'])) {
-        $rutaCfg = __DIR__ . '/data-superadmin-config.php';
-        if (is_file($rutaCfg)) {
-            $txtCfg = (string) @file_get_contents($rutaCfg);
-            $posCfg = strpos($txtCfg, '{');
-            if ($posCfg !== false) {
-                $cfgData = json_decode(substr($txtCfg, $posCfg), true);
-                if (is_array($cfgData)) {
-                    $modCfg = false;
-                    if (isset($cfgData['cuentasEliminadas'][$tenantBody])) {
-                        unset($cfgData['cuentasEliminadas'][$tenantBody]);
-                        $modCfg = true;
-                    }
-                    $emailChar = strtolower(trim((string) ($statePayload['characterization']['identification']['emailContacto'] ?? '')));
-                    if ($emailChar !== '') {
-                        if (isset($cfgData['correosEliminados'][$emailChar])) {
-                            unset($cfgData['correosEliminados'][$emailChar]);
-                            $modCfg = true;
-                        }
-                        $digitosEmail = preg_replace('/[^0-9]/', '', explode('@', $emailChar)[0] ?? '') ?? '';
-                        if ($digitosEmail !== '' && isset($cfgData['cuentasEliminadas'][$digitosEmail])) {
-                            unset($cfgData['cuentasEliminadas'][$digitosEmail]);
-                            $modCfg = true;
-                        }
-                    }
-                    if ($modCfg) {
-                        $cfgData['updatedAt'] = date('c');
-                        @file_put_contents(
-                            $rutaCfg,
-                            TENANT_CABECERA_PROTEGIDA . json_encode($cfgData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
-                        );
-                    }
-                }
-            }
-        }
+    // Solo se puede escribir en la empresa de la propia sesión
+    if ($tenantBody !== $tenantSesion) {
+        responder(403, ['ok' => false, 'error' => 'No tienes permiso para modificar los datos de esta empresa.']);
     }
+
+    // NOTA: antes este endpoint levantaba la "baja" de una empresa eliminada por el Super-Admin al recibir
+    // una caracterización (sin autenticación). Se eliminó: el registro y el inicio de sesión
+    // (auth.php → limpiarBajaSuperAdmin) ya se encargan de eso de forma controlada.
 
     $bloqueo = verificarEstadoAdministrativoTenant($tenantBody);
     if ($bloqueo !== null) {
