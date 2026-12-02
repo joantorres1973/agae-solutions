@@ -254,170 +254,35 @@ function guardarUsuariosClientes(array $usuarios): void
     @file_put_contents($ruta, $contenido);
 }
 
+/**
+ * Almacenamiento de estados por empresa: delegado a `lib-estado-tenants.php` (el mismo que usa
+ * `estado-empresa.php`), para leer siempre la versión más reciente y escribir de forma atómica.
+ */
+define('AGAE_TENANT_LIB', true);
+require_once __DIR__ . '/lib-estado-tenants.php';
+
+/** Compatibilidad: informa el motor de base de datos activo ('mysql' o null → 'file'). */
 function obtenerConexionSql(): ?array
 {
-    $archivoConfig = __DIR__ . '/config-db.php';
-    if (is_file($archivoConfig)) {
-        try {
-            $cfg = require $archivoConfig;
-            if (is_array($cfg) && !empty($cfg['host']) && !empty($cfg['dbname']) && !empty($cfg['user'])) {
-                $dsn = sprintf(
-                    'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-                    $cfg['host'],
-                    (int) ($cfg['port'] ?? 3306),
-                    $cfg['dbname']
-                );
-                $pdo = new PDO($dsn, (string) $cfg['user'], (string) ($cfg['pass'] ?? ''), [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-                ]);
-                $pdo->exec("
-                    CREATE TABLE IF NOT EXISTS agae_tenant_states (
-                        tenant_id VARCHAR(64) NOT NULL PRIMARY KEY,
-                        state_json LONGTEXT NOT NULL,
-                        updated_at DATETIME NOT NULL
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-                ");
-                return ['pdo' => $pdo, 'driver' => 'mysql'];
-            }
-        } catch (Throwable $e) {
-            error_log('admin-master MySQL fallback: ' . $e->getMessage());
-        }
-    }
-
-    if (class_exists('PDO') && in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-        try {
-            $sqlitePath = sys_get_temp_dir() . '/agae_cloud_tenants.sqlite';
-            $pdo = new PDO('sqlite:' . $sqlitePath, null, null, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_TIMEOUT => 3
-            ]);
-            $pdo->exec('PRAGMA synchronous = NORMAL;');
-            $pdo->exec("
-                CREATE TABLE IF NOT EXISTS agae_tenant_states (
-                    tenant_id TEXT NOT NULL PRIMARY KEY,
-                    state_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-            ");
-            return ['pdo' => $pdo, 'driver' => 'sqlite'];
-        } catch (Throwable $e) {
-            error_log('admin-master SQLite fallback: ' . $e->getMessage());
-        }
-    }
-
-    return null;
+    $pdo = obtenerConexionMysql();
+    return $pdo !== null ? ['pdo' => $pdo, 'driver' => 'mysql'] : null;
 }
 
 function obtenerTodosLosEstadosTenants(): array
 {
-    $mapa = [];
-    $conn = obtenerConexionSql();
-    if ($conn !== null) {
-        try {
-            /** @var PDO $pdo */
-            $pdo = $conn['pdo'];
-            $stmt = $pdo->query('SELECT tenant_id, state_json, updated_at FROM agae_tenant_states');
-            if ($stmt) {
-                while ($row = $stmt->fetch()) {
-                    $tid = (string) ($row['tenant_id'] ?? '');
-                    if ($tid === '') continue;
-                    $decoded = json_decode((string) ($row['state_json'] ?? ''), true);
-                    if (is_array($decoded)) {
-                        $decoded['updatedAtServer'] = $row['updated_at'] ?? '';
-                        $decoded['dbEngine'] = $conn['driver'];
-                        $mapa[$tid] = $decoded;
-                    }
-                }
-            }
-        } catch (Throwable $e) {
-            error_log('Error listando SQL tenants: ' . $e->getMessage());
-        }
-    }
-
-    $dir = __DIR__ . '/tenants';
-    if (is_dir($dir)) {
-        $archivos = glob($dir . '/tenant_*.php') ?: [];
-        foreach ($archivos as $archivo) {
-            $base = basename($archivo, '.php');
-            $tid = preg_replace('/^tenant_/', '', $base) ?? '';
-            if ($tid === '' || isset($mapa[$tid])) continue;
-            $contenido = (string) @file_get_contents($archivo);
-            $pos = strpos($contenido, '{');
-            if ($pos !== false) {
-                $decoded = json_decode(substr($contenido, $pos), true);
-                if (is_array($decoded)) {
-                    $decoded['dbEngine'] = 'file';
-                    $mapa[$tid] = $decoded;
-                }
-            }
-        }
-    }
-
-    return $mapa;
+    return listarEstadosTenants();
 }
 
 function guardarEstadoTenantDirecto(string $tenantId, array $estado): bool
 {
-    $ahora = date('Y-m-d H:i:s');
-    $estado['updatedAtServer'] = date('c');
-    $json = json_encode($estado, JSON_UNESCAPED_UNICODE);
-    if ($json === false) return false;
-
-    $okSql = false;
-    $conn = obtenerConexionSql();
-    if ($conn !== null) {
-        try {
-            /** @var PDO $pdo */
-            $pdo = $conn['pdo'];
-            if ($conn['driver'] === 'mysql') {
-                $stmt = $pdo->prepare("
-                    INSERT INTO agae_tenant_states (tenant_id, state_json, updated_at)
-                    VALUES (:tid, :json, :now)
-                    ON DUPLICATE KEY UPDATE state_json = VALUES(state_json), updated_at = VALUES(updated_at)
-                ");
-            } else {
-                $stmt = $pdo->prepare("
-                    INSERT INTO agae_tenant_states (tenant_id, state_json, updated_at)
-                    VALUES (:tid, :json, :now)
-                    ON CONFLICT(tenant_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at
-                ");
-            }
-            $okSql = $stmt->execute([':tid' => $tenantId, ':json' => $json, ':now' => $ahora]);
-        } catch (Throwable $e) {
-            error_log('Error guardando tenant desde admin: ' . $e->getMessage());
-        }
-    }
-
-    $dir = __DIR__ . '/tenants';
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0755, true);
-        @file_put_contents($dir . '/.htaccess', "Deny from all\n");
-    }
-    $ruta = $dir . '/tenant_' . $tenantId . '.php';
-    $okFile = @file_put_contents($ruta, "<?php http_response_code(404); exit; ?>\n" . $json) !== false;
-
-    return $okSql || $okFile;
+    return guardarEstadoTenant($tenantId, $estado);
 }
 
 function eliminarEstadoTenantDirecto(string $tenantId): void
 {
-    $conn = obtenerConexionSql();
-    if ($conn !== null) {
-        try {
-            /** @var PDO $pdo */
-            $pdo = $conn['pdo'];
-            $stmt = $pdo->prepare('DELETE FROM agae_tenant_states WHERE tenant_id = :tid');
-            $stmt->execute([':tid' => $tenantId]);
-        } catch (Throwable $e) {
-            error_log('Error borrando SQL tenant: ' . $e->getMessage());
-        }
-    }
-    $ruta = __DIR__ . '/tenants/tenant_' . $tenantId . '.php';
-    if (is_file($ruta)) {
-        @unlink($ruta);
-    }
+    $h = adquirirBloqueoTenant($tenantId);
+    eliminarEstadoTenant($tenantId);
+    liberarBloqueoTenant($h);
 }
 
 function calcularEstandaresRes0312(int $trabajadores, int $riesgo): array
@@ -1156,8 +1021,11 @@ if ($accion === 'reiniciar_bd_empresa' && $metodo === 'POST') {
         responder(400, ['ok' => false, 'error' => 'NIT de empresa requerido.']);
     }
 
-    $estados = obtenerTodosLosEstadosTenants();
-    $actual = $estados[$nitKey] ?? [];
+    $bloqueoTenant = adquirirBloqueoTenant($nitKey);
+    if ($bloqueoTenant === null) {
+        responder(503, ['ok' => false, 'error' => 'La empresa está guardando cambios en este momento. Reintente en unos segundos.']);
+    }
+    $actual = leerEstadoTenant($nitKey) ?? [];
     $limpio = [
         'organization' => $actual['organization'] ?? null,
         'characterization' => $actual['characterization'] ?? null,
@@ -1174,6 +1042,7 @@ if ($accion === 'reiniciar_bd_empresa' && $metodo === 'POST') {
         'updatedAtServer' => date('c')
     ];
     guardarEstadoTenantDirecto($nitKey, $limpio);
+    liberarBloqueoTenant($bloqueoTenant);
 
     responder(200, [
         'ok' => true,
@@ -1195,8 +1064,11 @@ if ($accion === 'actualizar_modulos_empresa' && $metodo === 'POST') {
         ? (is_array($entrada['allowedSidebarModules']) ? array_values($entrada['allowedSidebarModules']) : null)
         : null;
 
-    $estados = obtenerTodosLosEstadosTenants();
-    $estado = is_array($estados[$nitKey] ?? null) ? $estados[$nitKey] : [];
+    $bloqueoTenant = adquirirBloqueoTenant($nitKey);
+    if ($bloqueoTenant === null) {
+        responder(503, ['ok' => false, 'error' => 'La empresa está guardando cambios en este momento. Reintente en unos segundos.']);
+    }
+    $estado = leerEstadoTenant($nitKey) ?? [];
     $estado['activeModules'] = $activeModules;
     $estado['allowedSidebarModules'] = $allowedSidebar;
     if (!is_array($estado['organization'] ?? null)) {
@@ -1209,6 +1081,7 @@ if ($accion === 'actualizar_modulos_empresa' && $metodo === 'POST') {
     }
     $estado['updatedAtServer'] = date('c');
     guardarEstadoTenantDirecto($nitKey, $estado);
+    liberarBloqueoTenant($bloqueoTenant);
 
     $usuarioTarget = strtolower(trim((string) ($entrada['usuarioTarget'] ?? '')));
     if ($usuarioTarget !== '' && array_key_exists('userModulosPermitidos', $entrada)) {
@@ -1326,8 +1199,11 @@ if ($accion === 'editar_empresa' && $metodo === 'POST') {
     guardarUsuariosClientes($usuarios);
 
     // 2. Actualizar estado y clasificación Res. 0312 en la base de datos de la empresa
-    $estados = obtenerTodosLosEstadosTenants();
-    $estado = $estados[$nitKey] ?? [];
+    $bloqueoTenant = adquirirBloqueoTenant($nitKey);
+    if ($bloqueoTenant === null) {
+        responder(503, ['ok' => false, 'error' => 'La empresa está guardando cambios en este momento. Reintente en unos segundos.']);
+    }
+    $estado = leerEstadoTenant($nitKey) ?? [];
     if (!is_array($estado['characterization'] ?? null)) $estado['characterization'] = [];
     if (!is_array($estado['organization'] ?? null)) $estado['organization'] = [];
 
@@ -1378,6 +1254,7 @@ if ($accion === 'editar_empresa' && $metodo === 'POST') {
     $estado['organization']['sstStandardCount'] = $clasif['count'];
 
     guardarEstadoTenantDirecto($nitKey, $estado);
+    liberarBloqueoTenant($bloqueoTenant);
 
     responder(200, [
         'ok' => true,

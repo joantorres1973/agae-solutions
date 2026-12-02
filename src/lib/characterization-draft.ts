@@ -51,7 +51,38 @@ export interface TenantDatabaseRecord {
  * Normaliza cualquier representación de NIT ("901.695.240-1", "admin.901695240", "123456-7")
  * extrayendo siempre la base antes del guion de verificación para que coincida 100% con auth.tsx.
  */
+/**
+ * Un valor "tiene forma de NIT" si solo contiene dígitos y separadores (puntos, comas, espacios)
+ * con un dígito de verificación opcional tras guion, y opcionalmente el prefijo "NIT".
+ * Ej.: "900.123.456-7", "900123456", "NIT 900 123 456-7".
+ */
+const NIT_SHAPE = /^(?:nit[\s.:#-]*)?\d[\d\s.,]*(?:-\s*\d+)?$/i;
+
+/**
+ * Llave canónica de empresa (tenant).
+ * - Si el valor tiene forma de NIT → solo dígitos antes del guion (máx. 9).
+ * - Si NO (usuario, correo, nombre) → minúsculas alfanuméricas completas.
+ *   Antes "prueba2" se convertía en "2" y varias empresas compartían la misma llave.
+ */
 export function normalizeNitKey(nit: string | undefined | null): string {
+  if (!nit) return '';
+  const cleaned = String(nit).trim().replace(/^admin\./i, '');
+  if (NIT_SHAPE.test(cleaned)) {
+    const sinPrefijo = cleaned.replace(/^nit[\s.:#-]*/i, '');
+    const beforeHyphen = sinPrefijo.split('-')[0] || sinPrefijo;
+    const digits = beforeHyphen.replace(/\D+/g, '');
+    if (digits) {
+      return digits.length > 9 ? digits.slice(0, 9) : digits;
+    }
+  }
+  return cleaned.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Algoritmo ANTERIOR de llave (solo dígitos aunque el valor no fuera un NIT: "prueba2" → "2").
+ * Se conserva únicamente para localizar y migrar datos guardados con la llave vieja.
+ */
+export function legacyNitKey(nit: string | undefined | null): string {
   if (!nit) return '';
   const cleaned = String(nit).trim().replace(/^admin\./i, '');
   const beforeHyphen = cleaned.split('-')[0] || cleaned;
@@ -62,17 +93,56 @@ export function normalizeNitKey(nit: string | undefined | null): string {
   return cleaned.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+type TenantSessionUser = { usuario?: string; nit?: string; empresa?: string } | null | undefined;
+
+/**
+ * ÚNICA llave de empresa para la sesión activa. Se usa igual al GUARDAR y al LEER del servidor.
+ * Prioridad: NIT de la cuenta → usuario → nombre de empresa.
+ */
+export function getSessionTenantKey(user: TenantSessionUser): string {
+  if (!user) return '';
+  return (
+    normalizeNitKey(user.nit) ||
+    normalizeNitKey(user.usuario) ||
+    String(user.empresa || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  );
+}
+
+/**
+ * Llave destino para guardar en la nube / caché local.
+ * - Con sesión: siempre la llave de sesión (simétrica con la restauración).
+ *   Si la cuenta tiene NIT y la organización en memoria tiene OTRO NIT, devuelve '' (no guardar:
+ *   el estado en memoria pertenece a otra empresa).
+ * - Sin sesión (asistente previo al registro): el NIT de la organización.
+ */
+export function resolveTenantSaveKey(
+  user: TenantSessionUser,
+  organizationNit?: string | null,
+  characterizationNit?: string | null
+): string {
+  const orgKey = normalizeNitKey(organizationNit || characterizationNit);
+  if (!user) return orgKey;
+  const userNitKey = normalizeNitKey(user.nit);
+  if (userNitKey && orgKey && orgKey !== userNitKey) return '';
+  return getSessionTenantKey(user);
+}
+
 /**
  * Devuelve claves candidatas (con y sin separación por guion) para compatibilidad con registros previos.
+ * La variante "solo dígitos" se aplica únicamente a valores con forma de NIT, para que
+ * "prueba2" no lea datos guardados bajo la llave compartida "2".
  */
 function getCandidateNitKeys(nit: string | undefined | null): string[] {
   if (!nit) return [];
   const primary = normalizeNitKey(nit);
-  const rawDigits = String(nit).replace(/^admin\./i, '').replace(/\D+/g, '');
-  const legacy = rawDigits.length > 9 ? rawDigits.slice(0, 9) : rawDigits;
   const set = new Set<string>();
   if (primary) set.add(primary);
-  if (legacy) set.add(legacy);
+  const sinAdmin = String(nit).trim().replace(/^admin\./i, '');
+  if (NIT_SHAPE.test(sinAdmin)) {
+    const rawDigits = sinAdmin.replace(/\D+/g, '');
+    const legacy = rawDigits.length > 9 ? rawDigits.slice(0, 9) : rawDigits;
+    if (legacy) set.add(legacy);
+  }
   return Array.from(set);
 }
 

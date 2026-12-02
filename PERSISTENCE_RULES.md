@@ -24,7 +24,17 @@
    - `addWorker` y `bulkAddWorkers` deben invocar `persistWorkersImmediately(...)` fuera del updater `setWorkers(prev => ...)`.
    - El servidor (`public/api/estado-empresa.php`) ignora cualquier payload `workers: []` si la empresa ya tiene trabajadores guardados, salvo que se envíe explícitamente `allowEmptyWorkers: true` desde `purgeWorkers()`.
    - El desbloqueo de `isCloudHydrationInFlight` en `.finally(...)` debe esperar al menos `750ms` (> debounce máximo de `600ms`).
-6. **Prohibición de `resetToCleanClientEnvironment` destructivo en relogueo:**
+6. **Llave única de empresa (incidente 02/12/2026 — `prueba2` → `"2"`):**
+   - Toda lectura y escritura en `/api/estado-empresa.php` usa la llave de `getSessionTenantKey(user)` (con sesión) o `resolveTenantSaveKey(user, organization.nit, characterization nit)` (que devuelve la misma llave, o `''` si la organización en memoria es de otra empresa). **Nunca** calcular la llave a mano con `normalizeNitKey(organization.nit || ...)`.
+   - `normalizeNitKey` solo reduce a dígitos los valores con forma de NIT. `legacyNitKey` (algoritmo viejo) existe **solo** para migrar datos antiguos en `fetchTenantCloudStateWithLegacy`, que exige comprobar que los datos son de esta empresa (`accept`) antes de usarlos.
+
+7. **Prohibición de `resetToCleanClientEnvironment` destructivo en relogueo:**
    - `resetToCleanClientEnvironment` **nunca** debe llamar `pushTenantCloudState` salvo cuando `options?.syncToCloud === true` (caracterización explícita del usuario).
    - Al iniciar o reiniciar sesión (`useEffect` de `user`), si no existe `tenantDb` en `localStorage`, **no** se debe inicializar entorno limpio ni mostrar el toast de entorno limpio hasta confirmar que `fetchTenantCloudState(tenantKey)` devolvió `null` desde el servidor.
    - El `useEffect` de cambio de usuario debe depender únicamente de `[user?.usuario, user?.nit]` (nunca de `resetToCleanClientEnvironment` ni `characterization`).
+
+8. **Almacenamiento en el servidor (02/12/2026):**
+   - Todo acceso al estado de una empresa en PHP pasa por `public/api/lib-estado-tenants.php` (definir `AGAE_TENANT_LIB` antes del `require_once`). Prohibido leer o escribir `tenants/tenant_*.php` o `agae_tenant_states` directamente.
+   - Cualquier leer → modificar → escribir va dentro de `conBloqueoTenant()` o entre `adquirirBloqueoTenant()` y `liberarBloqueoTenant()`.
+   - No volver a escribir en SQLite de `/tmp`. Fuente de verdad: el archivo por empresa; MySQL es opcional.
+   - En el cliente, `pushTenantCloudState` encola los envíos: no hacer `fetch` directo a `estado-empresa.php`.

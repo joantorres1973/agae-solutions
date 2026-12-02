@@ -20,7 +20,10 @@ import {
   saveTenantCharacterization,
   loadTenantDatabase,
   saveTenantDatabase,
-  normalizeNitKey
+  normalizeNitKey,
+  legacyNitKey,
+  getSessionTenantKey,
+  resolveTenantSaveKey
 } from './characterization-draft';
 import { hasEnvironmentalCore, huellaCarbonoEnPlan, isTabOutsidePlan, MODULE_LABELS, planName, tabModuleLabel } from './plan-rules';
 import type { ServiceModality, ServiceOptionId } from './pricing-calculator';
@@ -221,7 +224,14 @@ import {
   calculateCommunicationMetrics
 } from './communication-mock';
 import { getPublicQrReports, savePublicQrReport } from './qr-reports-storage';
-import { safeSetLocalStorageItem, fetchTenantCloudState, pushTenantCloudState } from './cloud-tenant-sync';
+import {
+  safeSetLocalStorageItem,
+  fetchTenantCloudState,
+  pushTenantCloudState,
+  fetchTenantCloudStateWithLegacy,
+  stripServerMetadata,
+  type LegacyTenantCandidate
+} from './cloud-tenant-sync';
 import {
   initialProcurementState,
   calculateProcurementMetrics
@@ -4434,9 +4444,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
         safeSetLocalStorageItem('agae_solutions_core_state_v1', JSON.stringify(toSave));
         if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
-          const sessionNitKey = user ? normalizeNitKey(user.nit || user.usuario) : activeNitKey;
-          if (activeNitKey && (!sessionNitKey || activeNitKey === sessionNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey) {
             saveTenantDatabase(activeNitKey, { coreState: toSave });
             pushTenantCloudState({ coreState: toSave }, activeNitKey).catch(() => { });
           }
@@ -4453,11 +4462,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const deduped = deduplicateWorkers(nextWorkers);
       safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(deduped));
-      const activeNitKey = normalizeNitKey(
-        organization.nit || characterization.identification?.nit || user?.nit || user?.usuario
-      );
-      const explicitUserNitKey = user?.nit ? normalizeNitKey(user.nit) : '';
-      if (activeNitKey && (!explicitUserNitKey || activeNitKey === explicitUserNitKey)) {
+      const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+      if (activeNitKey) {
         saveTenantDatabase(activeNitKey, { workers: deduped });
         if (deduped.length > 0 || allowEmpty) {
           pushTenantCloudState(
@@ -4480,11 +4486,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const dedupedWorkers = deduplicateWorkers(workers);
         safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(dedupedWorkers));
         if (isCleanClientEnvironment && dedupedWorkers.length > 0 && user) {
-          const activeNitKey = normalizeNitKey(
-            organization.nit || characterization.identification?.nit || user?.nit || user?.usuario
-          );
-          const explicitUserNitKey = user?.nit ? normalizeNitKey(user.nit) : '';
-          if (activeNitKey && (!explicitUserNitKey || activeNitKey === explicitUserNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey) {
             saveTenantDatabase(activeNitKey, { workers: dedupedWorkers });
             pushTenantCloudState({ workers: dedupedWorkers }, activeNitKey).catch(() => { });
           }
@@ -4504,9 +4507,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         safeSetLocalStorageItem('agae_annual_work_plan_v1', JSON.stringify(annualWorkPlanDocument));
         safeSetLocalStorageItem('agae_policy_objectives_v1', JSON.stringify(policyObjectivesState));
         if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
-          const sessionNitKey = user ? normalizeNitKey(user.nit || user.usuario) : activeNitKey;
-          if (activeNitKey && (!sessionNitKey || activeNitKey === sessionNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey) {
             saveTenantDatabase(activeNitKey, { annualWorkPlanDocument, accountabilityState, policyObjectivesState, trainingState });
             pushTenantCloudState({ annualWorkPlanDocument, accountabilityState, policyObjectivesState, trainingState }, activeNitKey).catch(() => { });
           }
@@ -4526,9 +4528,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         safeSetLocalStorageItem('agae_copasst_state_v1', JSON.stringify(copasstState));
         if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
-          const sessionNitKey = user ? normalizeNitKey(user.nit || user.usuario) : activeNitKey;
-          if (activeNitKey && activeNitKey !== 'default' && (!sessionNitKey || activeNitKey === sessionNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey && activeNitKey !== 'default') {
             saveTenantDatabase(activeNitKey, { copasstState });
             setCopasstSyncStatus(prev => ({ ...prev, status: 'SAVING', error: undefined }));
             pushTenantCloudState({ copasstState }, activeNitKey)
@@ -4568,9 +4569,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         safeSetLocalStorageItem('agae_ccl_state_v1', JSON.stringify(cclState));
         if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
-          const sessionNitKey = user ? normalizeNitKey(user.nit || user.usuario) : activeNitKey;
-          if (activeNitKey && activeNitKey !== 'default' && (!sessionNitKey || activeNitKey === sessionNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey && activeNitKey !== 'default') {
             saveTenantDatabase(activeNitKey, { cclState });
             setCclSyncStatus(prev => ({ ...prev, status: 'SAVING', error: undefined }));
             pushTenantCloudState({ cclState }, activeNitKey)
@@ -4610,9 +4610,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         safeSetLocalStorageItem('agae_emergency_state_v1', JSON.stringify(emergencyManagementGlobalState));
         if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
-          const sessionNitKey = user ? normalizeNitKey(user.nit || user.usuario) : activeNitKey;
-          if (activeNitKey && activeNitKey !== 'default' && (!sessionNitKey || activeNitKey === sessionNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey && activeNitKey !== 'default') {
             saveTenantDatabase(activeNitKey, { emergencyManagementGlobalState });
             pushTenantCloudState({ emergencyManagementGlobalState }, activeNitKey).catch(() => { });
           }
@@ -4821,9 +4820,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         safeSetLocalStorageItem('agae_sst_standards_v1', JSON.stringify(sstStandards));
         safeSetLocalStorageItem('agae_sst_responsible_v1', JSON.stringify(sstResponsible));
         if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
-          const sessionNitKey = user ? normalizeNitKey(user.nit || user.usuario) : activeNitKey;
-          if (activeNitKey && (!sessionNitKey || activeNitKey === sessionNitKey)) {
+          const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
+          if (activeNitKey) {
             saveTenantDatabase(activeNitKey, {
               hazardsGlobalState,
               organization,
@@ -4856,12 +4854,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === 'undefined' || !user || user.rol === 'demo') return;
     if (isStarkingAccount(user.usuario) || isStarkingAccount(user.empresa)) return;
-    const tenantKey = normalizeNitKey(user.nit || user.usuario) || (user.empresa || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    // Misma llave que usan TODOS los guardados (resolveTenantSaveKey → getSessionTenantKey)
+    const tenantKey = getSessionTenantKey(user);
     if (!tenantKey || tenantKey === 'default') return;
+    const userNitKey = normalizeNitKey(user.nit);
+
+    // ¿El estado encontrado en una llave antigua es de esta empresa?
+    const normName = (s?: string) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const sessionCompanyName = normName(user.empresa);
+    const stateBelongsToSession = (state: Record<string, any>): boolean => {
+      const stateNit = normalizeNitKey(state.organization?.nit || state.characterization?.identification?.nit);
+      if (userNitKey) return stateNit === userNitKey;
+      if (!sessionCompanyName || sessionCompanyName === 'empresacliente' || sessionCompanyName === 'miempresa') return false;
+      const names = [normName(state.organization?.name), normName(state.characterization?.identification?.razonSocial)].filter(Boolean);
+      return names.some(n => n === sessionCompanyName || n.startsWith(sessionCompanyName) || sessionCompanyName.startsWith(n));
+    };
+
+    // Llaves antiguas donde pudieron quedar los datos antes de unificar la llave:
+    // 1) algoritmo viejo solo-dígitos ("prueba2" → "2"): compartida entre empresas → exige identidad.
+    // 2) NIT de la organización cacheado en ESTE navegador por ESTE mismo usuario.
+    const legacyCandidates: LegacyTenantCandidate[] = [];
+    const oldDigitsKey = legacyNitKey(user.nit || user.usuario);
+    if (oldDigitsKey && oldDigitsKey !== tenantKey) {
+      legacyCandidates.push({ key: oldDigitsKey, accept: stateBelongsToSession });
+    }
+    const lastCompanyUserForLegacy = localStorage.getItem('agae_active_company_user');
+    const cachedOrgKey = normalizeNitKey(organization.nit || characterization.identification?.nit);
+    if (cachedOrgKey && cachedOrgKey !== tenantKey && lastCompanyUserForLegacy === user.usuario) {
+      legacyCandidates.push({
+        key: cachedOrgKey,
+        accept: state => stateBelongsToSession(state) ||
+          (!userNitKey && normalizeNitKey(state.organization?.nit || state.characterization?.identification?.nit) === cachedOrgKey)
+      });
+    }
 
     isCloudHydrationInFlight.current = true;
-    fetchTenantCloudState(tenantKey)
-      .then(cloudState => {
+    fetchTenantCloudStateWithLegacy(tenantKey, legacyCandidates)
+      .then(({ state: cloudState, migratedFrom }) => {
         if (!cloudState) {
           const hasLocalTenant = Boolean(loadTenantDatabase(tenantKey) || loadTenantCharacterization(tenantKey));
           if (!hasLocalTenant) {
@@ -4869,11 +4898,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           return;
         }
-        // Verificar que el estado del servidor corresponda estrictamente a este NIT
+        // Si la cuenta tiene NIT, el estado del servidor debe corresponder estrictamente a ese NIT.
+        // (Cuentas sin NIT usan su usuario como llave y su organización tiene un NIT distinto: es válido.)
         const cloudNitKey = normalizeNitKey(
           cloudState.organization?.nit || cloudState.characterization?.identification?.nit
         );
-        if (cloudNitKey && cloudNitKey !== tenantKey) return;
+        if (userNitKey && cloudNitKey && cloudNitKey !== userNitKey) return;
+
+        if (migratedFrom) {
+          // Re-guardar bajo la llave canónica para que los próximos refrescos la encuentren directamente.
+          // La llave antigua NO se borra (respaldo).
+          console.info(`[AGAE] Migrando datos de la empresa desde la llave antigua "${migratedFrom}" a "${tenantKey}"`);
+          pushTenantCloudState(stripServerMetadata(cloudState), tenantKey).catch(() => { });
+        }
 
         if (cloudState.characterization && cloudState.characterization.identification) {
           const classification = determineSstCategory(cloudState.characterization);
@@ -5337,7 +5374,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // y el portalUser activo en sesión pertenece a OTRA empresa distinta, ignorar portalUser por completo
     // para jamás mezclar datos de la empresa anterior con la empresa nueva.
     const customNitKey = normalizeNitKey(customChar?.identification?.nit);
-    const portalNitKey = normalizeNitKey(portalUser?.nit || portalUser?.usuario);
+    // Solo el NIT real de la cuenta identifica "otra empresa". Una cuenta sin NIT (ej. usuario "prueba2")
+    // que caracteriza su empresa NO es otra empresa: debe guardar bajo su propia llave de sesión.
+    const portalNitKey = normalizeNitKey(portalUser?.nit);
     const effectivePortalUser =
       customNitKey && portalNitKey && customNitKey !== portalNitKey
         ? null
@@ -5497,11 +5536,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       })).slice(0, 1);
     }
 
+    // Llave de empresa simétrica con la restauración: con sesión → llave de sesión; sin sesión → NIT.
+    const tenantStorageKey = cleanNit
+      ? (effectivePortalUser
+        ? resolveTenantSaveKey(effectivePortalUser, cleanNit, cleanNit) || normalizeNitKey(cleanNit)
+        : normalizeNitKey(cleanNit))
+      : '';
+
     if (cleanNit) {
       saveTenantCharacterization(cleanNit, char);
+      if (tenantStorageKey && tenantStorageKey !== normalizeNitKey(cleanNit)) {
+        saveTenantCharacterization(tenantStorageKey, char);
+      }
     }
 
-    const existingTenantDb = cleanNit ? loadTenantDatabase(cleanNit) : null;
+    const existingTenantDb = cleanNit
+      ? (loadTenantDatabase(tenantStorageKey) || loadTenantDatabase(cleanNit))
+      : null;
     const selectedModules = modules || existingTenantDb?.activeModules || ['SST'];
     const ciiuCode = char.identification?.codigoCiiu || '';
     const economicActivity = char.identification?.actividadEconomicaPrincipal || '';
@@ -5995,7 +6046,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem('agae_is_clean_client_env', 'true');
 
         if (cleanNit) {
-          const tenantKey = normalizeNitKey(cleanNit);
+          // Con sesión iniciada se guarda bajo la llave de sesión (la misma con que se restaura al refrescar)
+          const tenantKey = tenantStorageKey;
           const cleanPayload = {
             organization: cleanOrg,
             characterization: cleanChar,
@@ -6170,7 +6222,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       organization.name.includes('Logistica & Manufactura Andina') ||
       organization.nit === '901.458.923-4';
 
-    const userNitKey = normalizeNitKey(user.nit || user.usuario);
+    // Llave de sesión: la misma que usan los guardados y la restauración en la nube
+    const userNitKey = getSessionTenantKey(user);
+    const accountNitKey = normalizeNitKey(user.nit);
     const orgNitKey = normalizeNitKey(organization.nit);
     const lastCompanyUser = typeof window !== 'undefined' ? localStorage.getItem('agae_active_company_user') : null;
 
@@ -6178,7 +6232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       !isClean ||
       isLegacyAndina ||
       (user.usuario && lastCompanyUser !== user.usuario) ||
-      (userNitKey && orgNitKey !== userNitKey)
+      (accountNitKey && orgNitKey !== accountNitKey)
     ) {
       if (typeof window !== 'undefined' && user.usuario) {
         try {
@@ -8843,9 +8897,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const purgeWorkers = () => {
     if (blockedByDemo()) return;
     setWorkers([]);
-    const activeNit = normalizeNitKey(
-      organization.nit || characterization.identification?.nit || user?.nit || user?.usuario
-    );
+    const activeNit = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
     if (activeNit) {
       saveTenantDatabase(activeNit, { workers: [] });
       pushTenantCloudState({ workers: [] }, activeNit, { allowEmptyWorkers: true }).catch(() => { });

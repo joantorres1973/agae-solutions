@@ -1,15 +1,13 @@
 <?php
 /**
- * AGAE SOLUTIONS — Base de Datos Relacional Multi-Tenant por Empresa (Custodia Legal 20 Años Dec. 1072/2015)
+ * AGAE SOLUTIONS — Estado integral por empresa (Multi-Tenant) — Custodia Legal 20 Años Dec. 1072/2015
  *
- * Motores SQL soportados automáticamente (sin requerir pasos manuales):
- *   1. MySQL / MariaDB vía PDO (si existe config-db.php).
- *   2. SQLite3 Transaccional ACID (WAL mode) vía PDO en `database/agae_cloud.sqlite` (automático en DonWeb).
- *   3. Respaldo espejo por empresa en `tenants/tenant_{id}.php` con bloqueo atómico (`LOCK_EX`).
+ * Almacenamiento: ver `lib-estado-tenants.php` (archivo por empresa con escritura atómica, bloqueo
+ * `flock` por empresa en cada guardado, copia opcional en MySQL y respaldos rotativos).
  *
  * Acciones:
  *   GET  ?accion=obtener&tenant=xxx   -> Recupera el estado integral de la organización
- *   POST ?accion=guardar&tenant=xxx   -> Guarda el estado integral de la organización
+ *   POST ?accion=guardar&tenant=xxx   -> Fusiona y guarda el estado integral de la organización
  */
 declare(strict_types=1);
 
@@ -42,6 +40,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     exit;
 }
 
+define('AGAE_TENANT_LIB', true);
+require_once __DIR__ . '/lib-estado-tenants.php';
+
 function responder(int $codigo, array $datos): void
 {
     http_response_code($codigo);
@@ -53,160 +54,6 @@ function normalizarTenant(string $raw): string
 {
     $clean = strtolower(preg_replace('/[^a-zA-Z0-9_-]/', '', $raw) ?? '');
     return $clean !== '' ? substr($clean, 0, 64) : '';
-}
-
-/**
- * Conector SQL automático:
- * - Usa MySQL si existe `config-db.php`
- * - Si no existe, inicializa automáticamente una base de datos SQL SQLite3 (ACID + WAL) en `database/agae_cloud.sqlite`
- */
-function obtenerConexionSql(): ?array
-{
-    // 1. Intentar MySQL si se configuró config-db.php
-    $archivoConfig = __DIR__ . '/config-db.php';
-    if (is_file($archivoConfig)) {
-        try {
-            $cfg = require $archivoConfig;
-            if (is_array($cfg) && !empty($cfg['host']) && !empty($cfg['dbname']) && !empty($cfg['user'])) {
-                $dsn = sprintf(
-                    'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-                    $cfg['host'],
-                    (int) ($cfg['port'] ?? 3306),
-                    $cfg['dbname']
-                );
-                $pdo = new PDO($dsn, (string) $cfg['user'], (string) ($cfg['pass'] ?? ''), [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
-                ]);
-                $pdo->exec("
-                    CREATE TABLE IF NOT EXISTS agae_tenant_states (
-                        tenant_id VARCHAR(64) NOT NULL PRIMARY KEY,
-                        state_json LONGTEXT NOT NULL,
-                        updated_at DATETIME NOT NULL
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-                ");
-                return ['pdo' => $pdo, 'driver' => 'mysql'];
-            }
-        } catch (Throwable $e) {
-            error_log('estado-empresa.php MySQL fallback: ' . $e->getMessage());
-        }
-    }
-
-    // 2. Motor SQL SQLite3 ACID en disco rápido local (/tmp) para no bloquear NFS en DonWeb
-    if (class_exists('PDO') && in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-        try {
-            $sqlitePath = sys_get_temp_dir() . '/agae_cloud_tenants.sqlite';
-            $pdo = new PDO('sqlite:' . $sqlitePath, null, null, [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                PDO::ATTR_TIMEOUT => 3
-            ]);
-            $pdo->exec('PRAGMA synchronous = NORMAL;');
-            $pdo->exec("
-                CREATE TABLE IF NOT EXISTS agae_tenant_states (
-                    tenant_id TEXT NOT NULL PRIMARY KEY,
-                    state_json TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-            ");
-            return ['pdo' => $pdo, 'driver' => 'sqlite'];
-        } catch (Throwable $e) {
-            error_log('estado-empresa.php SQLite fallback: ' . $e->getMessage());
-        }
-    }
-
-    return null;
-}
-
-function rutaArchivoTenant(string $tenantId): string
-{
-    $dir = __DIR__ . '/tenants';
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0755, true);
-        @file_put_contents($dir . '/.htaccess', "Deny from all\n");
-    }
-    return $dir . '/tenant_' . $tenantId . '.php';
-}
-
-function leerEstadoTenant(string $tenantId): ?array
-{
-    $conn = obtenerConexionSql();
-    if ($conn !== null) {
-        try {
-            /** @var PDO $pdo */
-            $pdo = $conn['pdo'];
-            $stmt = $pdo->prepare('SELECT state_json, updated_at FROM agae_tenant_states WHERE tenant_id = :tid LIMIT 1');
-            $stmt->execute([':tid' => $tenantId]);
-            $row = $stmt->fetch();
-            if ($row && !empty($row['state_json'])) {
-                $decoded = json_decode((string) $row['state_json'], true);
-                if (is_array($decoded)) {
-                    $decoded['updatedAtServer'] = $row['updated_at'];
-                    $decoded['dbEngine'] = $conn['driver'];
-                    return $decoded;
-                }
-            }
-        } catch (Throwable $e) {
-            error_log('Error leyendo SQL tenant: ' . $e->getMessage());
-        }
-    }
-
-    $ruta = rutaArchivoTenant($tenantId);
-    if (!is_file($ruta)) {
-        return null;
-    }
-    $contenido = (string) @file_get_contents($ruta);
-    if ($contenido === '') return null;
-
-    $pos = strpos($contenido, '{');
-    if ($pos === false) return null;
-    $datos = json_decode(substr($contenido, $pos), true);
-    return is_array($datos) ? $datos : null;
-}
-
-function guardarEstadoTenant(string $tenantId, array $estado): bool
-{
-    $ahora = date('Y-m-d H:i:s');
-    $estado['updatedAtServer'] = date('c');
-    $json = json_encode($estado, JSON_UNESCAPED_UNICODE);
-    if ($json === false) {
-        return false;
-    }
-
-    $guardadoSql = false;
-    $conn = obtenerConexionSql();
-    if ($conn !== null) {
-        try {
-            /** @var PDO $pdo */
-            $pdo = $conn['pdo'];
-            if ($conn['driver'] === 'mysql') {
-                $stmt = $pdo->prepare("
-                    INSERT INTO agae_tenant_states (tenant_id, state_json, updated_at)
-                    VALUES (:tid, :json, :now)
-                    ON DUPLICATE KEY UPDATE state_json = VALUES(state_json), updated_at = VALUES(updated_at)
-                ");
-            } else {
-                $stmt = $pdo->prepare("
-                    INSERT INTO agae_tenant_states (tenant_id, state_json, updated_at)
-                    VALUES (:tid, :json, :now)
-                    ON CONFLICT(tenant_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at
-                ");
-            }
-            $guardadoSql = $stmt->execute([
-                ':tid' => $tenantId,
-                ':json' => $json,
-                ':now' => $ahora
-            ]);
-        } catch (Throwable $e) {
-            error_log('Error guardando SQL tenant: ' . $e->getMessage());
-        }
-    }
-
-    $ruta = rutaArchivoTenant($tenantId);
-    $cabecera = "<?php http_response_code(404); exit; ?>\n";
-    $guardadoArchivo = @file_put_contents($ruta, $cabecera . $json) !== false;
-
-    return $guardadoSql || $guardadoArchivo;
 }
 
 function verificarEstadoAdministrativoTenant(string $tenantId): ?array
@@ -281,8 +128,11 @@ if ($accion === 'guardar' && $metodo === 'POST') {
     if (!is_array($statePayload)) {
         responder(400, ['ok' => false, 'error' => 'Objeto state inválido']);
     }
+    // Metadatos que solo asigna el servidor
+    unset($statePayload['updatedAtServer'], $statePayload['dbEngine']);
 
     // Si viene una caracterización válida, levantar cualquier rastro de baja previa sobre este NIT o correo
+    // (PENDIENTE paso 3 del plan: exigir autenticación antes de permitir esto)
     if (!empty($statePayload['characterization']['identification'])) {
         $rutaCfg = __DIR__ . '/data-superadmin-config.php';
         if (is_file($rutaCfg)) {
@@ -312,7 +162,7 @@ if ($accion === 'guardar' && $metodo === 'POST') {
                         $cfgData['updatedAt'] = date('c');
                         @file_put_contents(
                             $rutaCfg,
-                            "<?php http_response_code(404); exit; ?>\n" . json_encode($cfgData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
+                            TENANT_CABECERA_PROTEGIDA . json_encode($cfgData, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)
                         );
                     }
                 }
@@ -325,21 +175,35 @@ if ($accion === 'guardar' && $metodo === 'POST') {
         responder($bloqueo['codigo'], $bloqueo['payload']);
     }
 
-    $actual = leerEstadoTenant($tenantBody) ?? [];
-    if (
-        isset($statePayload['workers']) &&
-        is_array($statePayload['workers']) &&
-        count($statePayload['workers']) === 0 &&
-        !empty($actual['workers']) &&
-        is_array($actual['workers']) &&
-        empty($cuerpo['allowEmptyWorkers'])
-    ) {
-        $statePayload['workers'] = $actual['workers'];
-    }
-    $fusionado = array_merge($actual, $statePayload);
-    $exito = guardarEstadoTenant($tenantBody, $fusionado);
+    $permitirTrabajadoresVacios = !empty($cuerpo['allowEmptyWorkers']);
 
-    responder(200, [
+    // Leer → fusionar → escribir DENTRO del bloqueo: así dos guardados simultáneos
+    // (p. ej. trabajadores y organización) no se pisan entre sí.
+    $exito = conBloqueoTenant($tenantBody, function () use ($tenantBody, $statePayload, $permitirTrabajadoresVacios): bool {
+        $actual = leerEstadoTenant($tenantBody) ?? [];
+        if (
+            isset($statePayload['workers']) &&
+            is_array($statePayload['workers']) &&
+            count($statePayload['workers']) === 0 &&
+            !empty($actual['workers']) &&
+            is_array($actual['workers']) &&
+            !$permitirTrabajadoresVacios
+        ) {
+            $statePayload['workers'] = $actual['workers'];
+        }
+        $fusionado = array_merge($actual, $statePayload);
+        return guardarEstadoTenant($tenantBody, $fusionado);
+    });
+
+    if ($exito === null) {
+        responder(503, [
+            'ok' => false,
+            'tenantId' => $tenantBody,
+            'error' => 'El servidor está ocupado guardando otros cambios de esta empresa. Reintente en unos segundos.'
+        ]);
+    }
+
+    responder($exito ? 200 : 500, [
         'ok' => $exito,
         'tenantId' => $tenantBody,
         'updatedAt' => date('c')
