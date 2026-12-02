@@ -1,0 +1,26 @@
+import { PHP } from '@php-wasm/universal';
+import { loadNodeRuntime } from '@php-wasm/node';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const API = fileURLToPath(new URL('../../public/api', import.meta.url));
+const php = new PHP(await loadNodeRuntime('8.2', { emscriptenOptions: { processId: 1 } }));
+php.mkdir('/www/api');
+for (const f of ['lib-auth-sesion.php', 'lib-modulos.php', 'archivos.php', 'normatividad-oficial.php']) php.writeFile(`/www/api/${f}`, fs.readFileSync(`${API}/${f}`, 'utf8'));
+let fallos = 0;
+const check = (n, c, e = '') => { console.log(`${c ? 'OK  ' : 'FAIL'} ${n}${!c ? '  → ' + String(e).slice(0, 300) : ''}`); if (!c) fallos++; };
+const enc = new TextEncoder();
+const call = async (script, query, body, headers = {}) => {
+  const r = await php.run({ scriptPath: `/www/api/${script}`, relativeUri: `/api/${script}?${query}`, method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: enc.encode(JSON.stringify(body)) });
+  let json = null; try { json = JSON.parse(r.text); } catch {} return { status: r.httpStatusCode, json, text: r.text };
+};
+const A = (await php.run({ code: `<?php define('AGAE_AUTH_LIB', true); require '/www/api/lib-auth-sesion.php'; echo sesionEmitirToken(['usuario'=>'admin.900123456','email'=>'a@a.com','nit'=>'900123456','empresa'=>'A','rol'=>'cliente']);` })).text.trim();
+const png = 'data:image/png;base64,' + Buffer.from('89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D4944415478DA63F8CFC0F01F0005000201E2B5C2EE0000000049454E44AE426082', 'hex').toString('base64');
+let r = await call('archivos.php', 'tenant=800555111', { fileName: 'x.png', dataUrl: png, tenantId: '800555111' });
+check('subir archivo sin sesión → 401', r.status === 401, r.text);
+r = await call('archivos.php', 'tenant=800555111', { fileName: 'x.png', dataUrl: png, tenantId: '800555111' }, { 'X-Auth-Token': A });
+check('con sesión de A, aunque pida la carpeta de B, se guarda en la de A', r.json?.ok === true && r.json.url.startsWith('/uploads/900123456/'), r.text);
+check('nombre con 32 caracteres aleatorios', /_[0-9a-f]{32}\.png$/.test(r.json?.url || ''), r.text);
+r = await call('normatividad-oficial.php', '', { normNumber: '1', title: 'Falsa', officialSourceUrl: 'javascript:alert(1)' });
+check('agregar norma al catálogo central sin Super-Admin → 403', r.status === 403, r.text);
+console.log(fallos === 0 ? '\nTODAS LAS PRUEBAS PASARON' : `\n${fallos} PRUEBA(S) FALLARON`);
+process.exit(fallos ? 1 : 0);

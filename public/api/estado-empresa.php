@@ -204,15 +204,12 @@ if ($accion === 'guardar' && $metodo === 'POST') {
     // (p. ej. trabajadores y organización) no se pisan entre sí.
     $exito = conBloqueoTenant($tenantBody, function () use ($tenantBody, $statePayload, $permitirTrabajadoresVacios): bool {
         $actual = leerEstadoTenant($tenantBody) ?? [];
-        if (
-            isset($statePayload['workers']) &&
-            is_array($statePayload['workers']) &&
-            count($statePayload['workers']) === 0 &&
-            !empty($actual['workers']) &&
-            is_array($actual['workers']) &&
-            !$permitirTrabajadoresVacios
-        ) {
-            $statePayload['workers'] = $actual['workers'];
+        // Trabajadores: fusión por trabajador (nunca reemplazo de la lista completa), salvo "purgar"
+        if (isset($statePayload['workers']) && is_array($statePayload['workers']) && !$permitirTrabajadoresVacios) {
+            $statePayload['workers'] = fusionarTrabajadores(
+                is_array($actual['workers'] ?? null) ? $actual['workers'] : [],
+                $statePayload['workers']
+            );
         }
         $fusionado = array_merge($actual, $statePayload);
         return guardarEstadoTenant($tenantBody, $fusionado);

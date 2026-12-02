@@ -354,3 +354,58 @@ function conBloqueoTenant(string $tenantId, callable $fn)
         liberarBloqueoTenant($h);
     }
 }
+
+/**
+ * Fusiona la lista de trabajadores POR TRABAJADOR (por `id`) en lugar de reemplazar la lista completa.
+ *
+ * Antes, cada guardado reemplazaba `workers` entero: si un navegador enviaba una lista vieja o incompleta
+ * (p. ej. agregó un trabajador antes de terminar de cargar los datos de la nube), se borraban los demás.
+ * Ahora:
+ *  - Un trabajador que llega se inserta o actualiza; si el guardado tiene un `updatedAt` MÁS RECIENTE,
+ *    se conserva el guardado (otro dispositivo lo modificó después).
+ *  - Un trabajador que no llega NO se borra (los retiros son lógicos: cambian el estado del trabajador).
+ *  - Vaciar la base de trabajadores solo ocurre con `allowEmptyWorkers` (acción explícita "purgar").
+ */
+function fusionarTrabajadores(array $actuales, array $entrantes): array
+{
+    $resultado = [];
+    $indice = [];
+    foreach ($actuales as $w) {
+        if (!is_array($w) || empty($w['id'])) continue;
+        $id = (string) $w['id'];
+        $indice[$id] = count($resultado);
+        $resultado[] = $w;
+    }
+    $nuevos = [];
+    foreach ($entrantes as $w) {
+        if (!is_array($w) || empty($w['id'])) continue;
+        $id = (string) $w['id'];
+        if (isset($indice[$id])) {
+            $guardado = $resultado[$indice[$id]];
+            if (trabajadorGuardadoEsMasReciente((string) ($guardado['updatedAt'] ?? ''), (string) ($w['updatedAt'] ?? ''))) {
+                continue;
+            }
+            $resultado[$indice[$id]] = $w;
+        } else {
+            $indice[$id] = -1;
+            $nuevos[] = $w;
+        }
+    }
+    // Los nuevos van primero (mismo orden que usa la plataforma: el más reciente arriba)
+    return array_merge($nuevos, $resultado);
+}
+
+/**
+ * true si la fecha guardada es ESTRICTAMENTE más reciente que la entrante.
+ * Acepta "2026-12-02", "2026-12-02 10:00:00" y "2026-12-02T10:00:00.000Z": compara con la precisión
+ * que tengan ambas (si una es solo fecha, se compara por día). En empate gana el entrante.
+ */
+function trabajadorGuardadoEsMasReciente(string $guardado, string $entrante): bool
+{
+    $normalizar = static fn(string $f): string => substr(str_replace('T', ' ', trim($f)), 0, 19);
+    $g = $normalizar($guardado);
+    $e = $normalizar($entrante);
+    if ($g === '' || $e === '') return false;
+    $n = min(strlen($g), strlen($e));
+    return strcmp(substr($g, 0, $n), substr($e, 0, $n)) > 0;
+}

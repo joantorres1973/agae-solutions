@@ -3352,6 +3352,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // --- Persistencia Transversal Aislada por Empresa (Multi-Tenant) ---
   const isPlatformHydrated = useRef(false);
   const isCloudHydrationInFlight = useRef(false);
+  // Si un autoguardado se omitió mientras cargaban los datos de la nube, se repite al terminar la carga
+  // (antes se perdía: los efectos no se volvían a ejecutar hasta el siguiente cambio).
+  const saveSkippedDuringHydration = useRef(false);
+  const [hydrationEpoch, setHydrationEpoch] = useState(0);
+  // Trabajadores agregados mientras cargaban los datos de la nube: se conservan al restaurar la lista
+  const workerIdsAddedDuringHydration = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -4430,9 +4436,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         const toSave = {
           findings,
@@ -4455,12 +4462,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [findings, acpmActions, assets, evidences, tasks, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
+  }, [hydrationEpoch, findings, acpmActions, assets, evidences, tasks, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
   const persistWorkersImmediately = useCallback((nextWorkers: MasterWorker[], allowEmpty = false) => {
     if (typeof window === 'undefined') return;
     try {
       const deduped = deduplicateWorkers(nextWorkers);
+      if (isCloudHydrationInFlight.current) {
+        // Se envían igual (el servidor fusiona por trabajador y no borra a nadie), y se recuerdan
+        // para no perderlos de la pantalla cuando llegue la lista de la nube.
+        deduped.forEach(w => workerIdsAddedDuringHydration.current.add(w.id));
+      }
       safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(deduped));
       const activeNitKey = resolveTenantSaveKey(user, organization.nit, characterization.identification?.nit);
       if (activeNitKey) {
@@ -4479,9 +4491,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [organization.nit, characterization.identification?.nit, user]);
 
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         const dedupedWorkers = deduplicateWorkers(workers);
         safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(dedupedWorkers));
@@ -4497,12 +4510,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [workers, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
+  }, [hydrationEpoch, workers, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         safeSetLocalStorageItem('agae_annual_work_plan_v1', JSON.stringify(annualWorkPlanDocument));
         safeSetLocalStorageItem('agae_policy_objectives_v1', JSON.stringify(policyObjectivesState));
@@ -4518,13 +4532,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [annualWorkPlanDocument, accountabilityState, policyObjectivesState, trainingState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
+  }, [hydrationEpoch, annualWorkPlanDocument, accountabilityState, policyObjectivesState, trainingState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
   // Persistencia automática en localStorage + BD (/api/estado-empresa.php) para COPASST / Vigía SST
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         safeSetLocalStorageItem('agae_copasst_state_v1', JSON.stringify(copasstState));
         if (isCleanClientEnvironment) {
@@ -4559,13 +4574,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 450);
     return () => clearTimeout(timer);
-  }, [copasstState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
+  }, [hydrationEpoch, copasstState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
   // Persistencia automática en localStorage + BD (/api/estado-empresa.php) para CCL
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         safeSetLocalStorageItem('agae_ccl_state_v1', JSON.stringify(cclState));
         if (isCleanClientEnvironment) {
@@ -4600,13 +4616,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 450);
     return () => clearTimeout(timer);
-  }, [cclState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
+  }, [hydrationEpoch, cclState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
   // Persistencia automática en localStorage + BD (/api/estado-empresa.php) para Amenazas y PON
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         safeSetLocalStorageItem('agae_emergency_state_v1', JSON.stringify(emergencyManagementGlobalState));
         if (isCleanClientEnvironment) {
@@ -4621,7 +4638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 450);
     return () => clearTimeout(timer);
-  }, [emergencyManagementGlobalState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
+  }, [hydrationEpoch, emergencyManagementGlobalState, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
   // Sincronización en tiempo real entre pestañas (Aula Virtual -> Tablero SST)
   useEffect(() => {
@@ -4813,9 +4830,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [organization.name, organization.nit, characterization.identification?.representanteLegal, sstResponsible.fullName, sstResponsible.licenseNumber, sstResponsible.managerName, sstResponsible.managerDocNumber, workers, isCleanClientEnvironment]);
 
   useEffect(() => {
-    if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+    if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
     const timer = setTimeout(() => {
-      if (isCloudHydrationInFlight.current) return;
+      if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
       try {
         safeSetLocalStorageItem('agae_hazards_global_state_v1', JSON.stringify(hazardsGlobalState));
         safeSetLocalStorageItem('agae_sst_standards_v1', JSON.stringify(sstStandards));
@@ -4849,7 +4867,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }, 600);
     return () => clearTimeout(timer);
-  }, [hazardsGlobalState, sstStandards, sstResponsible, isCleanClientEnvironment, organization, characterization, user]);
+  }, [hydrationEpoch, hazardsGlobalState, sstStandards, sstResponsible, isCleanClientEnvironment, organization, characterization, user]);
 
   // Restaurar estado multi-dispositivo aislado desde el servidor (/api/estado-empresa.php) al iniciar sesión
   useEffect(() => {
@@ -4890,8 +4908,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     isCloudHydrationInFlight.current = true;
+    let hydrationResolved = false;
     fetchTenantCloudStateWithLegacy(tenantKey, legacyCandidates)
       .then(({ state: cloudState, migratedFrom, status }) => {
+        // Solo con respuesta real del servidor se repiten los guardados omitidos (nunca tras 401/403/sin red)
+        hydrationResolved = status === 'found' || status === 'empty';
         if (!cloudState) {
           // Solo una respuesta "empty" CONFIRMADA por el servidor significa empresa nueva.
           // Sin sesión (401), sin permiso (403) o sin conexión NO se toca nada: el aviso de sesión
@@ -4995,7 +5016,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (Array.isArray(cloudState.workers)) {
           const cleanedCloudWorkers = cloudState.workers.filter((w: any) => !isMockDemoWorker(w));
-          if (cleanedCloudWorkers.length > 0) {
+          const pendingWorkerIds = workerIdsAddedDuringHydration.current;
+          if (pendingWorkerIds.size > 0) {
+            // Conservar los trabajadores agregados mientras cargaba la nube (ya se enviaron al servidor)
+            const cloudIds = new Set(cleanedCloudWorkers.map((w: MasterWorker) => w.id));
+            setWorkers(prev => {
+              const addedMeanwhile = prev.filter(w => pendingWorkerIds.has(w.id) && !cloudIds.has(w.id));
+              return addedMeanwhile.length > 0 ? deduplicateWorkers([...addedMeanwhile, ...cleanedCloudWorkers]) : cleanedCloudWorkers;
+            });
+            saveSkippedDuringHydration.current = true;
+          } else if (cleanedCloudWorkers.length > 0) {
             setWorkers(cleanedCloudWorkers);
             safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(cleanedCloudWorkers));
           }
@@ -5159,6 +5189,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .finally(() => {
         setTimeout(() => {
           isCloudHydrationInFlight.current = false;
+          workerIdsAddedDuringHydration.current = new Set();
+          const repeatSaves = hydrationResolved && saveSkippedDuringHydration.current;
+          saveSkippedDuringHydration.current = false;
+          if (repeatSaves) setHydrationEpoch(n => n + 1);
         }, 750);
       });
   }, [user?.usuario, user?.nit]);

@@ -12,8 +12,10 @@
 2. **Todos los `useEffect` de autoguardado deben validar el bloqueo:**
    - Tanto al inicio del `useEffect` como **dentro del callback de `setTimeout`**:
      ```ts
-     if (!isPlatformHydrated.current || isCloudHydrationInFlight.current || typeof window === 'undefined') return;
+     if (typeof window === 'undefined' || !isPlatformHydrated.current) return;
+     if (isCloudHydrationInFlight.current) { saveSkippedDuringHydration.current = true; return; }
      ```
+   - Cada efecto de autoguardado incluye `hydrationEpoch` en sus dependencias: al terminar la carga de la nube (solo con respuesta `found`/`empty`), si algún guardado se omitió, `hydrationEpoch` aumenta y los efectos se repiten. Un efecto nuevo sin `hydrationEpoch` puede quedarse sin guardar.
    - Esto aplica a `coreState`, `workers`, `annualWorkPlanDocument`, `accountabilityState`, `policyObjectivesState`, `trainingState`, `copasstState`, `cclState`, `emergencyManagementGlobalState`, `hazardsGlobalState`, `sstStandards`, `sstResponsible`, `organization` y `characterization`.
 3. **Simetría absoluta entre guardado y restauración:**
    - Todo módulo o slice que se envíe en `pushTenantCloudState(...)` **debe** tener su bloque de restauración correspondiente dentro de `fetchTenantCloudState(tenantKey).then(cloudState => ...)` (incluyendo `trainingState`, `workers`, `copasstState`, `cclState`, `emergencyManagementGlobalState`, `coreState`, `hazardsGlobalState`, `accountabilityState`, `policyObjectivesState`, `annualWorkPlanDocument`, `organization`, `characterization`, `sstStandards` y `sstResponsible`).
@@ -22,7 +24,9 @@
 5. **Protección de Trabajadores (`workers`) en cliente y servidor:**
    - El `useEffect` reactivo de `workers` **jamás** debe enviar `workers: []` a `pushTenantCloudState` (solo sincroniza cuando `dedupedWorkers.length > 0` y `user` está autenticado).
    - `addWorker` y `bulkAddWorkers` deben invocar `persistWorkersImmediately(...)` fuera del updater `setWorkers(prev => ...)`.
-   - El servidor (`public/api/estado-empresa.php`) ignora cualquier payload `workers: []` si la empresa ya tiene trabajadores guardados, salvo que se envíe explícitamente `allowEmptyWorkers: true` desde `purgeWorkers()`.
+   - El servidor (`public/api/estado-empresa.php`) **fusiona por trabajador** con `fusionarTrabajadores()`: inserta/actualiza por `id`, conserva la versión guardada si su `updatedAt` es más reciente y **nunca** borra a un trabajador ausente del envío. Solo `allowEmptyWorkers: true` (desde `purgeWorkers()`) reemplaza la lista.
+   - Por eso los retiros de trabajadores deben ser lógicos (cambiar su estado y `updatedAt`), no quitarlos del arreglo: quitarlo del arreglo no lo borra del servidor.
+   - Toda modificación de un trabajador debe actualizar `updatedAt` (la plataforma guarda la fecha `YYYY-MM-DD`; el servidor compara con la precisión común y en empate gana el último envío), o un dispositivo con una copia vieja de otro día podría ganar.
    - El desbloqueo de `isCloudHydrationInFlight` en `.finally(...)` debe esperar al menos `750ms` (> debounce máximo de `600ms`).
 6. **Llave única de empresa (incidente 02/12/2026 — `prueba2` → `"2"`):**
    - Toda lectura y escritura en `/api/estado-empresa.php` usa la llave de `getSessionTenantKey(user)` (con sesión) o `resolveTenantSaveKey(user, organization.nit, characterization nit)` (que devuelve la misma llave, o `''` si la organización en memoria es de otra empresa). **Nunca** calcular la llave a mano con `normalizeNitKey(organization.nit || ...)`.
@@ -46,3 +50,5 @@
    - Tipos de token: `sesion` (login), `enlace` (crear/restablecer clave), Super-Admin (sin `typ`). Cada endpoint verifica el tipo que espera.
    - Endpoints de módulos (`reportes`, `sociodemografico`, `encuestas`, `inspecciones`, `copasst`, `sugerencias`, `ia-gemini`): usar `lib-modulos.php`. Los formularios públicos solo **crean**; listar, modificar o limpiar exige `moduloExigirSesion()` y filtrar con `moduloTenantPermitido()`. Toda escritura va entre `moduloBloquear()` y `moduloLiberar()`.
    - **Prohibido** enviar datos de trabajadores o de empresas a servicios externos públicos (ntfy.sh, pastebins, webhooks de terceros).
+
+10. **Pruebas (02/12/2026):** antes de desplegar cambios en `public/api/` correr `npm run test:api`. Al agregar una regla de seguridad o persistencia, agregar su prueba en `tests/api/`.

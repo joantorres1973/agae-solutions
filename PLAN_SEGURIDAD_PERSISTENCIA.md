@@ -90,8 +90,13 @@
 - [ ] `data-superadmin-config.php` lo escriben `wompi.php` y `admin-master.php` sin bloqueo compartido.
 - [ ] Los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos (ya existía).
 
-### 4. Mejoras estructurales (después)
-- [ ] Separar `workers` en su propio endpoint o tabla con guardado por registro.
-- [ ] Dividir `src/lib/store.tsx` (~19.700 líneas) en stores por módulo.
-- [ ] Hacer que los efectos de guardado se vuelvan a ejecutar cuando termina la hidratación (hoy salen con `return` y no se reprograman).
-- [ ] Pruebas automatizadas mínimas de persistencia.
+### 4. Mejoras estructurales
+- [x] Trabajadores guardados **por trabajador**: `fusionarTrabajadores()` en `lib-estado-tenants.php` fusiona por `id` en lugar de reemplazar la lista. Un navegador con una lista vieja o incompleta ya no borra a nadie; si el servidor tiene una versión con `updatedAt` más reciente, la conserva. Vaciar la base solo con `allowEmptyWorkers` (purgar).
+- [x] Los autoguardados omitidos durante la carga de la nube se repiten al terminar (`saveSkippedDuringHydration` + `hydrationEpoch` en las dependencias), solo si el servidor respondió (`found`/`empty`), nunca tras 401/403/sin red.
+- [x] Un trabajador agregado mientras carga la nube se conserva en pantalla al llegar la lista del servidor (`workerIdsAddedDuringHydration`).
+- [x] Pruebas automáticas: `npm run test:api` (PHP 8.2 real en WebAssembly, sin red ni datos reales). Cubre sesión/tokens, módulos, archivos, Wompi, votación, precios (paridad PHP ↔ TypeScript) y fusión de trabajadores. Correr antes de cada despliegue.
+- [ ] Dividir `src/lib/store.tsx` (~19.800 líneas) en stores por módulo. **Propuesta, por etapas** (un módulo por commit, probando en el navegador entre cada uno):
+  1. Extraer funciones puras sin estado (deduplicación, normalizadores, valores por defecto) a `src/lib/store/*.ts`.
+  2. Extraer la persistencia (efectos de autoguardado + bloque de restauración) a un hook `useTenantPersistence` con un registro de "slices" (nombre, valor, setter, restaurar), para que guardado y restauración sean simétricos por construcción.
+  3. Mover módulos aislados (COPASST, CCL, emergencias) a contextos propios, empezando por el más pequeño.
+  4. Trabajadores al final, por ser el más usado.
