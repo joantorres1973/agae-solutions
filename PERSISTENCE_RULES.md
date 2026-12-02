@@ -19,3 +19,8 @@
    - Todo módulo o slice que se envíe en `pushTenantCloudState(...)` **debe** tener su bloque de restauración correspondiente dentro de `fetchTenantCloudState(tenantKey).then(cloudState => ...)` (incluyendo `trainingState`, `workers`, `copasstState`, `cclState`, `emergencyManagementGlobalState`, `coreState`, `hazardsGlobalState`, `accountabilityState`, `policyObjectivesState`, `annualWorkPlanDocument`, `organization`, `characterization`, `sstStandards` y `sstResponsible`).
 4. **No usar `localStorage` como única fuente de verdad al refrescar:**
    - Si el navegador supera la cuota de `localStorage` (~5 MB) o inicia sesión en otro dispositivo, `localStorage` puede venir parcial o vacío; el servidor (`/api/estado-empresa.php`) es la fuente autoritativa y nunca debe ser sobrescrito por el estado inicial del cliente.
+5. **Protección de Trabajadores (`workers`) en cliente y servidor:**
+   - El `useEffect` reactivo de `workers` **jamás** debe enviar `workers: []` a `pushTenantCloudState` (solo sincroniza cuando `dedupedWorkers.length > 0` y `user` está autenticado).
+   - `addWorker` y `bulkAddWorkers` deben invocar `persistWorkersImmediately(...)` fuera del updater `setWorkers(prev => ...)`.
+   - El servidor (`public/api/estado-empresa.php`) ignora cualquier payload `workers: []` si la empresa ya tiene trabajadores guardados, salvo que se envíe explícitamente `allowEmptyWorkers: true` desde `purgeWorkers()`.
+   - El desbloqueo de `isCloudHydrationInFlight` en `.finally(...)` debe esperar al menos `750ms` (> debounce máximo de `600ms`).

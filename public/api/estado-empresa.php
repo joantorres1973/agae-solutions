@@ -326,6 +326,16 @@ if ($accion === 'guardar' && $metodo === 'POST') {
     }
 
     $actual = leerEstadoTenant($tenantBody) ?? [];
+    if (
+        isset($statePayload['workers']) &&
+        is_array($statePayload['workers']) &&
+        count($statePayload['workers']) === 0 &&
+        !empty($actual['workers']) &&
+        is_array($actual['workers']) &&
+        empty($cuerpo['allowEmptyWorkers'])
+    ) {
+        $statePayload['workers'] = $actual['workers'];
+    }
     $fusionado = array_merge($actual, $statePayload);
     $exito = guardarEstadoTenant($tenantBody, $fusionado);
 

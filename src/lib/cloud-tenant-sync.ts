@@ -90,7 +90,8 @@ export async function fetchTenantCloudState(customTenantId?: string): Promise<Re
  */
 export async function pushTenantCloudState(
   stateSlice: Record<string, any>,
-  customTenantId?: string
+  customTenantId?: string,
+  extraFlags?: { allowEmptyWorkers?: boolean }
 ): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   const tenantId = customTenantId || resolveCurrentTenantId();
@@ -104,7 +105,8 @@ export async function pushTenantCloudState(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           tenantId,
-          state: stateSlice
+          state: stateSlice,
+          ...(extraFlags || {})
         })
       }
     );

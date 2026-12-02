@@ -4443,16 +4443,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [findings, acpmActions, assets, evidences, tasks, isCleanClientEnvironment, organization.nit, characterization.identification?.nit, user]);
 
-  const persistWorkersImmediately = useCallback((nextWorkers: MasterWorker[]) => {
+  const persistWorkersImmediately = useCallback((nextWorkers: MasterWorker[], allowEmpty = false) => {
     if (typeof window === 'undefined') return;
     try {
       const deduped = deduplicateWorkers(nextWorkers);
       safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(deduped));
-      const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
+      const activeNitKey = normalizeNitKey(
+        organization.nit || characterization.identification?.nit || user?.nit || user?.usuario
+      );
       const explicitUserNitKey = user?.nit ? normalizeNitKey(user.nit) : '';
       if (activeNitKey && (!explicitUserNitKey || activeNitKey === explicitUserNitKey)) {
         saveTenantDatabase(activeNitKey, { workers: deduped });
-        pushTenantCloudState({ workers: deduped }, activeNitKey).catch(() => { });
+        if (deduped.length > 0 || allowEmpty) {
+          pushTenantCloudState(
+            { workers: deduped },
+            activeNitKey,
+            allowEmpty ? { allowEmptyWorkers: true } : undefined
+          ).catch(() => { });
+        }
       }
     } catch (e) {
       console.warn('Error al persistir Trabajadores inmediatamente:', e);
@@ -4466,8 +4474,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const dedupedWorkers = deduplicateWorkers(workers);
         safeSetLocalStorageItem('agae_master_workers_v1', JSON.stringify(dedupedWorkers));
-        if (isCleanClientEnvironment) {
-          const activeNitKey = normalizeNitKey(organization.nit || characterization.identification?.nit || user?.nit);
+        if (isCleanClientEnvironment && dedupedWorkers.length > 0 && user) {
+          const activeNitKey = normalizeNitKey(
+            organization.nit || characterization.identification?.nit || user?.nit || user?.usuario
+          );
           const explicitUserNitKey = user?.nit ? normalizeNitKey(user.nit) : '';
           if (activeNitKey && (!explicitUserNitKey || activeNitKey === explicitUserNitKey)) {
             saveTenantDatabase(activeNitKey, { workers: dedupedWorkers });
@@ -5096,7 +5106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .finally(() => {
         setTimeout(() => {
           isCloudHydrationInFlight.current = false;
-        }, 150);
+        }, 750);
       });
   }, [user?.usuario, user?.nit]);
 
@@ -8184,11 +8194,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updatedAt: today
     };
 
-    setWorkers(prev => {
-      const next = deduplicateWorkers([newWorker, ...prev]);
-      persistWorkersImmediately(next);
-      return next;
-    });
+    const nextAddedWorkers = deduplicateWorkers([newWorker, ...workers]);
+    setWorkers(nextAddedWorkers);
+    persistWorkersImmediately(nextAddedWorkers);
 
     // Sincronización automática con Rendición de Cuentas (Estándar 2.3.1)
     if (newWorker.hasSstResponsibilities) {
@@ -8367,11 +8375,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     if (newWorkers.length > 0) {
-      setWorkers(prev => {
-        const next = deduplicateWorkers([...newWorkers, ...prev]);
-        persistWorkersImmediately(next);
-        return next;
-      });
+      const nextBulkWorkers = deduplicateWorkers([...newWorkers, ...workers]);
+      setWorkers(nextBulkWorkers);
+      persistWorkersImmediately(nextBulkWorkers);
 
       if (newReports.length > 0) {
         setAccountabilityState(prev => ({
@@ -8818,9 +8824,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const purgeWorkers = () => {
     if (blockedByDemo()) return;
     setWorkers([]);
-    const activeNit = normalizeNitKey(organization.nit);
+    const activeNit = normalizeNitKey(
+      organization.nit || characterization.identification?.nit || user?.nit || user?.usuario
+    );
     if (activeNit) {
       saveTenantDatabase(activeNit, { workers: [] });
+      pushTenantCloudState({ workers: [] }, activeNit, { allowEmptyWorkers: true }).catch(() => { });
     }
     if (typeof window !== 'undefined') {
       try {
