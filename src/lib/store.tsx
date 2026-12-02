@@ -361,6 +361,17 @@ import {
   MONTH_NAMES
 } from './annual-work-plan-mock';
 import { resolvePatCategoryAndModule } from './pat-resolver';
+import {
+  isMockDemoWorker,
+  isMockDemoHazardItem,
+  isMockDemoUnsafeReport,
+  isMockDemoRevisionLog,
+  isMockDemoChemicalProduct,
+  isMockDemoHygieneItem,
+  isMockAndinaProcessesList
+} from './store-utils/demo-filters';
+import { deduplicateWorkers } from './store-utils/workers';
+import { createCleanClientSstResponsible, sanitizeClientSstResponsible } from './store-utils/sst-responsible';
 import { initialMasterWorkers } from './worker-mock-data';
 import {
   initialOrganization,
@@ -1868,69 +1879,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return initialPesvDrivers;
   });
 
-  const isMockDemoWorker = (w: any) => {
-    if (!w) return true;
-    const id = String(w.id || '');
-    if (id.startsWith('wrk-00') || id.startsWith('worker-00') || id.startsWith('worker-client-admin-')) return true;
-
-    // Verificar si la sesión activa actual corresponde a la cuenta oficial de Starking
-    let isStk = false;
-    if (typeof window !== 'undefined') {
-      try {
-        const devSessionStr = sessionStorage.getItem('agae360-dev-session') || localStorage.getItem('agae360-dev-session');
-        if (devSessionStr) {
-          const u = JSON.parse(devSessionStr);
-          isStk = isStarkingAccount(u?.usuario) || isStarkingAccount(u?.empresa) || isStarkingAccount(u?.nombre);
-        }
-      } catch { }
-    }
-
-    // Para cualquier entorno o empresa cliente diferente a Starking, los colaboradores de plantilla Starking se consideran ajenos
-    if (!isStk) {
-      if (id.startsWith('wrk-stk-')) return true;
-      const starkingDocs = [
-        '1014299712', '1019053368', '80263257', '1014240663', '1023935665', '1019118249', '1019025857'
-      ];
-      const cleanDoc = String(w.docNumber || '').replace(/[^0-9a-zA-Z]/g, '').trim();
-      if (cleanDoc && starkingDocs.includes(cleanDoc)) return true;
-    }
-
-    const demoDocs = ['1.020.784.952', '79.482.115', '1.020.334.890', '79.334.881', '80.412.998', '52.889.432', '1.015.442.110', '1.032.456.789'];
-    if (w.docNumber && demoDocs.some(d => d.replace(/[^0-9a-zA-Z]/g, '') === String(w.docNumber).replace(/[^0-9a-zA-Z]/g, ''))) return true;
-    return false;
-  };
-
-  /**
-   * Garantiza unicidad estricta de trabajadores en la Base Maestra:
-   * 1 trabajador = 1 id = 1 número de documento = 1 perfil único (evita duplicación accidental)
-   */
-  const deduplicateWorkers = (list: MasterWorker[]): MasterWorker[] => {
-    if (!Array.isArray(list)) return [];
-    const seenIds = new Set<string>();
-    const seenDocs = new Set<string>();
-    const seenNames = new Set<string>();
-
-    return list.filter(w => {
-      if (!w || !w.id) return false;
-      if (seenIds.has(w.id)) return false;
-      seenIds.add(w.id);
-
-      const cleanDoc = (w.docNumber || '').replace(/\D/g, '');
-      if (cleanDoc && cleanDoc.length >= 6) {
-        if (seenDocs.has(cleanDoc)) return false;
-        seenDocs.add(cleanDoc);
-      }
-
-      const cleanName = `${w.firstName || ''} ${w.lastName || ''}`.trim().toLowerCase();
-      if (cleanName && cleanName.length >= 5 && (!w.docNumber || w.docNumber.trim() === '')) {
-        if (seenNames.has(cleanName)) return false;
-        seenNames.add(cleanName);
-      }
-
-      return true;
-    });
-  };
-
   const [workers, setWorkers] = useState<MasterWorker[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -2011,85 +1959,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       notes: ''
     }));
   });
-
-  const createCleanClientSstResponsible = (managerFullName = ''): SstResponsibleProfile => ({
-    fullName: '',
-    docType: 'CC',
-    docNumber: '',
-    professionalRole: 'ESPECIALISTA',
-    profession: '',
-    licenseNumber: '',
-    licenseExpDate: '',
-    course50hDate: '',
-    course20hDate: '',
-    courseEntity: '',
-    appointmentDate: '',
-    acceptanceDate: '',
-    isFormallyAssigned: false,
-    signedByManager: false,
-    signedByResponsible: false,
-    managerName: managerFullName,
-    managerDocNumber: '',
-    hvEvidenceId: undefined,
-    hvFileName: undefined,
-    hvFileUrl: undefined,
-    licenseEvidenceId: undefined,
-    licenseFileName: undefined,
-    licenseFileUrl: undefined,
-    courseEvidenceId: undefined,
-    courseFileName: undefined,
-    courseFileUrl: undefined,
-    assignmentLetterEvidenceId: undefined
-  });
-
-  const sanitizeClientSstResponsible = (
-    raw: Partial<SstResponsibleProfile> | undefined | null,
-    fallbackManagerName = ''
-  ): SstResponsibleProfile => {
-    const base = createCleanClientSstResponsible(fallbackManagerName);
-    if (!raw || typeof raw !== 'object') return base;
-    const isDemoHv = raw.hvEvidenceId === 'evi-hv-resp-01';
-    const isDemoLic = raw.licenseEvidenceId === 'evi-lic-resp-01';
-    const isDemoCourse = raw.courseEvidenceId === 'evi-curso50-resp-01';
-    const isDemoName =
-      raw.fullName === 'Ing. Carlos Andrés Mendoza' ||
-      raw.fullName === 'Pendiente de Designación por Gerencia';
-    const isDemoDoc = raw.docNumber === '80.123.456';
-    const isDemoLicNum =
-      raw.licenseNumber === 'RES-14589-2021' ||
-      raw.licenseNumber === 'Pendiente de Designación';
-    const isDemoEntity = raw.courseEntity === 'Servicio Nacional de Aprendizaje (SENA) / ARL Sura';
-    const isDemoManager = raw.managerName === 'Dr. Roberto José Gómez Morales';
-
-    return {
-      ...base,
-      ...raw,
-      fullName: isDemoName ? '' : (raw.fullName || ''),
-      docNumber: isDemoDoc ? '' : (raw.docNumber || ''),
-      profession:
-        raw.profession === 'Ingeniero Industrial - Esp. en Higiene y Seguridad Industrial' ||
-          raw.profession === 'Profesional / Especialista SST'
-          ? ''
-          : (raw.profession || ''),
-      licenseNumber: isDemoLicNum ? '' : (raw.licenseNumber || ''),
-      licenseExpDate: raw.licenseExpDate === '2031-08-15' ? '' : (raw.licenseExpDate || ''),
-      course50hDate: raw.course50hDate === '2023-06-10' ? '' : (raw.course50hDate || ''),
-      course20hDate: raw.course20hDate === '2026-02-14' ? '' : (raw.course20hDate || ''),
-      courseEntity: isDemoEntity ? '' : (raw.courseEntity || ''),
-      managerName: isDemoManager ? fallbackManagerName : (raw.managerName || fallbackManagerName),
-      managerDocNumber:
-        raw.managerDocNumber === '79.456.123 de Bogotá' ? '' : (raw.managerDocNumber || ''),
-      hvEvidenceId: isDemoHv ? undefined : raw.hvEvidenceId,
-      hvFileName: isDemoHv ? undefined : raw.hvFileName,
-      hvFileUrl: isDemoHv ? undefined : raw.hvFileUrl,
-      licenseEvidenceId: isDemoLic ? undefined : raw.licenseEvidenceId,
-      licenseFileName: isDemoLic ? undefined : raw.licenseFileName,
-      licenseFileUrl: isDemoLic ? undefined : raw.licenseFileUrl,
-      courseEvidenceId: isDemoCourse ? undefined : raw.courseEvidenceId,
-      courseFileName: isDemoCourse ? undefined : raw.courseFileName,
-      courseFileUrl: isDemoCourse ? undefined : raw.courseFileUrl
-    };
-  };
 
   const [sstResponsible, setSstResponsible] = useState<SstResponsibleProfile>(() => {
     if (isInitialCleanMode()) {
@@ -2468,25 +2337,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Gestión de Peligros, Evaluación de Riesgos, SGA e Higiene (Estándares 4.1.1 al 4.1.4)
-
-  const isMockDemoHazardItem = (h: any) =>
-    !h ||
-    ['gtc-001', 'gtc-002', 'gtc-003', 'gtc-004', 'gtc-005', 'gtc-006', 'gtc-007', 'gtc-008'].includes(h.id) ||
-    ['PEL-TRA-001', 'PEL-OFI-002', 'PEL-BOD-003', 'PEL-MAQ-004', 'PEL-QUI-005', 'PEL-ELC-006', 'PEL-LOC-007', 'PEL-INC-008'].includes(h.code);
-  const isMockDemoUnsafeReport = (r: any) =>
-    !r ||
-    ['rep-001', 'rep-002', 'rep-003', 'rep-004', 'rep-005'].includes(r.id) ||
-    ['REP-2026-001', 'REP-2026-002', 'REP-2026-02-28', 'REP-2026-003', 'REP-2026-004', 'REP-2026-005'].includes(r.consecutive);
-  const isMockDemoRevisionLog = (rev: any) =>
-    !rev || rev.id?.startsWith('rev-00') || rev.revisionCode?.startsWith('REV-IPEVR-202');
-  const isMockDemoChemicalProduct = (c: any) =>
-    !c || c.id?.startsWith('quim-00') || c.internalCode?.startsWith('QUIM-SGA-00');
-  const isMockDemoHygieneItem = (m: any) =>
-    !m || m.id?.startsWith('hig-00') || m.reportCode?.startsWith('HIG-2026-');
-  const isMockAndinaProcessesList = (procs?: Process[] | null) =>
-    !procs ||
-    procs.length === 0 ||
-    (procs.some(p => p.id === 'proc-transporte') && procs.some(p => p.id === 'proc-bodega'));
 
   const [hazardsGlobalState, setHazardsGlobalState] = useState<HazardsIdentificationGlobalState>(() => {
     if (isInitialCleanMode()) {
