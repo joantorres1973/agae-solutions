@@ -45,6 +45,20 @@ check('sin updatedAt se acepta (compatibilidad)', (await obtener()).find(x => x.
 await guardar({ workers: [] });
 check('una lista vacía no borra nada', (await obtener()).length === 4);
 
+// El mismo Excel importado 3 veces: misma cédula con ids distintos → queda una sola copia
+await guardar({ workers: [
+  { ...w('wrk-300-0', 'Juan Copia 3', '2026-12-02'), docNumber: '1.019.053.368' },
+  { ...w('wrk-200-0', 'Juan Copia 2', '2026-12-02'), docNumber: '1019053368' },
+  { ...w('wrk-100-0', 'Juan Original', '2026-12-02'), docNumber: '1019053368' }
+] });
+ws = await obtener();
+let juanes = ws.filter(x => String(x.docNumber).replace(/\D/g, '') === '1019053368');
+check('copias con la misma cédula: queda una sola (la más antigua en empate)', juanes.length === 1 && juanes[0].id === 'wrk-100-0', JSON.stringify(juanes));
+await guardar({ workers: [{ ...w('wrk-300-0', 'Juan Editado Despues', '2026-12-03'), docNumber: '1019053368' }] });
+juanes = (await obtener()).filter(x => String(x.docNumber).replace(/\D/g, '') === '1019053368');
+check('si una copia tiene una edición más reciente, esa se conserva', juanes.length === 1 && juanes[0].fullName === 'Juan Editado Despues', JSON.stringify(juanes));
+check('los trabajadores sin cédula repetida no se tocan', ['a', 'b', 'c', 'd'].every(i => ws.some(x => x.id === i)));
+
 await guardar({ workers: [] }, { allowEmptyWorkers: true });
 check('purgar (allowEmptyWorkers) sí vacía la base', (await obtener()).length === 0);
 

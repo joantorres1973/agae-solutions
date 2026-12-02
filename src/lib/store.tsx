@@ -3482,7 +3482,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             try {
               const parsedWorkers = JSON.parse(savedWorkers);
               if (Array.isArray(parsedWorkers)) {
-                setWorkers(isClean ? parsedWorkers.filter((w: any) => !isMockDemoWorker(w)) : parsedWorkers);
+                setWorkers(deduplicateWorkers(isClean ? parsedWorkers.filter((w: any) => !isMockDemoWorker(w)) : parsedWorkers));
               }
             } catch { }
           }
@@ -4865,7 +4865,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (Array.isArray(cloudState.workers)) {
-          const cleanedCloudWorkers = cloudState.workers.filter((w: any) => !isMockDemoWorker(w));
+          const cleanedCloudWorkers = deduplicateWorkers(cloudState.workers.filter((w: any) => !isMockDemoWorker(w)));
           const pendingWorkerIds = workerIdsAddedDuringHydration.current;
           if (pendingWorkerIds.size > 0) {
             // Conservar los trabajadores agregados mientras cargaba la nube (ya se enviaron al servidor)

@@ -392,7 +392,43 @@ function fusionarTrabajadores(array $actuales, array $entrantes): array
         }
     }
     // Los nuevos van primero (mismo orden que usa la plataforma: el más reciente arriba)
-    return array_merge($nuevos, $resultado);
+    return deduplicarTrabajadoresPorDocumento(array_merge($nuevos, $resultado));
+}
+
+/**
+ * Un trabajador = una cédula: si hay varias copias con la misma cédula (p. ej. el mismo Excel importado
+ * varias veces), se conserva solo la preferida. Misma regla que `deduplicateWorkers()` del cliente
+ * (src/lib/store-utils/workers.ts): `updatedAt` más reciente y, en empate, el `id` menor.
+ */
+function deduplicarTrabajadoresPorDocumento(array $trabajadores): array
+{
+    $mejor = [];
+    foreach ($trabajadores as $i => $w) {
+        $doc = preg_replace('/\D/', '', (string) ($w['docNumber'] ?? ''));
+        if (strlen($doc) < 6) continue;
+        if (!isset($mejor[$doc]) || trabajadorPreferido($w, $trabajadores[$mejor[$doc]])) {
+            $mejor[$doc] = $i;
+        }
+    }
+    $resultado = [];
+    foreach ($trabajadores as $i => $w) {
+        $doc = preg_replace('/\D/', '', (string) ($w['docNumber'] ?? ''));
+        if (strlen($doc) >= 6 && $mejor[$doc] !== $i) continue;
+        $resultado[] = $w;
+    }
+    return $resultado;
+}
+
+function trabajadorPreferido(array $a, array $b): bool
+{
+    $fa = (string) ($a['updatedAt'] ?? '');
+    $fb = (string) ($b['updatedAt'] ?? '');
+    if (trabajadorGuardadoEsMasReciente($fa, $fb)) return true;
+    if (trabajadorGuardadoEsMasReciente($fb, $fa)) return false;
+    $na = substr(str_replace('T', ' ', trim($fa)), 0, 19);
+    $nb = substr(str_replace('T', ' ', trim($fb)), 0, 19);
+    if (($na === '') !== ($nb === '')) return $na !== '';
+    return strcmp((string) ($a['id'] ?? ''), (string) ($b['id'] ?? '')) < 0;
 }
 
 /**
