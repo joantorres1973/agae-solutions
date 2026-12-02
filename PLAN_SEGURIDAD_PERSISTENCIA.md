@@ -88,7 +88,7 @@
 - [ ] El número de trabajadores y la clase de riesgo que determinan el precio los declara el cliente en la caracterización; el Super-Admin puede auditarlos en la transacción (`planCalculado`).
 - [ ] Archivos subidos: siguen siendo públicos para quien tenga la URL (ahora inadivinable). Evaluar URLs firmadas para documentos médicos.
 - [x] `data-superadmin-config.php`: toda acción que lo modifica (en `wompi.php`, `admin-master.php`, `auth.php` y `auth-email.php`) llama `superAdminConfigBloquear()` ANTES de leer, y guarda con `superAdminConfigGuardarSeguro()` (escritura atómica). Así dos pagos o un webhook y el Super-Admin al mismo tiempo no se pisan. Prueba: `tests/api/config-superadmin.test.mjs`.
-- [ ] `data-usuarios-clientes.php` (cuentas) todavía se escribe sin bloqueo compartido entre `auth.php`, `auth-email.php`, `admin-master.php` y `wompi.php`.
+- [x] `data-usuarios-clientes.php` (cuentas): mismo bloqueo que la configuración (uno solo y reentrante, para que dos acciones que tocan ambos archivos en distinto orden no se esperen mutuamente) y escritura atómica (`usuariosClientesGuardarSeguro`, `archivoDatosEscribirAtomico`). Todas las acciones autenticadas del Super-Admin trabajan con el bloqueo; registro y envío de credenciales lo sueltan antes de enviar correos.
 - [ ] Los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos (ya existía).
 
 ### 4. Mejoras estructurales

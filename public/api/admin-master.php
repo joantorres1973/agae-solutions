@@ -262,12 +262,7 @@ function leerUsuariosClientes(): array
 
 function guardarUsuariosClientes(array $usuarios): void
 {
-    $ruta = __DIR__ . '/data-usuarios-clientes.php';
-    $contenido = "<?php http_response_code(404); exit; ?>\n" . json_encode(
-        ['usuarios' => array_values($usuarios)],
-        JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
-    );
-    @file_put_contents($ruta, $contenido);
+    usuariosClientesGuardarSeguro($usuarios);
 }
 
 /**
@@ -577,6 +572,9 @@ if (!verificarTokenAdmin()) {
         'error' => 'Sesión de Super-Administrador expirada o no autorizada.'
     ]);
 }
+
+// Las acciones del Super-Admin leen y modifican cuentas/configuración: una a la vez (ver lib-auth-sesion.php)
+superAdminConfigBloquear();
 
 if ($accion === 'listar_empresas') {
     $cfg = sincronizarBloqueosAutomaticosPorPago();

@@ -191,28 +191,70 @@ function tenantEstadoPerteneceASesion(array $estado, array $sesion): bool
 }
 
 /**
- * Bloqueo de `data-superadmin-config.php` para TODA la petición: llamarlo ANTES de leer la configuración
- * en cualquier acción que la vaya a modificar. Así dos peticiones simultáneas (p. ej. dos pagos Wompi,
- * o un webhook mientras el Super-Admin edita) no se pisan: la segunda espera y lee lo que guardó la primera.
- * Se libera solo al terminar la petición (o con superAdminConfigLiberar()).
+ * Bloqueo de los archivos de cuentas y configuración (`data-superadmin-config.php` y
+ * `data-usuarios-clientes.php`) para la petición: llamarlo ANTES de leer en cualquier acción que los vaya
+ * a modificar. Así dos peticiones simultáneas (dos pagos Wompi, un webhook mientras el Super-Admin edita,
+ * dos registros) no se pisan: la segunda espera y lee lo que guardó la primera.
+ *
+ * Es UN SOLO bloqueo para los dos archivos (varias acciones tocan ambos en distinto orden; con dos
+ * bloqueos podrían esperarse mutuamente para siempre). Es reentrante: cada Bloquear se empareja con un
+ * Liberar, y al terminar la petición se suelta siempre.
  */
 function superAdminConfigBloquear(): void
 {
+    $GLOBALS['agaeConfigLockDepth'] = (int) ($GLOBALS['agaeConfigLockDepth'] ?? 0) + 1;
     if (!empty($GLOBALS['agaeConfigLockHandle'])) return;
     $fh = @fopen(__DIR__ . '/data-superadmin-config.lock', 'c+');
     if ($fh === false) return;
     @flock($fh, LOCK_EX);
     $GLOBALS['agaeConfigLockHandle'] = $fh;
-    register_shutdown_function('superAdminConfigLiberar');
+    register_shutdown_function('superAdminConfigLiberarTodo');
 }
 
 function superAdminConfigLiberar(): void
 {
+    $GLOBALS['agaeConfigLockDepth'] = max(0, (int) ($GLOBALS['agaeConfigLockDepth'] ?? 0) - 1);
+    if ($GLOBALS['agaeConfigLockDepth'] === 0) superAdminConfigLiberarTodo();
+}
+
+function superAdminConfigLiberarTodo(): void
+{
+    $GLOBALS['agaeConfigLockDepth'] = 0;
     $fh = $GLOBALS['agaeConfigLockHandle'] ?? null;
     if (!$fh) return;
     @flock($fh, LOCK_UN);
     @fclose($fh);
     $GLOBALS['agaeConfigLockHandle'] = null;
+}
+
+/** Escribe un archivo de datos de forma atómica (temporal + rename): nunca queda a medio escribir. */
+function archivoDatosEscribirAtomico(string $ruta, string $contenido): bool
+{
+    $tmp = $ruta . '.tmp.' . bin2hex(random_bytes(4));
+    if (@file_put_contents($tmp, $contenido) !== false && @rename($tmp, $ruta)) {
+        return true;
+    }
+    @unlink($tmp);
+    return @file_put_contents($ruta, $contenido) !== false;
+}
+
+/**
+ * Guarda `data-usuarios-clientes.php`. Quien lee → modifica → guarda debe llamar antes
+ * superAdminConfigBloquear() (lo hace esta función si no, pero entonces la lectura previa quedó fuera).
+ */
+function usuariosClientesGuardarSeguro(array $usuarios): bool
+{
+    superAdminConfigBloquear();
+    try {
+        $contenido = "<?php http_response_code(404); exit; ?>
+" . json_encode(
+            ['usuarios' => array_values($usuarios)],
+            JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+        return archivoDatosEscribirAtomico(__DIR__ . '/data-usuarios-clientes.php', $contenido);
+    } finally {
+        superAdminConfigLiberar();
+    }
 }
 
 /**

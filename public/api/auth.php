@@ -326,6 +326,7 @@ function verificarConflictoCorreo(string $emailRaw, string $nitRaw = '', string 
 function guardarUsuarioUnificado(array $datosUsuario): array
 {
     $rutaClientes = __DIR__ . '/data-usuarios-clientes.php';
+    superAdminConfigBloquear(); // leer → modificar → guardar cuentas sin choques (se suelta al final)
     $actuales = leerJsonProtegido($rutaClientes);
 
     $usuarioRaw = strtolower(trim((string) ($datosUsuario['usuario'] ?? '')));
@@ -415,9 +416,10 @@ function guardarUsuarioUnificado(array $datosUsuario): array
         ['usuarios' => array_slice($filtrados, 0, 1000)],
         JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
     );
-    @file_put_contents($rutaClientes, $contenidoGuardar);
+    archivoDatosEscribirAtomico($rutaClientes, $contenidoGuardar);
 
     limpiarBajaSuperAdmin((string) $registroFinal['nit'], (string) $registroFinal['email']);
+    superAdminConfigLiberar(); // cuentas guardadas: soltar el bloqueo antes de responder
 
     // Limpiar posible bloqueo de intentos de login por IP
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'desconocida';

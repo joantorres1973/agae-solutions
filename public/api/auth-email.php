@@ -273,6 +273,7 @@ function guardarActualizarUsuarioCliente(
     string $nit = ''
 ): array {
     $rutaClientes = __DIR__ . '/data-usuarios-clientes.php';
+    superAdminConfigBloquear(); // leer → modificar → guardar cuentas sin choques (se suelta al final)
     $actuales = leerArchivoUsuarios($rutaClientes);
 
     $uL = strtolower(trim($usuario));
@@ -352,7 +353,7 @@ function guardarActualizarUsuarioCliente(
         ['usuarios' => array_slice($filtrados, 0, 1000)],
         JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
     );
-    @file_put_contents($rutaClientes, $contenidoGuardar);
+    archivoDatosEscribirAtomico($rutaClientes, $contenidoGuardar);
 
     $rutaAdminCfg = __DIR__ . '/data-superadmin-config.php';
     if (is_file($rutaAdminCfg)) {
@@ -382,6 +383,7 @@ function guardarActualizarUsuarioCliente(
         }
     }
 
+    superAdminConfigLiberar(); // soltar antes de enviar el correo (puede tardar)
     return $registroFinal;
 }
 
