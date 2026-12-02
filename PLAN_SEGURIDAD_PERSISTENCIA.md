@@ -69,7 +69,7 @@
 - Registros viejos guardados con llave `default` o con la llave antigua por dígitos (ej. `"2"`) solo los ve el Super-Admin.
 - En cuentas sin NIT, la administración de elecciones COPASST/CCL puede responder 403 si la organización usa un NIT distinto al de la cuenta.
 
-**3c. Pagos, archivos y catálogo normativo (hecho, falta commit y subir)**
+**3c. Pagos, archivos y catálogo normativo (hecho, commit `23900dc`, falta subir)**
 - [x] `wompi.php`: `confirmar_pago` aceptaba el estado `APPROVED` y el NIT que enviaba el navegador: cualquiera podía marcar como pagada (y **desbloquear**) cualquier empresa. Ahora solo cuenta lo que responde la API de Wompi, y el NIT sale de la referencia firmada por el servidor.
 - [x] `wompi.php`: el webhook aceptaba eventos sin firma. Ahora la firma es obligatoria (requiere configurar el *secreto de eventos* en el Super-Admin).
 - [x] Modo SIMULADO (sin llaves de Wompi): ya no activa ni desbloquea cuentas. La pantalla de cuenta bloqueada pide contactar a soporte.
@@ -77,9 +77,15 @@
 - [x] `normatividad-oficial.php`: agregar normas al catálogo central (lo ven todas las empresas) solo Super-Admin; enlaces solo `http(s)`.
 - [x] Probado con PHP 8.2 real: 7 casos de Wompi + 4 de archivos/normas, y se repitieron los 81 anteriores.
 
-**Pendientes (requieren decisión)**
-- [ ] **Votación COPASST/CCL:** la página pública vota solo con la cédula (`cast_vote_direct`) y el token del enlace es predecible (`cop-<NIT>-<año>`). Quien tenga el enlace y conozca cédulas del padrón puede votar por otros. Opciones: OTP por correo/SMS (excluye a quien no tiene correo), token aleatorio por elección, o código personal entregado a cada trabajador.
-- [ ] **Precio en Wompi:** el monto lo calcula el navegador (`montoCop`); un cliente podría pagar menos. Calcular el precio en el servidor.
+**3d. Votación con código por correo y precio en el servidor (hecho, falta subir)**
+- [x] Votación COPASST/CCL: votar exige un código de 6 dígitos enviado al correo registrado del trabajador (SMTP de AGAE, `lib-correo.php`). Se eliminó el voto solo con cédula (`cast_vote_direct` → 410) y el código ya nunca se muestra en pantalla.
+- [x] Límite: 1 código por minuto y 5 por hora por cédula; el código se anula tras 5 intentos fallidos. Validar cédula ya no revela el nombre completo (solo el primer nombre).
+- [x] Aviso en COPASST y CCL: cuántos trabajadores activos no tienen correo y no podrán votar.
+- [x] Precio: `lib-precios.php` replica `calculateQuotePricing()`; el servidor calcula el cobro de Wompi con los parámetros del plan (el `montoCop` del navegador se ignora). Comparado en 4.320 combinaciones: 0 diferencias. **Si se cambia una tarifa en `pricing-calculator.ts` o `plan-rules.ts`, cambiarla también en `lib-precios.php`.**
+- [x] La tarifa de reactivación ($142.800) solo aplica a empresas que están bloqueadas; los planes que requieren asesor no se cobran en línea.
+
+**Pendientes**
+- [ ] El número de trabajadores y la clase de riesgo que determinan el precio los declara el cliente en la caracterización; el Super-Admin puede auditarlos en la transacción (`planCalculado`).
 - [ ] Archivos subidos: siguen siendo públicos para quien tenga la URL (ahora inadivinable). Evaluar URLs firmadas para documentos médicos.
 - [ ] `data-superadmin-config.php` lo escriben `wompi.php` y `admin-master.php` sin bloqueo compartido.
 - [ ] Los resultados de estudiantes del Aula Virtual pública no llegan al servidor desde dispositivos ajenos (ya existía).

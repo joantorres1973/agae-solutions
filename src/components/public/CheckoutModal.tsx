@@ -401,6 +401,10 @@ export const CheckoutModal: React.FC = () => {
           ciclo: billingCycle,
           modalidad: serviceModality,
           modulos: selectedModules,
+          // El servidor recalcula el precio con estos datos (no confía en montoCop)
+          trabajadores: pricing.workers,
+          claseRiesgo: pricing.riskClass,
+          sistemasTercerizados: outsourcedSystems,
           origen: 'CHECKOUT'
         });
 

@@ -1217,6 +1217,17 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                           ? 'El proceso electoral cerró y los representantes electos quedaron registrados.'
                           : 'Comparte el enlace público de postulación o registra candidatos desde la Base Maestra.'}
                     </div>
+                    {!isClosed && (() => {
+                      // Votar exige el código enviado al correo: avisar cuántos trabajadores activos no podrán recibirlo
+                      const sinCorreo = (workers || []).filter(
+                        w => w.status === 'ACTIVO' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((w.email || '').trim())
+                      ).length;
+                      return sinCorreo > 0 ? (
+                        <div className="text-[11px] font-semibold text-amber-800 mt-1">
+                          ⚠ {sinCorreo} trabajador(es) activo(s) sin correo registrado no podrán recibir el código para votar. Actualízalo en la Base de Trabajadores.
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
                 <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 ${isClosed ? 'bg-slate-200 text-slate-800' : 'bg-emerald-100 text-emerald-800 border border-emerald-300'

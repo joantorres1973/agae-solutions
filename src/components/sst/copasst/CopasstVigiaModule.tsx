@@ -1738,6 +1738,17 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                           ? `El proceso de votación está activo.${copasstState.election.votingEndDate ? ' Fecha límite: ' + copasstState.election.votingEndDate : ''}`
                           : 'Etapa de postulación activa. Comparte el enlace para que los trabajadores se inscriban.'}
                     </div>
+                    {!isClosed && (() => {
+                      // Votar exige el código enviado al correo: avisar cuántos trabajadores activos no podrán recibirlo
+                      const sinCorreo = (workers || []).filter(
+                        w => w.status === 'ACTIVO' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((w.email || '').trim())
+                      ).length;
+                      return sinCorreo > 0 ? (
+                        <div className="text-[11px] font-semibold text-amber-800 mt-1">
+                          ⚠ {sinCorreo} trabajador(es) activo(s) sin correo registrado no podrán recibir el código para votar. Actualízalo en la Base de Trabajadores.
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <span

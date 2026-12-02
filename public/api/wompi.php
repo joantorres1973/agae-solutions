@@ -307,6 +307,9 @@ function activarCuentaPorPagoExitoso(string $nitKey, array &$cfg, array $datosTr
     }
 }
 
+define('AGAE_PRECIOS_LIB', true);
+require_once __DIR__ . '/lib-precios.php';
+
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $accion = trim((string) ($_GET['accion'] ?? ''));
 
@@ -365,7 +368,30 @@ if ($accion === 'crear_transaccion' && $metodo === 'POST') {
     $origenPago = trim((string) ($entrada['origen'] ?? 'CHECKOUT'));
     $modulos = is_array($entrada['modulos'] ?? null) ? $entrada['modulos'] : ['SST'];
 
-    $montoCop = max(1000, (int) round((float) ($entrada['montoCop'] ?? 0)));
+    // SEGURIDAD: el monto lo calcula el SERVIDOR con las tarifas oficiales (antes lo enviaba el navegador
+    // y un cliente podía pagar lo que quisiera). El navegador solo envía los parámetros del plan.
+    $plan = null;
+    // La tarifa de reactivación solo aplica a una empresa que de verdad está bloqueada
+    if ($origenPago === 'CUENTA_BLOQUEADA' && isset(($cfg['empresasBloqueadas'] ?? [])[$nitKey])) {
+        $montoCop = PRECIO_REACTIVACION_CUENTA_COP;
+    } else {
+        $plan = calcularPrecioPlan([
+            'trabajadores' => $entrada['trabajadores'] ?? 10,
+            'claseRiesgo' => $entrada['claseRiesgo'] ?? 1,
+            'modalidad' => $modalidad,
+            'ciclo' => $ciclo,
+            'modulos' => $modulos,
+            'sistemasTercerizados' => $entrada['sistemasTercerizados'] ?? ['SST'],
+        ]);
+        if ($plan['requiereAsesor'] && $plan['modalidad'] === 'SOFTWARE_TERCERIZACION') {
+            responderWompi(422, [
+                'ok' => false,
+                'error' => 'Este plan requiere una cotización personalizada con un asesor HSEQ. Escríbenos a ventas@agaesolutions.com.'
+            ]);
+        }
+        $montoCop = (int) $plan['totalConIva'];
+    }
+    $montoCop = max(1000, $montoCop);
     $amountInCents = $montoCop * 100;
     $currency = 'COP';
 
@@ -402,6 +428,8 @@ if ($accion === 'crear_transaccion' && $metodo === 'POST') {
         'ciclo' => $ciclo,
         'modalidad' => $modalidad,
         'modulos' => $modulos,
+        'planCalculado' => $plan,
+        'montoSolicitadoNavegador' => (int) round((float) ($entrada['montoCop'] ?? 0)),
         'origen' => $origenPago,
         'modo' => $modoEfectivo,
         'status' => 'PENDING',

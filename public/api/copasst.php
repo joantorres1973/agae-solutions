@@ -89,6 +89,13 @@ function guardarProceso(string $nit, string $token, array $data): bool
     return $json !== false && moduloEscribirAtomico($ruta, $json);
 }
 
+function primerNombreVotante(array $worker): string
+{
+    $nombre = trim((string)($worker['name'] ?? $worker['fullName'] ?? ''));
+    $primero = $nombre !== '' ? explode(' ', $nombre)[0] : '';
+    return $primero !== '' ? $primero : 'Trabajador';
+}
+
 function enmascararContacto(string $email, string $phone): string
 {
     if ($email !== '' && strpos($email, '@') !== false) {
@@ -103,6 +110,8 @@ function enmascararContacto(string $email, string $phone): string
     return 'Contacto registrado';
 }
 
+define('AGAE_CORREO_LIB', true);
+require_once __DIR__ . '/lib-correo.php';
 define('AGAE_MODULOS_LIB', true);
 require_once __DIR__ . '/lib-modulos.php';
 $ctx = moduloContextoAcceso();
@@ -448,83 +457,19 @@ if ($accion === 'validate_voter' && $method === 'POST') {
         responder(403, ['ok' => false, 'error' => 'La cédula ingresada no pertenece al censo de trabajadores activos de la empresa.']);
     }
 
-    $workerDisplayName = trim((string)($worker['name'] ?? $worker['fullName'] ?? 'Trabajador'));
     responder(200, [
         'ok' => true,
-        'workerName' => $workerDisplayName,
-        'message' => 'Identidad validada. Puedes emitir tu voto.'
+        'workerName' => primerNombreVotante($worker),
+        'message' => 'Cédula encontrada en el censo. Solicita tu código de votación.'
     ]);
 }
 
+// SEGURIDAD: votar con SOLO la cédula permitía que quien conociera cédulas del padrón votara por otros.
+// Ahora todo voto exige el código enviado al correo registrado del trabajador (request_otp + verify_otp_and_vote).
 if ($accion === 'cast_vote_direct' && $method === 'POST') {
-    $proc = leerProceso($nit, $token);
-    if (!$proc) {
-        responder(404, ['ok' => false, 'error' => 'Proceso electoral no encontrado.']);
-    }
-    if (!($proc['isVotingOpen'] ?? false) || ($proc['isClosed'] ?? false)) {
-        responder(400, ['ok' => false, 'error' => 'La urna electoral se encuentra cerrada.']);
-    }
-
-    $doc = normalizarDoc((string)($body['docNumber'] ?? ''));
-    $candidateId = trim((string)($body['candidateId'] ?? ''));
-    if ($doc === '' || $candidateId === '') {
-        responder(400, ['ok' => false, 'error' => 'Faltan datos para registrar el voto.']);
-    }
-
-    foreach (($proc['voterAuditLog'] ?? []) as $log) {
-        if (normalizarDoc((string)($log['voterDocNumber'] ?? '')) === $doc) {
-            responder(409, ['ok' => false, 'error' => 'Esta cédula ya ejerció su voto en este proceso.']);
-        }
-    }
-
-    $inCensus = false;
-    foreach (($proc['voterCensus'] ?? []) as $w) {
-        if (normalizarDoc((string)($w['docNumber'] ?? '')) === $doc) {
-            $inCensus = true;
-            break;
-        }
-    }
-    if (!$inCensus) {
-        responder(403, ['ok' => false, 'error' => 'La cédula no pertenece al censo de trabajadores activos.']);
-    }
-
-    $validCandidate = ($candidateId === 'VOTO_EN_BLANCO');
-    if (!$validCandidate) {
-        $allCands = array_merge($proc['candidates'] ?? [], $proc['publicNominations'] ?? []);
-        foreach ($allCands as $c) {
-            if ((string)($c['id'] ?? '') === $candidateId) {
-                $validCandidate = true;
-                break;
-            }
-        }
-    }
-    if (!$validCandidate) {
-        responder(400, ['ok' => false, 'error' => 'El candidato seleccionado no está habilitado.']);
-    }
-
-    $now = date('Y-m-d H:i:s');
-    $prefix = (($proc['committeeType'] ?? 'COPASST') === 'CCL') ? 'CCL-' : 'COP-';
-    $receipt = $prefix . strtoupper(bin2hex(random_bytes(4)));
-
-    $proc['voterAuditLog'][] = [
-        'voterDocNumber' => $doc,
-        'votedAt' => $now,
-        'receiptCode' => $receipt
-    ];
-
-    $proc['ballots'][] = [
-        'ballotId' => bin2hex(random_bytes(8)),
-        'candidateId' => $candidateId,
-        'votedAt' => $now
-    ];
-
-    guardarProceso($nit, $token, $proc);
-
-    responder(200, [
-        'ok' => true,
-        'receiptCode' => $receipt,
-        'votedAt' => $now,
-        'message' => 'Participación confirmada. Tu voto fue registrado de forma secreta.'
+    responder(410, [
+        'ok' => false,
+        'error' => 'Por seguridad, para votar debes solicitar el código que se envía a tu correo registrado. Actualiza la página e intenta de nuevo.'
     ]);
 }
 
@@ -561,38 +506,60 @@ if ($accion === 'request_otp' && $method === 'POST') {
         responder(403, ['ok' => false, 'error' => 'La cédula ingresada no pertenece al censo de trabajadores activos de la empresa.']);
     }
 
+    $email = trim((string)($worker['email'] ?? ''));
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        responder(422, [
+            'ok' => false,
+            'sinCorreo' => true,
+            'error' => 'No tienes un correo registrado en la base de trabajadores. Pide al responsable de SST que lo actualice para poder enviarte tu código de votación.'
+        ]);
+    }
+
+    // Límite: 1 código por minuto y 5 por hora por cédula (evita usar el sistema para inundar correos)
+    $ahora = time();
+    $solicitudes = array_values(array_filter(
+        is_array($proc['otpSolicitudes'][$doc] ?? null) ? $proc['otpSolicitudes'][$doc] : [],
+        fn ($t) => (int) $t > $ahora - 3600
+    ));
+    if (count($solicitudes) > 0 && $ahora - (int) max($solicitudes) < 60) {
+        responder(429, ['ok' => false, 'error' => 'Ya enviamos un código a tu correo. Espera un minuto antes de pedir otro.']);
+    }
+    if (count($solicitudes) >= 5) {
+        responder(429, ['ok' => false, 'error' => 'Superaste el número de códigos permitidos. Intenta de nuevo en una hora.']);
+    }
+
     $otp = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    $committeeLabel = (($proc['committeeType'] ?? 'COPASST') === 'CCL') ? 'COCOLA' : 'COPASST';
+    $empresaTxt = (string)($proc['companyName'] ?? 'AGAE');
+    $nombreHtml = htmlspecialchars(primerNombreVotante($worker), ENT_QUOTES, 'UTF-8');
+    $empresaHtml = htmlspecialchars($empresaTxt, ENT_QUOTES, 'UTF-8');
+    $asunto = "Tu código de votación {$committeeLabel} - {$empresaTxt}";
+    $html = "<p>Hola <strong>{$nombreHtml}</strong>,</p>"
+          . "<p>Tu código para votar en la elección del {$committeeLabel} de <strong>{$empresaHtml}</strong> es:</p>"
+          . "<h2 style='letter-spacing:6px;color:#0f766e;'>{$otp}</h2>"
+          . "<p>Vence en 10 minutos. Tu voto es secreto: este código solo confirma que eres tú quien vota.</p>"
+          . "<p style='font-size:12px;color:#64748b;'>Si no solicitaste este código, ignora este correo.</p>";
+    $texto = "Tu código de votación {$committeeLabel} ({$empresaTxt}): {$otp}. Vence en 10 minutos.";
+    $enviado = enviarCorreoRobusto(correoConfigSmtp(), 'ventas@agaesolutions.com', 'AGAE SOLUTIONS • Elecciones', $email, $asunto, $html, $texto);
+    if (!$enviado) {
+        responder(503, ['ok' => false, 'error' => 'No fue posible enviar el código a tu correo en este momento. Intenta de nuevo en unos minutos.']);
+    }
+
+    $solicitudes[] = $ahora;
+    $proc['otpSolicitudes'][$doc] = $solicitudes;
     $proc['otps'][$doc] = [
         'hash' => hash('sha256', $otp),
-        'expiresAt' => time() + 600
+        'expiresAt' => $ahora + 600,
+        'intentos' => 0
     ];
     guardarProceso($nit, $token, $proc);
 
-    $email = trim((string)($worker['email'] ?? ''));
-    $phone = trim((string)($worker['phone'] ?? ''));
-    $sentByEmail = false;
-    $workerDisplayName = trim((string)($worker['name'] ?? $worker['fullName'] ?? 'Trabajador'));
-    if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $committeeLabel = (($proc['committeeType'] ?? 'COPASST') === 'CCL') ? 'COCOLA' : 'COPASST';
-        $subject = "Código OTP de Votación {$committeeLabel} - " . ($proc['companyName'] ?? 'AGAE');
-        $html = "<p>Hola <strong>" . htmlspecialchars($workerDisplayName, ENT_QUOTES, 'UTF-8') . "</strong>,</p>"
-              . "<p>Tu código de verificación (OTP) para ejercer tu voto secreto en el {$committeeLabel} es:</p>"
-              . "<h2 style='letter-spacing:4px;color:#0f766e;'>{$otp}</h2>"
-              . "<p>Este código vence en 10 minutos y garantiza que tu voto sea único y secreto.</p>";
-        $headers = "MIME-Version: 1.0\r\nContent-type:text/html;charset=UTF-8\r\nFrom: AGAE SOLUTIONS <no-reply@agaesolutions.com>\r\n";
-        $sentByEmail = @mail($email, $subject, $html, $headers);
-    }
-
     responder(200, [
         'ok' => true,
-        'workerName' => $workerDisplayName,
-        'maskedContact' => enmascararContacto($email, $phone),
-        'sentByEmail' => $sentByEmail,
-        // Código de respaldo si el trabajador no tiene correo corporativo/personal configurado en base de datos
-        'fallbackOtp' => (!$sentByEmail) ? $otp : null,
-        'message' => $sentByEmail
-            ? 'Código OTP enviado a tu correo registrado.'
-            : 'Identidad validada. Usa el código de verificación temporal generado.'
+        'workerName' => primerNombreVotante($worker),
+        'maskedContact' => enmascararContacto($email, ''),
+        'sentByEmail' => true,
+        'message' => 'Te enviamos un código de 6 dígitos a tu correo registrado.'
     ]);
 }
 
@@ -625,15 +592,27 @@ if ($accion === 'verify_otp_and_vote' && $method === 'POST') {
         responder(401, ['ok' => false, 'error' => 'El código OTP ha expirado o no fue solicitado.']);
     }
     if (!hash_equals((string)$otpRecord['hash'], hash('sha256', $otp))) {
-        responder(401, ['ok' => false, 'error' => 'Código OTP incorrecto.']);
+        $intentos = (int)($otpRecord['intentos'] ?? 0) + 1;
+        if ($intentos >= 5) {
+            unset($proc['otps'][$doc]);
+            guardarProceso($nit, $token, $proc);
+            responder(429, ['ok' => false, 'error' => 'Demasiados intentos con un código incorrecto. Solicita un código nuevo.']);
+        }
+        $proc['otps'][$doc]['intentos'] = $intentos;
+        guardarProceso($nit, $token, $proc);
+        responder(401, ['ok' => false, 'error' => 'Código incorrecto. Te quedan ' . (5 - $intentos) . ' intentos.']);
     }
 
     // Validar que el candidato esté habilitado (o sea VOTO_EN_BLANCO)
     $validCandidate = ($candidateId === 'VOTO_EN_BLANCO');
     if (!$validCandidate) {
-        foreach (($proc['candidates'] ?? []) as $c) {
+        // Mismo criterio que el tarjetón público (get_public_state): candidatos sincronizados + postulaciones
+        foreach (array_merge($proc['candidates'] ?? [], $proc['publicNominations'] ?? []) as $c) {
             $wf = $c['workflowStatus'] ?? '';
-            if (($c['id'] ?? '') === $candidateId && ($wf === 'CANDIDATO_HABILITADO' || $wf === '')) {
+            $st = $c['status'] ?? '';
+            $habilitado = $wf === 'CANDIDATO_HABILITADO' || ($st === 'ACEPTADO' && $wf === '')
+                || $st === 'POSTULADO' || $st === 'HABILITADO' || ($wf === '' && $st === '');
+            if ((string)($c['id'] ?? '') === $candidateId && $habilitado) {
                 $validCandidate = true;
                 break;
             }

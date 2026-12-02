@@ -62,10 +62,13 @@ function EleccionCopasstContent() {
   const [proposalInput, setProposalInput] = useState('');
   const [nominationSuccessMsg, setNominationSuccessMsg] = useState('');
 
-  // Flujo de votación directo por cédula (sin OTP)
+  // Flujo de votación: cédula → código enviado al correo registrado → tarjetón + código → voto
   const [step, setStep] = useState<'DOC' | 'BALLOT' | 'DONE'>('DOC');
   const [docNumber, setDocNumber] = useState('');
   const [workerName, setWorkerName] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [maskedContact, setMaskedContact] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [receiptCode, setReceiptCode] = useState('');
@@ -111,27 +114,39 @@ function EleccionCopasstContent() {
     loadState();
   }, [nit, token, aceptarToken, comiteParam]);
 
-  const handleValidateVoter = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Solicita el código de 6 dígitos que el servidor envía al correo registrado del trabajador
+  const requestVoteCode = async (): Promise<boolean> => {
     setErrorMsg('');
+    setInfoMsg('');
     setSubmitting(true);
     try {
-      const resp = await fetch(`/api/copasst.php?accion=validate_voter`, {
+      const resp = await fetch(`/api/copasst.php?accion=request_otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nit, token, docNumber })
       });
       const data = await resp.json();
       if (!resp.ok || !data.ok) {
-        setErrorMsg(data.error || 'No fue posible validar tu cédula.');
-      } else {
-        setWorkerName(data.workerName || '');
-        setStep('BALLOT');
+        setErrorMsg(data.error || 'No fue posible enviar tu código de votación.');
+        return false;
       }
+      setWorkerName(data.workerName || '');
+      setMaskedContact(data.maskedContact || '');
+      setInfoMsg(data.message || 'Te enviamos un código a tu correo registrado.');
+      return true;
     } catch {
-      setErrorMsg('Error de conexión al validar tu cédula.');
+      setErrorMsg('Error de conexión al solicitar tu código.');
+      return false;
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleValidateVoter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (await requestVoteCode()) {
+      setOtpCode('');
+      setStep('BALLOT');
     }
   };
 
@@ -140,16 +155,21 @@ function EleccionCopasstContent() {
       setErrorMsg('Selecciona un candidato o Voto en Blanco para continuar.');
       return;
     }
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setErrorMsg('Escribe el código de 6 dígitos que llegó a tu correo.');
+      return;
+    }
     setErrorMsg('');
     setSubmitting(true);
     try {
-      const resp = await fetch(`/api/copasst.php?accion=cast_vote_direct`, {
+      const resp = await fetch(`/api/copasst.php?accion=verify_otp_and_vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nit,
           token,
           docNumber,
+          otp: otpCode.trim(),
           candidateId: selectedCandidateId
         })
       });
@@ -494,7 +514,7 @@ function EleccionCopasstContent() {
                   <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                     <span>
-                      Ingresa tu número de cédula para validar tu identidad en la base de trabajadores y ver el tarjetón electoral con los candidatos.
+                      Ingresa tu número de cédula. Te enviaremos un código de 6 dígitos a tu correo registrado en la empresa para confirmar que eres tú quien vota.
                     </span>
                   </div>
 
@@ -518,7 +538,7 @@ function EleccionCopasstContent() {
                     className="w-full py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <UserCheck className="w-4 h-4" />
-                    <span>{submitting ? 'Validando cédula...' : 'Ingresar a Votar'}</span>
+                    <span>{submitting ? 'Enviando código...' : 'Recibir código y votar'}</span>
                   </button>
                 </form>
               )}
@@ -540,6 +560,34 @@ function EleccionCopasstContent() {
                       </button>
                     </div>
                   )}
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="text-xs text-slate-700 flex items-start gap-2">
+                      <KeyRound className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
+                      <span>
+                        {infoMsg || 'Te enviamos un código a tu correo registrado.'}
+                        {maskedContact ? <> (<strong>{maskedContact}</strong>)</> : null} Vence en 10 minutos.
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Código de 6 dígitos"
+                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-center text-lg tracking-[0.4em] font-mono font-bold"
+                    />
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => { void requestVoteCode(); }}
+                      className="text-[11px] font-bold text-teal-700 underline cursor-pointer disabled:opacity-50"
+                    >
+                      ¿No llegó? Enviar un código nuevo
+                    </button>
+                  </div>
+
                   <div className="text-xs font-bold text-slate-800">
                     Selecciona 1 candidato o Voto en Blanco (tu voto es 100% secreto):
                   </div>
@@ -597,7 +645,7 @@ function EleccionCopasstContent() {
 
                   <button
                     type="button"
-                    disabled={submitting || !selectedCandidateId}
+                    disabled={submitting || !selectedCandidateId || otpCode.length !== 6}
                     onClick={handleConfirmVote}
                     className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
                   >

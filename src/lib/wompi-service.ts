@@ -61,10 +61,14 @@ export interface CreateWompiSessionInput {
   nombre: string;
   telefono: string;
   ciudad?: string;
+  /** Solo referencia/visualización: el monto real lo calcula el servidor con los parámetros del plan. */
   montoCop: number;
   ciclo?: string;
   modalidad?: string;
   modulos?: string[];
+  trabajadores?: number;
+  claseRiesgo?: number;
+  sistemasTercerizados?: string[];
   origen?: 'CHECKOUT' | 'CUENTA_BLOQUEADA' | 'RENOVACION';
 }
 
