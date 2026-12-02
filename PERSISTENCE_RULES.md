@@ -26,6 +26,8 @@
    - `addWorker` y `bulkAddWorkers` deben invocar `persistWorkersImmediately(...)` fuera del updater `setWorkers(prev => ...)`.
    - El servidor (`public/api/estado-empresa.php`) **fusiona por trabajador** con `fusionarTrabajadores()`: inserta/actualiza por `id`, conserva la versión guardada si su `updatedAt` es más reciente y **nunca** borra a un trabajador ausente del envío. Solo `allowEmptyWorkers: true` (desde `purgeWorkers()`) reemplaza la lista.
    - Por eso los retiros de trabajadores deben ser lógicos (cambiar su estado y `updatedAt`), no quitarlos del arreglo: quitarlo del arreglo no lo borra del servidor.
+   - **Nunca** descartar trabajadores por su número de cédula o nombre para "limpiar datos de demostración" (incidente 02/12/2026: seis trabajadores reales importados en prueba 2 desaparecían al refrescar porque sus cédulas estaban en una lista fija de Starking). Los datos sembrados se reconocen solo por su `id` (`wrk-00*`, `worker-00*`, `wrk-stk-*`) en `isMockDemoWorker()`.
+   - Las plantillas descargables solo llevan filas de ejemplo ficticias que empiezan por `EJEMPLO` (el importador las ignora); nunca datos de personas reales.
    - Toda modificación de un trabajador debe actualizar `updatedAt` (la plataforma guarda la fecha `YYYY-MM-DD`; el servidor compara con la precisión común y en empate gana el último envío), o un dispositivo con una copia vieja de otro día podría ganar.
    - El desbloqueo de `isCloudHydrationInFlight` en `.finally(...)` debe esperar al menos `750ms` (> debounce máximo de `600ms`).
 6. **Llave única de empresa (incidente 02/12/2026 — `prueba2` → `"2"`):**

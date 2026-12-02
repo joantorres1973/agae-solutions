@@ -5,35 +5,33 @@ import { isStarkingAccount } from '../starking-data';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/**
+ * true solo para trabajadores SEMBRADOS por la plataforma (datos de demostración y plantilla Starking),
+ * reconocidos por su `id` interno.
+ *
+ * Antes también se descartaba a cualquier trabajador cuya CÉDULA estuviera en una lista fija: un
+ * trabajador real con ese documento importado por una empresa cliente desaparecía al refrescar
+ * (incidente 02/12/2026, prueba 2). La cédula nunca debe usarse para decidir si un dato es de prueba.
+ */
 export const isMockDemoWorker = (w: any) => {
   if (!w) return true;
   const id = String(w.id || '');
   if (id.startsWith('wrk-00') || id.startsWith('worker-00') || id.startsWith('worker-client-admin-')) return true;
 
-  // Verificar si la sesión activa actual corresponde a la cuenta oficial de Starking
-  let isStk = false;
-  if (typeof window !== 'undefined') {
-    try {
-      const devSessionStr = sessionStorage.getItem('agae360-dev-session') || localStorage.getItem('agae360-dev-session');
-      if (devSessionStr) {
-        const u = JSON.parse(devSessionStr);
-        isStk = isStarkingAccount(u?.usuario) || isStarkingAccount(u?.empresa) || isStarkingAccount(u?.nombre);
-      }
-    } catch { }
+  // Los trabajadores sembrados de la plantilla Starking (wrk-stk-*) solo pertenecen a la cuenta Starking
+  if (id.startsWith('wrk-stk-')) {
+    let isStk = false;
+    if (typeof window !== 'undefined') {
+      try {
+        const devSessionStr = sessionStorage.getItem('agae360-dev-session') || localStorage.getItem('agae360-dev-session');
+        if (devSessionStr) {
+          const u = JSON.parse(devSessionStr);
+          isStk = isStarkingAccount(u?.usuario) || isStarkingAccount(u?.empresa) || isStarkingAccount(u?.nombre);
+        }
+      } catch { }
+    }
+    return !isStk;
   }
-
-  // Para cualquier entorno o empresa cliente diferente a Starking, los colaboradores de plantilla Starking se consideran ajenos
-  if (!isStk) {
-    if (id.startsWith('wrk-stk-')) return true;
-    const starkingDocs = [
-      '1014299712', '1019053368', '80263257', '1014240663', '1023935665', '1019118249', '1019025857'
-    ];
-    const cleanDoc = String(w.docNumber || '').replace(/[^0-9a-zA-Z]/g, '').trim();
-    if (cleanDoc && starkingDocs.includes(cleanDoc)) return true;
-  }
-
-  const demoDocs = ['1.020.784.952', '79.482.115', '1.020.334.890', '79.334.881', '80.412.998', '52.889.432', '1.015.442.110', '1.032.456.789'];
-  if (w.docNumber && demoDocs.some(d => d.replace(/[^0-9a-zA-Z]/g, '') === String(w.docNumber).replace(/[^0-9a-zA-Z]/g, ''))) return true;
   return false;
 };
 

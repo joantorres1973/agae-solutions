@@ -335,6 +335,9 @@ export async function parseWorkersFromExcel(
     const hasAnyValue = cols.some(c => c !== undefined && c !== null && String(c).trim() !== '');
     if (!hasAnyValue) continue;
 
+    // Filas de ejemplo de la plantilla oficial ("EJEMPLO - ...")
+    if (cols.some(c => /^\s*EJEMPLO\b/i.test(String(c ?? '')))) continue;
+
     const parsedRow = processWorkerDataRow(cols, headerMap, r, options, existingDocs);
     if (parsedRow) {
       parsedRows.push(parsedRow);
@@ -598,7 +601,7 @@ function processWorkerDataRow(
 /**
  * Genera y descarga en el navegador una plantilla oficial Excel pre-formateada (.xlsx)
  */
-export async function downloadWorkerTemplateExcel(organizationName = 'Starking Group S.A.S'): Promise<void> {
+export async function downloadWorkerTemplateExcel(organizationName = ''): Promise<void> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'AGAE SOLUTIONS - Base Maestra de Trabajadores';
   workbook.lastModifiedBy = 'AGAE SOLUTIONS';
@@ -664,76 +667,36 @@ export async function downloadWorkerTemplateExcel(organizationName = 'Starking G
     worksheet.getColumn(colNumber).width = h.width;
   });
 
-  // Filas de ejemplo con datos idénticos al caso real de uso
+  // Filas de ejemplo FICTICIAS (nunca datos de personas reales: la plantilla la descarga cualquier cliente).
+  // Empiezan por "EJEMPLO" y el importador las ignora si el usuario olvida borrarlas.
   const sampleRows = [
     [
-      'JUAN CARLOS SILVA RINCON',
-      '1019053368',
+      'EJEMPLO - NOMBRE APELLIDO APELLIDO',
+      '1000000001',
       'Gerente General',
       '1/04/2023',
-      '10/10/1990',
+      '15/03/1985',
       '$ 3.000.000',
-      'Calle 74 A #116b-60',
-      '3004764949',
-      'Proyectos@starking.com.co',
+      'Calle 00 # 00-00',
+      '3000000000',
+      'gerencia@suempresa.com',
       'Profesional',
       'Dirección General',
       'Nivel Directivo Superior / Cabeza del Organigrama'
     ],
     [
-      'CARLOS JULIO SILVA SILVA',
-      '80263257',
-      'Jefe De Produccion',
+      'EJEMPLO - OTRO NOMBRE APELLIDO',
+      '1000000002',
+      'Auxiliar de producción',
       '1/07/2024',
       '',
       '$ 1.750.905',
-      'CRA 111 # 151D - 10',
-      '3014131836',
-      '',
-      'Tecnólogo',
-      'Operaciones y Logística',
-      'JUAN CARLOS SILVA RINCON'
-    ],
-    [
-      'LIZETH KATHERINE FORERO URBINA',
-      '1014240663',
-      'Auxiliar de produccion',
-      '26/05/2025',
-      '',
-      '$ 1.750.905',
-      'Calle 74 A #116b-60',
-      '3143046832',
+      'Carrera 00 # 00-00',
+      '3000000001',
       '',
       'Bachillerato',
       'Operaciones y Logística',
-      'CARLOS JULIO SILVA SILVA'
-    ],
-    [
-      'MAIRA ALEJANDRA LOPEZ CARDENAS',
-      '1023935665',
-      'Asistente administrativa',
-      '16/10/2025',
-      '',
-      '$ 1.750.905',
-      'CALLE 48T SUR 2-40',
-      '3227341365',
-      'Administrativo@starking.com.co',
-      'Técnico',
-      'Administrativa y Financiera',
-      'JUAN CARLOS SILVA RINCON'
-    ],
-    [
-      'JEIMY ALEJANDRA TORRES URBINA',
-      '1014299712',
-      'Lider HSEQ',
-      '1/04/2023',
-      '28/08/1995',
-      '$ 2.500.000',
-      'Calle 74 A #116b-60',
-      '3246052864',
-      'Ing.alejatorres@gmail.com',
-      'Profesional',
-      'HSEQ y Seguridad Vial'
+      'EJEMPLO - NOMBRE APELLIDO APELLIDO'
     ]
   ];
 
