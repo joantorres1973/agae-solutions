@@ -64,11 +64,24 @@ $ciudad = campo($entrada, 'ciudad', 80);
 $servicio = campo($entrada, 'servicio', 80);
 $mensaje = campo($entrada, 'mensaje', 4000, false);
 $acepta = ($entrada['acepta'] ?? false) === true;
+// Campos de las landing pages (embudo de marketing). Opcionales: el formulario general no los envía.
+$cargo = campo($entrada, 'cargo', 120);
+$trabajadores = campo($entrada, 'trabajadores', 40);
+$necesidad = campo($entrada, 'necesidad', 120);
+$origen = campo($entrada, 'origen', 80);
+$pagina = campo($entrada, 'pagina', 300);
+$utm = [];
+foreach (['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'fbclid'] as $claveUtm) {
+    $valorUtm = campo($entrada, $claveUtm, 150);
+    if ($valorUtm !== '') $utm[] = $claveUtm . '=' . $valorUtm;
+}
+$esSoporte = $necesidad !== '' && stripos($necesidad, 'soporte') !== false;
 
 $errores = [];
 if ($nombre === '') $errores[] = 'Escribe tu nombre.';
 if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) $errores[] = 'Escribe un correo válido.';
-if ($mensaje === '') $errores[] = 'Cuéntanos en qué podemos ayudarte.';
+// En las landing pages basta con elegir qué necesita; el mensaje es opcional
+if ($mensaje === '' && $necesidad === '') $errores[] = 'Cuéntanos en qué podemos ayudarte.';
 if (!$acepta) $errores[] = 'Debes autorizar el tratamiento de tus datos.';
 if ($errores) {
     responder(422, ['ok' => false, 'error' => implode(' ', $errores)]);
@@ -86,24 +99,44 @@ if (count($envios) >= LIMITE_POR_HORA) {
     responder(429, ['ok' => false, 'error' => 'Has enviado varios mensajes seguidos. Inténtalo de nuevo más tarde.']);
 }
 
-$asunto = 'Nuevo contacto web: ' . ($servicio !== '' ? $servicio : 'Consulta general') . ' — ' . ($empresa !== '' ? $empresa : $nombre);
-$cuerpo = implode("\n", [
-    'Nuevo mensaje desde el formulario de contacto de agaesolutions.com',
+$quien = $empresa !== '' ? $empresa : $nombre;
+if ($origen !== '') {
+    // Prospecto de una landing: el asunto dice si quiere COMPRAR o es un cliente que pide SOPORTE
+    $etiqueta = $esSoporte ? '[SOPORTE TÉCNICO]' : '[PROSPECTO]';
+    $asunto = $etiqueta . ' ' . $origen . ': ' . ($necesidad !== '' ? $necesidad : 'Consulta') . ' — ' . $quien;
+} else {
+    $asunto = 'Nuevo contacto web: ' . ($servicio !== '' ? $servicio : 'Consulta general') . ' — ' . $quien;
+}
+$lineas = [
+    $origen !== '' ? 'Nuevo prospecto desde la landing "' . $origen . '" de agaesolutions.com' : 'Nuevo mensaje desde el formulario de contacto de agaesolutions.com',
     str_repeat('-', 60),
-    'Nombre:    ' . $nombre,
-    'Empresa:   ' . ($empresa ?: '—'),
-    'Correo:    ' . $correo,
-    'Teléfono:  ' . ($telefono ?: '—'),
-    'Ciudad:    ' . ($ciudad ?: '—'),
-    'Servicio:  ' . ($servicio ?: '—'),
-    str_repeat('-', 60),
-    'Mensaje:',
-    $mensaje,
-    str_repeat('-', 60),
-    'Autorizó el tratamiento de datos personales (Ley 1581 de 2012): Sí',
-    'Fecha: ' . date('Y-m-d H:i:s'),
-    'IP: ' . $ip,
-]);
+    'Nombre:       ' . $nombre,
+    'Empresa:      ' . ($empresa ?: '—'),
+];
+if ($origen !== '') $lineas[] = 'Cargo:        ' . ($cargo ?: '—');
+$lineas[] = 'Correo:       ' . $correo;
+$lineas[] = 'Teléfono:     ' . ($telefono ?: '—');
+$lineas[] = 'Ciudad:       ' . ($ciudad ?: '—');
+if ($origen !== '') {
+    $lineas[] = 'Trabajadores: ' . ($trabajadores ?: '—');
+    $lineas[] = 'Necesita:     ' . ($necesidad ?: '—');
+} else {
+    $lineas[] = 'Servicio:     ' . ($servicio ?: '—');
+}
+$lineas[] = str_repeat('-', 60);
+$lineas[] = 'Mensaje:';
+$lineas[] = $mensaje !== '' ? $mensaje : '(sin mensaje adicional)';
+$lineas[] = str_repeat('-', 60);
+if ($origen !== '') {
+    $lineas[] = 'Origen:       ' . $origen;
+    $lineas[] = 'Página:       ' . ($pagina ?: '—');
+    $lineas[] = 'Campaña:      ' . ($utm ? implode(' · ', $utm) : 'sin parámetros UTM (tráfico directo u orgánico)');
+    $lineas[] = str_repeat('-', 60);
+}
+$lineas[] = 'Autorizó el tratamiento de datos personales (Ley 1581 de 2012): Sí';
+$lineas[] = 'Fecha: ' . date('Y-m-d H:i:s');
+$lineas[] = 'IP: ' . $ip;
+$cuerpo = implode("\n", $lineas);
 
 // Intento de envío: 1. SMTP autenticado (si está configurado), 2. Fallback a mail() nativo del servidor (Exim)
 define('AGAE_CORREO', true);
