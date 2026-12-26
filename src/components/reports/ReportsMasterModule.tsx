@@ -50,6 +50,8 @@ export const ReportsMasterModule: React.FC = () => {
     atelGlobalState,
     acpmActions,
     createQrReport,
+    closeQrReport,
+    addQrReportInternalNote,
     generateAcpmFromQrReport,
     linkReportToIpevr,
     promoteQrReportToAtel,
@@ -251,8 +253,14 @@ export const ReportsMasterModule: React.FC = () => {
     if (selectedSedeForQr !== 'ALL') {
       params.set('sede', currentSedeName);
     }
+    const siteNames = (organization?.sites || [])
+      .map(s => (s?.name || '').trim())
+      .filter(Boolean);
+    if (siteNames.length > 0) {
+      params.set('sedes', siteNames.slice(0, 20).join('|'));
+    }
     return `${baseOrigin}/reporte-qr/?${params.toString()}`;
-  }, [baseOrigin, organization?.nit, organization?.name, selectedSedeForQr, currentSedeName]);
+  }, [baseOrigin, organization?.nit, organization?.name, organization?.sites, selectedSedeForQr, currentSedeName]);
 
   // Generación de código QR real
   useEffect(() => {
@@ -324,7 +332,7 @@ export const ReportsMasterModule: React.FC = () => {
   // New simulated report form
   const [reportType, setReportType] = useState<QrReportType>('CONDICION_INSEGURA');
   const [priority, setPriority] = useState<QrReportPriority>('ALTA');
-  const [siteName, setSiteName] = useState('Sede Principal - Nave de Fabricación');
+  const [siteName, setSiteName] = useState(organization?.sites?.[0]?.name || 'Sede Principal');
   const [locationDetail, setLocationDetail] = useState('Pasillo central cerca a línea de ensamble');
   const [description, setDescription] = useState('Derrame de lubricante hidráulico sobre la vía peatonal sin demarcación.');
   const [immediateActionTaken, setImmediateActionTaken] = useState('Se colocaron conos preventivos provisionales.');
@@ -336,6 +344,15 @@ export const ReportsMasterModule: React.FC = () => {
   const [acpmActionText, setAcpmActionText] = useState('');
   const [acpmResponsible, setAcpmResponsible] = useState(defaultSstLeader);
   const [acpmDueDate, setAcpmDueDate] = useState('2024-11-30');
+
+  // Closure & full history modals
+  const [closingReport, setClosingReport] = useState<SstQrReport | null>(null);
+  const [closureJustification, setClosureJustification] = useState('');
+  const [closureVerifiedBy, setClosureVerifiedBy] = useState(defaultSstLeader);
+  const [closureEvidenceUrl, setClosureEvidenceUrl] = useState('');
+  const [historyReportId, setHistoryReportId] = useState<string | null>(null);
+  const [newHistoryNote, setNewHistoryNote] = useState('');
+  const syncedOrphanAcpmRef = React.useRef<Set<string>>(new Set());
 
   // QR reports list merged from communicationState and localQrReports with ACPM link reconciliation
   const reports = useMemo(() => {
@@ -365,6 +382,13 @@ export const ReportsMasterModule: React.FC = () => {
       );
 
       const isLinkedToAcpm = !!matchingAcpm || r.status === 'VINCULADO_ACPM' || local?.status === 'VINCULADO_ACPM' || !!r.linkedAcpmId || !!local?.linkedAcpmId;
+      const rawStatus = r.status || local?.status || 'RECIBIDO';
+      const resolvedStatus =
+        rawStatus === 'CERRADO' || local?.status === 'CERRADO'
+          ? 'CERRADO'
+          : isLinkedToAcpm
+          ? 'VINCULADO_ACPM'
+          : rawStatus;
 
       merged.push({
         ...(local || {}),
@@ -372,7 +396,7 @@ export const ReportsMasterModule: React.FC = () => {
         evidencePhotoUrl: r.evidencePhotoUrl || local?.evidencePhotoUrl,
         linkedAcpmId: r.linkedAcpmId || local?.linkedAcpmId || matchingAcpm?.id,
         linkedAcpmCode: r.linkedAcpmCode || local?.linkedAcpmCode || matchingAcpm?.code,
-        status: isLinkedToAcpm ? 'VINCULADO_ACPM' : (r.status || local?.status || 'RECIBIDO')
+        status: resolvedStatus
       });
     });
 
@@ -391,18 +415,58 @@ export const ReportsMasterModule: React.FC = () => {
         );
 
         const isLinkedToAcpm = !!matchingAcpm || r.status === 'VINCULADO_ACPM' || !!r.linkedAcpmId;
+        const resolvedStatus =
+          r.status === 'CERRADO'
+            ? 'CERRADO'
+            : isLinkedToAcpm
+            ? 'VINCULADO_ACPM'
+            : (r.status || 'RECIBIDO');
 
         merged.push({
           ...r,
           linkedAcpmId: r.linkedAcpmId || matchingAcpm?.id,
           linkedAcpmCode: r.linkedAcpmCode || matchingAcpm?.code,
-          status: isLinkedToAcpm ? 'VINCULADO_ACPM' : (r.status || 'RECIBIDO')
+          status: resolvedStatus
         });
       }
     });
 
     return merged;
   }, [communicationState?.reports, localQrReports, acpmActions]);
+
+  // Auto-reconciliar reportes marcados como VINCULADO_ACPM que aún no tengan acción en la matriz central ACPM
+  React.useEffect(() => {
+    reports.forEach(rep => {
+      const wantsAcpm = rep.status === 'VINCULADO_ACPM' || !!rep.linkedAcpmId || !!rep.linkedAcpmCode;
+      if (!wantsAcpm) return;
+      const existsInMatrix = acpmActions.some(a =>
+        (a.findingCode && (a.findingCode === rep.consecutive || a.findingCode === rep.id)) ||
+        (a.findingId && (a.findingId === rep.id || a.findingId === `find-${rep.id}`)) ||
+        (rep.linkedAcpmCode && a.code === rep.linkedAcpmCode) ||
+        (rep.linkedAcpmId && a.id === rep.linkedAcpmId)
+      );
+      if (!existsInMatrix && !syncedOrphanAcpmRef.current.has(rep.id)) {
+        syncedOrphanAcpmRef.current.add(rep.id);
+        generateAcpmFromQrReport(
+          rep.id,
+          {
+            title: `ACPM por reporte ${rep.consecutive}: ${rep.location}`,
+            correctiveAction: `Subsanar y controlar de forma definitiva: ${rep.description}`,
+            rootCauses: [
+              `Condición o comportamiento evidenciado en ${rep.location}`,
+              'Falta de control operacional o mantenimiento preventivo detectado por reporte ciudadano'
+            ],
+            immediateAction: rep.immediateActionTaken || 'Aislamiento preventivo del área.',
+            responsibleName: rep.assignedResponsible || defaultSstLeader,
+            responsibleEmail: 'sst@agaesolutions.com',
+            dueDate: rep.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
+            priority: rep.priority === 'CRITICA_INMEDIATA' || rep.priority === 'ALTA' ? 'ALTA' : 'MEDIA'
+          },
+          rep
+        );
+      }
+    });
+  }, [reports, acpmActions, defaultSstLeader, generateAcpmFromQrReport]);
 
   const handleProcessManualReportCode = () => {
     if (!manualReportCodeInput.trim()) return;
@@ -690,19 +754,23 @@ export const ReportsMasterModule: React.FC = () => {
       return;
     }
 
-    generateAcpmFromQrReport(linkingReport.id, {
-      title: `ACPM por reporte ${linkingReport.consecutive}: ${linkingReport.location}`,
-      correctiveAction: acpmActionText,
-      rootCauses: [
-        `Condición o comportamiento evidenciado en ${linkingReport.location}`,
-        'Falta de control operacional o mantenimiento preventivo detectado por reporte ciudadano'
-      ],
-      immediateAction: linkingReport.immediateActionTaken || 'Aislamiento preventivo del área.',
-      responsibleName: acpmResponsible,
-      responsibleEmail: 'sst@agaesolutions.com',
-      dueDate: acpmDueDate,
-      priority: linkingReport.priority === 'CRITICA_INMEDIATA' || linkingReport.priority === 'ALTA' ? 'ALTA' : 'MEDIA'
-    });
+    generateAcpmFromQrReport(
+      linkingReport.id,
+      {
+        title: `ACPM por reporte ${linkingReport.consecutive}: ${linkingReport.location}`,
+        correctiveAction: acpmActionText,
+        rootCauses: [
+          `Condición o comportamiento evidenciado en ${linkingReport.location}`,
+          'Falta de control operacional o mantenimiento preventivo detectado por reporte ciudadano'
+        ],
+        immediateAction: linkingReport.immediateActionTaken || 'Aislamiento preventivo del área.',
+        responsibleName: acpmResponsible,
+        responsibleEmail: 'sst@agaesolutions.com',
+        dueDate: acpmDueDate,
+        priority: linkingReport.priority === 'CRITICA_INMEDIATA' || linkingReport.priority === 'ALTA' ? 'ALTA' : 'MEDIA'
+      },
+      linkingReport
+    );
 
     setLocalQrReports(getPublicQrReports());
 
@@ -951,15 +1019,34 @@ export const ReportsMasterModule: React.FC = () => {
                         </span>
                       </div>
 
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        rep.priority === 'CRITICA_INMEDIATA'
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                          : rep.priority === 'ALTA'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}>
-                        Prioridad {rep.priority}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          rep.status === 'CERRADO'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : rep.status === 'VINCULADO_ACPM'
+                            ? 'bg-sky-50 text-sky-800 border-sky-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}>
+                          {rep.status === 'CERRADO'
+                            ? 'Cerrado'
+                            : rep.status === 'VINCULADO_ACPM'
+                            ? 'Vinculado a ACPM'
+                            : rep.status === 'EN_EVALUACION'
+                            ? 'En Evaluación'
+                            : rep.status === 'PENDIENTE_REVISION'
+                            ? 'Pendiente Revisión'
+                            : 'Recibido'}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          rep.priority === 'CRITICA_INMEDIATA'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : rep.priority === 'ALTA'
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}>
+                          Prioridad {rep.priority}
+                        </span>
+                      </div>
                     </div>
 
                     <p className="text-xs text-slate-700 font-medium line-clamp-3">
@@ -1125,6 +1212,33 @@ export const ReportsMasterModule: React.FC = () => {
                           </button>
                         )
                       )}
+                      {/* Botón Cerrar Reporte e Historial */}
+                      {rep.status !== 'CERRADO' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setClosingReport(rep);
+                            setClosureJustification('');
+                            setClosureVerifiedBy(defaultSstLeader);
+                            setClosureEvidenceUrl('');
+                          }}
+                          className="flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors shadow-xs cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Cerrar Reporte</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHistoryReportId(rep.id);
+                          setNewHistoryNote('');
+                        }}
+                        className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Historial ({(rep.internalNotes || []).length + (rep.status === 'CERRADO' ? 2 : 1)})</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1996,6 +2110,230 @@ export const ReportsMasterModule: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal: Cerrar Reporte SST */}
+      {closingReport && (
+        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              if (!closureJustification.trim()) {
+                showNotification('Ingresa la justificación o verificación del cierre.', 'warning');
+                return;
+              }
+              closeQrReport(
+                closingReport.id,
+                {
+                  justification: closureJustification.trim(),
+                  verifiedBy: closureVerifiedBy.trim() || defaultSstLeader,
+                  evidenceUrl: closureEvidenceUrl || undefined
+                },
+                closingReport
+              );
+              setLocalQrReports(getPublicQrReports());
+              setClosingReport(null);
+            }}
+            className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Cerrar Reporte {closingReport.consecutive}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  El reporte pasará a estado <strong>Cerrado</strong> conservando todo su historial de trazabilidad.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClosingReport(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Verificación y justificación de cierre *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={closureJustification}
+                  onChange={e => setClosureJustification(e.target.value)}
+                  placeholder="Describe la intervención ejecutada y cómo se verificó la solución definitiva..."
+                  className="w-full p-2.5 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Verificado por *</label>
+                <input
+                  type="text"
+                  required
+                  value={closureVerifiedBy}
+                  onChange={e => setClosureVerifiedBy(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Evidencia de cierre (opcional: imagen)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={e => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const r = new FileReader();
+                    r.onload = () => {
+                      if (typeof r.result === 'string') setClosureEvidenceUrl(r.result);
+                    };
+                    r.readAsDataURL(f);
+                  }}
+                  className="text-[11px]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setClosingReport(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+              >
+                Confirmar Cierre del Reporte
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Historial Completo del Reporte */}
+      {historyReportId && (() => {
+        const hRep = reports.find(r => r.id === historyReportId || r.consecutive === historyReportId);
+        if (!hRep) return null;
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-black text-slate-900">
+                      Historial Completo — {hRep.consecutive}
+                    </h3>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      hRep.status === 'CERRADO'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-sky-100 text-sky-800'
+                    }`}>
+                      {hRep.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Trazabilidad desde la radicación del reporte hasta su cierre efectivo.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHistoryReportId(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                {/* Evento 1: Radicación inicial */}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-black text-slate-900">1. Radicación del Reporte</span>
+                    <span className="font-mono text-slate-500">{hRep.reportDate}</span>
+                  </div>
+                  <p className="text-slate-700">{hRep.description}</p>
+                  <div className="text-[11px] text-slate-500">
+                    Reportante: <strong>{hRep.isAnonymous ? 'Anónimo' : hRep.reporterName || 'Colaborador'}</strong> • Ubicación: {hRep.location} ({hRep.siteName})
+                  </div>
+                  {hRep.immediateActionTaken && (
+                    <div className="text-[11px] text-emerald-700 font-medium">
+                      Acción inmediata: {hRep.immediateActionTaken}
+                    </div>
+                  )}
+                </div>
+
+                {/* Eventos intermedios: internalNotes */}
+                {(hRep.internalNotes || []).map((note, idx) => (
+                  <div key={note.id || idx} className="p-3 rounded-xl bg-sky-50/50 border border-sky-100 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-sky-900">{note.author || 'Gestión SG-SST'}</span>
+                      <span className="font-mono text-slate-500">{note.date}</span>
+                    </div>
+                    <p className="text-slate-700">{note.comment}</p>
+                  </div>
+                ))}
+
+                {/* Cierre efectivo */}
+                {hRep.status === 'CERRADO' && (
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-black text-emerald-900 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Cierre Efectivo del Reporte
+                      </span>
+                      <span className="font-mono text-emerald-700">{hRep.closedAt || hRep.updatedAt}</span>
+                    </div>
+                    {hRep.closureVerifiedBy && (
+                      <div className="text-[11px] text-emerald-900">
+                        Verificado por: <strong>{hRep.closureVerifiedBy}</strong>
+                      </div>
+                    )}
+                    {hRep.closureJustification && (
+                      <p className="text-slate-800">{hRep.closureJustification}</p>
+                    )}
+                    {hRep.closureEvidenceUrl && (
+                      <img
+                        src={hRep.closureEvidenceUrl}
+                        alt="Evidencia de cierre"
+                        className="h-28 rounded-lg border border-emerald-200 object-contain bg-white mt-1"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Agregar nota de seguimiento */}
+                <div className="pt-2 border-t border-slate-200 flex gap-2">
+                  <input
+                    type="text"
+                    value={newHistoryNote}
+                    onChange={e => setNewHistoryNote(e.target.value)}
+                    placeholder="Agregar nota de seguimiento al historial..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newHistoryNote.trim()) return;
+                      addQrReportInternalNote(hRep.id, newHistoryNote.trim(), defaultSstLeader, hRep);
+                      setLocalQrReports(getPublicQrReports());
+                      setNewHistoryNote('');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Registrar Nota
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

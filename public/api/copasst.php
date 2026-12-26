@@ -676,7 +676,7 @@ if ($accion === 'get_admin_sync') {
     $blankVotes = 0;
     foreach (($proc['ballots'] ?? []) as $b) {
         $cid = (string)($b['candidateId'] ?? '');
-        if ($cid === 'VOTO_EN_BLANCO') {
+        if ($cid === 'VOTO_EN_BLANCO' || $cid === 'BLANCO') {
             $blankVotes++;
         } elseif ($cid !== '') {
             $counts[$cid] = ($counts[$cid] ?? 0) + 1;

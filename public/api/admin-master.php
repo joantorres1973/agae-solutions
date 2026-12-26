@@ -565,6 +565,162 @@ if ($accion === 'login_admin' && $metodo === 'POST') {
     ]);
 }
 
+// Acciones autenticadas del cliente (cuenta principal de la empresa): solicitar usuarios especiales
+if ($accion === 'solicitar_usuario_empresa' && $metodo === 'POST') {
+    $sesion = sesionVerificarToken();
+    if ($sesion === null) {
+        responder(401, ['ok' => false, 'error' => 'Sesión expirada o no autenticada.']);
+    }
+    $nitSesion = normalizarNitBase(tenantClaveDeSesion($sesion));
+    if ($nitSesion === '') {
+        responder(400, ['ok' => false, 'error' => 'No se pudo identificar el NIT de la empresa en sesión.']);
+    }
+
+    $entrada = obtenerEntradaJson();
+    $nombre = trim((string) ($entrada['nombre'] ?? ''));
+    $email = strtolower(trim((string) ($entrada['email'] ?? '')));
+    $cargo = trim((string) ($entrada['cargo'] ?? ''));
+    $motivo = trim((string) ($entrada['motivo'] ?? ''));
+    $permisos = is_array($entrada['permisosSolicitados'] ?? null) ? $entrada['permisosSolicitados'] : [];
+
+    if ($nombre === '' || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        responder(422, ['ok' => false, 'error' => 'Nombre completo y correo electrónico válido son obligatorios.']);
+    }
+
+    superAdminConfigBloquear();
+    $cfg = obtenerCredencialesAdmin();
+    if (!is_array($cfg['solicitudesUsuarios'] ?? null)) {
+        $cfg['solicitudesUsuarios'] = [];
+    }
+
+    $nuevaSolicitud = [
+        'id' => 'SOL-' . strtoupper(bin2hex(random_bytes(4))),
+        'nit' => $nitSesion,
+        'empresa' => (string) ($sesion['empresa'] ?? "Empresa NIT {$nitSesion}"),
+        'solicitadoPor' => (string) ($sesion['sub'] ?? ''),
+        'nombre' => $nombre,
+        'email' => $email,
+        'cargo' => $cargo ?: 'Usuario Operativo',
+        'motivo' => $motivo,
+        'permisosSolicitados' => [
+            'mode' => 'CUSTOM',
+            'systems' => is_array($permisos['systems'] ?? null) ? array_values($permisos['systems']) : ['SST'],
+            'sidebar' => is_array($permisos['sidebar'] ?? null) ? array_values($permisos['sidebar']) : [],
+            'sstTools' => is_array($permisos['sstTools'] ?? null) ? array_values($permisos['sstTools']) : null
+        ],
+        'estado' => 'PENDIENTE',
+        'creado' => date('c')
+    ];
+
+    array_unshift($cfg['solicitudesUsuarios'], $nuevaSolicitud);
+    guardarCredencialesAdmin($cfg);
+
+    // Notificar por correo al Super-Administrador AGAE
+    $correoAdminEnviado = false;
+    try {
+        if (!defined('AGAE_CORREO_LIB')) {
+            define('AGAE_CORREO_LIB', true);
+        }
+        $libCorreo = __DIR__ . '/lib-correo.php';
+        if (is_file($libCorreo)) {
+            require_once $libCorreo;
+            $smtpCfg = function_exists('correoConfigSmtp') ? correoConfigSmtp() : null;
+            $de = ($smtpCfg && !empty($smtpCfg['usuario'])) ? (string) $smtpCfg['usuario'] : 'no-reply@agaesolutions.com';
+            $empresaEsc = htmlspecialchars((string) $nuevaSolicitud['empresa'], ENT_QUOTES, 'UTF-8');
+            $nitEsc = htmlspecialchars($nitSesion, ENT_QUOTES, 'UTF-8');
+            $nombreEsc = htmlspecialchars($nombre, ENT_QUOTES, 'UTF-8');
+            $emailEsc = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
+            $cargoEsc = htmlspecialchars($nuevaSolicitud['cargo'], ENT_QUOTES, 'UTF-8');
+            $motivoEsc = htmlspecialchars($motivo !== '' ? $motivo : 'Sin observaciones adicionales', ENT_QUOTES, 'UTF-8');
+            $sidebarList = implode(', ', $nuevaSolicitud['permisosSolicitados']['sidebar'] ?: ['Según selección del admin']);
+            $sstCount = is_array($nuevaSolicitud['permisosSolicitados']['sstTools']) ? count($nuevaSolicitud['permisosSolicitados']['sstTools']) : 0;
+            $asunto = "[AGAE Admin] Nueva solicitud de Usuario Especial — {$nuevaSolicitud['empresa']} ({$nombre})";
+            $html = "
+                <div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;'>
+                    <h2 style='color:#0f172a;margin-top:0;'>Nueva Solicitud de Usuario Especial</h2>
+                    <p style='color:#334155;'>La empresa <strong>{$empresaEsc}</strong> (NIT: <strong>{$nitEsc}</strong>) ha solicitado la creación y habilitación de un usuario con permisos específicos:</p>
+                    <table style='width:100%;border-collapse:collapse;margin:14px 0;font-size:13px;'>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Nombre:</td><td style='padding:6px 0;font-weight:bold;color:#0f172a;'>{$nombreEsc}</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Correo:</td><td style='padding:6px 0;font-weight:bold;color:#0f172a;'>{$emailEsc}</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Cargo / Rol:</td><td style='padding:6px 0;color:#0f172a;'>{$cargoEsc}</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Módulos solicitados:</td><td style='padding:6px 0;color:#0f172a;'>" . htmlspecialchars($sidebarList, ENT_QUOTES, 'UTF-8') . " (Submódulos SG-SST: {$sstCount})</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Observación:</td><td style='padding:6px 0;color:#0f172a;'>{$motivoEsc}</td></tr>
+                    </table>
+                    <p style='margin-top:18px;'>
+                        <a href='https://agaesolutions.com/admin/' style='display:inline-block;padding:10px 18px;background:#0f766e;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;'>Ir a Consola Admin para Habilitar Módulos y Credenciales</a>
+                    </p>
+                </div>
+            ";
+            $textoPlano = "Nueva solicitud de Usuario Especial\nEmpresa: {$nuevaSolicitud['empresa']} (NIT {$nitSesion})\nNombre: {$nombre}\nCorreo: {$email}\nCargo: {$nuevaSolicitud['cargo']}\nMódulos: {$sidebarList} (SG-SST: {$sstCount})\nIngresa a https://agaesolutions.com/admin/ para habilitarle los módulos y generar credenciales.";
+
+            $destinatariosAdmin = [];
+            if (is_array($cfg['usuariosPermitidos'] ?? null)) {
+                foreach ($cfg['usuariosPermitidos'] as $uPerm) {
+                    $uPermStr = strtolower(trim((string) $uPerm));
+                    if ($uPermStr !== '' && filter_var($uPermStr, FILTER_VALIDATE_EMAIL)) {
+                        $destinatariosAdmin[] = $uPermStr;
+                    }
+                }
+            }
+            if (empty($destinatariosAdmin)) {
+                $destinatariosAdmin = ['ing.alejatorres@gmail.com', 'gerencia@agaesolutions.com'];
+            }
+            foreach (array_unique($destinatariosAdmin) as $dest) {
+                if (function_exists('enviarCorreoRobusto')) {
+                    if (enviarCorreoRobusto($smtpCfg, $de, 'AGAE Solutions Notificaciones', $dest, $asunto, $html, $textoPlano)) {
+                        $correoAdminEnviado = true;
+                    }
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('solicitar_usuario_empresa notify error: ' . $e->getMessage());
+    }
+
+    responder(200, [
+        'ok' => true,
+        'solicitud' => $nuevaSolicitud,
+        'notificadoAdmin' => $correoAdminEnviado,
+        'mensaje' => 'Solicitud de usuario enviada al Super-Administrador AGAE. Recibirá la notificación para habilitar los módulos y credenciales.'
+    ]);
+}
+
+if ($accion === 'listar_mis_solicitudes_usuarios' && $metodo === 'GET') {
+    $sesion = sesionVerificarToken();
+    if ($sesion === null) {
+        responder(401, ['ok' => false, 'error' => 'Sesión expirada o no autenticada.']);
+    }
+    $nitSesion = normalizarNitBase(tenantClaveDeSesion($sesion));
+    $cfg = obtenerCredencialesAdmin();
+    $todas = is_array($cfg['solicitudesUsuarios'] ?? null) ? $cfg['solicitudesUsuarios'] : [];
+    $mias = array_values(array_filter($todas, function ($s) use ($nitSesion) {
+        return normalizarNitBase((string) ($s['nit'] ?? '')) === $nitSesion;
+    }));
+
+    $usuarios = leerUsuariosClientes();
+    $usuariosEmpresa = [];
+    foreach ($usuarios as $u) {
+        if (extraerNitDeRegistro($u) === $nitSesion) {
+            $usuariosEmpresa[] = [
+                'usuario' => (string) ($u['usuario'] ?? ''),
+                'email' => (string) ($u['email'] ?? ''),
+                'nombre' => (string) ($u['nombre'] ?? ''),
+                'cargo' => (string) ($u['cargo'] ?? ''),
+                'activo' => (bool) ($u['activo'] ?? true),
+                'motivoBloqueo' => (string) ($u['motivoBloqueo'] ?? ''),
+                'modulosPermitidos' => $u['modulosPermitidos'] ?? null,
+                'creado' => (string) ($u['creado'] ?? '')
+            ];
+        }
+    }
+
+    responder(200, [
+        'ok' => true,
+        'solicitudes' => $mias,
+        'usuariosEmpresa' => $usuariosEmpresa
+    ]);
+}
+
 // Todas las demás acciones requieren token válido de Super-Administrador
 if (!verificarTokenAdmin()) {
     responder(401, [
@@ -664,7 +820,10 @@ if ($accion === 'listar_empresas') {
                     : (is_array($estado['activeModules'] ?? null) ? $estado['activeModules'] : ['SST']),
                 'allowedSidebarModules' => is_array($org['allowedSidebarModules'] ?? null)
                     ? $org['allowedSidebarModules']
-                    : (is_array($estado['allowedSidebarModules'] ?? null) ? $estado['allowedSidebarModules'] : null)
+                    : (is_array($estado['allowedSidebarModules'] ?? null) ? $estado['allowedSidebarModules'] : null),
+                'allowedSstTools' => is_array($org['allowedSstTools'] ?? null)
+                    ? $org['allowedSstTools']
+                    : (is_array($estado['allowedSstTools'] ?? null) ? $estado['allowedSstTools'] : null)
             ],
             'usuariosEmpresa' => array_values(array_map(function ($usr) {
                 return [
@@ -758,7 +917,10 @@ if ($accion === 'listar_empresas') {
                 'activeModules' => is_array($org['activeModules'] ?? null) ? $org['activeModules'] : ['SST'],
                 'allowedSidebarModules' => is_array($org['allowedSidebarModules'] ?? null)
                     ? $org['allowedSidebarModules']
-                    : (is_array($estado['allowedSidebarModules'] ?? null) ? $estado['allowedSidebarModules'] : null)
+                    : (is_array($estado['allowedSidebarModules'] ?? null) ? $estado['allowedSidebarModules'] : null),
+                'allowedSstTools' => is_array($org['allowedSstTools'] ?? null)
+                    ? $org['allowedSstTools']
+                    : (is_array($estado['allowedSstTools'] ?? null) ? $estado['allowedSstTools'] : null)
             ],
             'usuariosEmpresa' => array_values(array_map(function ($usr) {
                 return [
@@ -1082,6 +1244,9 @@ if ($accion === 'actualizar_modulos_empresa' && $metodo === 'POST') {
     $allowedSidebar = array_key_exists('allowedSidebarModules', $entrada)
         ? (is_array($entrada['allowedSidebarModules']) ? array_values($entrada['allowedSidebarModules']) : null)
         : null;
+    $allowedSstTools = array_key_exists('allowedSstTools', $entrada)
+        ? (is_array($entrada['allowedSstTools']) ? array_values($entrada['allowedSstTools']) : null)
+        : null;
 
     $bloqueoTenant = adquirirBloqueoTenant($nitKey);
     if ($bloqueoTenant === null) {
@@ -1090,11 +1255,13 @@ if ($accion === 'actualizar_modulos_empresa' && $metodo === 'POST') {
     $estado = leerEstadoTenant($nitKey) ?? [];
     $estado['activeModules'] = $activeModules;
     $estado['allowedSidebarModules'] = $allowedSidebar;
+    $estado['allowedSstTools'] = $allowedSstTools;
     if (!is_array($estado['organization'] ?? null)) {
         $estado['organization'] = ['nit' => $nitKey];
     }
     $estado['organization']['activeModules'] = $activeModules;
     $estado['organization']['allowedSidebarModules'] = $allowedSidebar;
+    $estado['organization']['allowedSstTools'] = $allowedSstTools;
     if (is_array($estado['characterization'] ?? null)) {
         $estado['characterization']['activeModules'] = $activeModules;
     }
@@ -1126,8 +1293,457 @@ if ($accion === 'actualizar_modulos_empresa' && $metodo === 'POST') {
         'nitKey' => $nitKey,
         'activeModules' => $activeModules,
         'allowedSidebarModules' => $allowedSidebar,
+        'allowedSstTools' => $allowedSstTools,
         'mensaje' => 'Módulos y permisos actualizados correctamente.'
     ]);
+}
+
+// Listar solicitudes de usuarios con permisos especiales (Super-Admin)
+if ($accion === 'listar_solicitudes_usuarios' && $metodo === 'GET') {
+    $cfg = obtenerCredencialesAdmin();
+    $solicitudes = is_array($cfg['solicitudesUsuarios'] ?? null) ? $cfg['solicitudesUsuarios'] : [];
+    responder(200, [
+        'ok' => true,
+        'solicitudes' => $solicitudes
+    ]);
+}
+
+function enviarCorreoCredencialesCorporativo(
+    string $email,
+    string $nombre,
+    string $usuario,
+    string $clavePlano,
+    string $empresa,
+    string $cargo,
+    string $nitKey,
+    string $mensajePersonalizado = '',
+    string $imagenUrl = ''
+): bool {
+    try {
+        if (!defined('AGAE_CORREO_LIB')) {
+            define('AGAE_CORREO_LIB', true);
+        }
+        $libCorreo = __DIR__ . '/lib-correo.php';
+        if (!is_file($libCorreo)) {
+            return false;
+        }
+        require_once $libCorreo;
+        if (!function_exists('enviarCorreoRobusto')) {
+            return false;
+        }
+        $smtpCfg = function_exists('correoConfigSmtp') ? correoConfigSmtp() : null;
+        $de = ($smtpCfg && !empty($smtpCfg['usuario'])) ? (string) $smtpCfg['usuario'] : 'ventas@agaesolutions.com';
+        $deNombre = 'AGAE SOLUTIONS • Plataforma Integral 360+';
+
+        $empresaEsc = htmlspecialchars($empresa, ENT_QUOTES, 'UTF-8');
+        $nitEsc = htmlspecialchars($nitKey, ENT_QUOTES, 'UTF-8');
+        $nombreEsc = htmlspecialchars($nombre, ENT_QUOTES, 'UTF-8');
+        $emailEsc = htmlspecialchars($email, ENT_QUOTES, 'UTF-8');
+        $usuarioEsc = htmlspecialchars($usuario, ENT_QUOTES, 'UTF-8');
+        $claveEsc = htmlspecialchars($clavePlano, ENT_QUOTES, 'UTF-8');
+        $cargoEsc = htmlspecialchars($cargo, ENT_QUOTES, 'UTF-8');
+
+        $asunto = "Credenciales de Acceso a AGAE Integral 360+ — {$empresa}";
+        $bloqueMensaje = '';
+        if (trim($mensajePersonalizado) !== '') {
+            $msgEsc = nl2br(htmlspecialchars(trim($mensajePersonalizado), ENT_QUOTES, 'UTF-8'));
+            $bloqueMensaje = "
+                <div style='background:#ecfdf5;border-left:4px solid #059669;border-radius:8px;padding:14px 16px;margin:16px 0;color:#064e3b;font-size:14px;line-height:1.55;'>
+                    {$msgEsc}
+                </div>
+            ";
+        }
+        $bloqueImagen = '';
+        $adjuntosCorreo = [];
+        $imgNorm = trim($imagenUrl);
+        if ($imgNorm !== '') {
+            if (preg_match('#^data:image/(png|jpe?g|webp|gif);base64,(.+)$#i', $imgNorm, $mImg)) {
+                $extImg = strtolower($mImg[1]) === 'jpeg' ? 'jpg' : strtolower($mImg[1]);
+                $mimeImg = 'image/' . ($extImg === 'jpg' ? 'jpeg' : $extImg);
+                $adjuntosCorreo[] = [
+                    'nombre' => 'agae_promo.' . $extImg,
+                    'tipo' => $mimeImg,
+                    'contenidoBase64' => $mImg[2],
+                    'cid' => 'agae_promo_img'
+                ];
+                $bloqueImagen = "
+                    <div style='margin:16px 0;text-align:center;'>
+                        <img src='cid:agae_promo_img' alt='AGAE Solutions' style='max-width:100%;height:auto;border-radius:10px;display:block;margin:0 auto;border:1px solid #e2e8f0;' />
+                    </div>
+                ";
+            } else {
+                $rutaLocalImg = '';
+                if (preg_match('#/(?:api/)?uploads/correo/([a-zA-Z0-9._-]+)$#', $imgNorm, $mPath)) {
+                    $cand1 = dirname(__DIR__) . '/uploads/correo/' . $mPath[1];
+                    $cand2 = __DIR__ . '/uploads/correo/' . $mPath[1];
+                    if (is_file($cand1)) $rutaLocalImg = $cand1;
+                    elseif (is_file($cand2)) $rutaLocalImg = $cand2;
+                }
+                if ($rutaLocalImg !== '') {
+                    $binImg = @file_get_contents($rutaLocalImg);
+                    $extImg = strtolower(pathinfo($rutaLocalImg, PATHINFO_EXTENSION) ?: 'jpg');
+                    $mimeImg = 'image/' . ($extImg === 'jpg' ? 'jpeg' : $extImg);
+                    if ($binImg !== false && $binImg !== '') {
+                        $adjuntosCorreo[] = [
+                            'nombre' => basename($rutaLocalImg),
+                            'tipo' => $mimeImg,
+                            'contenidoBase64' => base64_encode($binImg),
+                            'cid' => 'agae_promo_img'
+                        ];
+                        $bloqueImagen = "
+                            <div style='margin:16px 0;text-align:center;'>
+                                <img src='cid:agae_promo_img' alt='AGAE Solutions' style='max-width:100%;height:auto;border-radius:10px;display:block;margin:0 auto;border:1px solid #e2e8f0;' />
+                            </div>
+                        ";
+                    }
+                }
+                if ($bloqueImagen === '') {
+                    if (strpos($imgNorm, '/') === 0) {
+                        $imgNorm = 'https://agaesolutions.com' . $imgNorm;
+                    }
+                    if (preg_match('#^https?://#i', $imgNorm)) {
+                        $imgEsc = htmlspecialchars($imgNorm, ENT_QUOTES, 'UTF-8');
+                        $bloqueImagen = "
+                            <div style='margin:16px 0;text-align:center;'>
+                                <img src='{$imgEsc}' alt='AGAE Solutions' style='max-width:100%;height:auto;border-radius:10px;display:block;margin:0 auto;border:1px solid #e2e8f0;' />
+                            </div>
+                        ";
+                    }
+                }
+            }
+        }
+        $html = "
+            <div style='font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff;'>
+                <div style='background:#0f172a;color:#ffffff;padding:18px 22px;border-radius:10px;margin-bottom:20px;'>
+                    <h2 style='margin:0;font-size:18px;'>Bienvenido a AGAE Integral 360+</h2>
+                    <p style='margin:4px 0 0;font-size:12px;color:#94a3b8;'>AGAE SOLUTIONS S.A.S. • Gestión HSEQ</p>
+                </div>
+                <p style='color:#334155;font-size:14px;line-height:1.5;'>Hola <strong>{$nombreEsc}</strong>,</p>
+                <p style='color:#334155;font-size:14px;line-height:1.5;'>
+                    El administrador de AGAE Solutions ha creado y habilitado tu cuenta de acceso para la empresa <strong>{$empresaEsc}</strong> (NIT: <strong>{$nitEsc}</strong>).
+                </p>
+                {$bloqueMensaje}
+                {$bloqueImagen}
+                <div style='background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:18px 0;'>
+                    <table style='width:100%;border-collapse:collapse;font-size:13px;'>
+                        <tr><td style='padding:6px 0;color:#64748b;width:150px;'>Portal Web:</td><td style='padding:6px 0;font-weight:bold;color:#0f172a;'>https://agaesolutions.com</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Usuario:</td><td style='padding:6px 0;font-weight:bold;color:#0f766e;'>{$usuarioEsc}</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Correo de ingreso:</td><td style='padding:6px 0;font-weight:bold;color:#0f172a;'>{$emailEsc}</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Contraseña temporal:</td><td style='padding:6px 0;font-weight:bold;font-family:monospace;font-size:15px;color:#0f172a;'>{$claveEsc}</td></tr>
+                        <tr><td style='padding:6px 0;color:#64748b;'>Cargo / Rol:</td><td style='padding:6px 0;color:#0f172a;'>{$cargoEsc}</td></tr>
+                    </table>
+                </div>
+                <p style='margin:20px 0;'>
+                    <a href='https://agaesolutions.com' style='display:inline-block;padding:12px 22px;background:#059669;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:14px;'>Ingresar a la Plataforma</a>
+                </p>
+                <p style='color:#64748b;font-size:12px;line-height:1.5;'>
+                    Por seguridad, te recomendamos cambiar tu contraseña desde el módulo de configuración o mediante \"¿Olvidaste tu contraseña?\" al ingresar.
+                </p>
+            </div>
+        ";
+        $textoPlano = "Bienvenido a AGAE Integral 360+\n\n"
+            . "Hola {$nombre},\n"
+            . "Se ha creado tu cuenta para {$empresa} (NIT: {$nitKey}).\n\n"
+            . (trim($mensajePersonalizado) !== '' ? trim($mensajePersonalizado) . "\n\n" : '')
+            . "DATOS DE ACCESO:\n"
+            . "- Portal: https://agaesolutions.com\n"
+            . "- Usuario: {$usuario} (también puedes ingresar con {$email})\n"
+            . "- Contraseña temporal: {$clavePlano}\n"
+            . "- Cargo: {$cargo}\n\n"
+            . "AGAE SOLUTIONS S.A.S.";
+
+        return enviarCorreoRobusto($smtpCfg, $de, $deNombre, $email, $asunto, $html, $textoPlano, $de, null, $adjuntosCorreo);
+    } catch (Throwable $e) {
+        error_log('enviarCorreoCredencialesCorporativo error: ' . $e->getMessage());
+        return false;
+    }
+}
+
+// Subir imagen promocional / demo para correos corporativos (Super-Admin)
+if ($accion === 'subir_imagen_correo' && $metodo === 'POST') {
+    $entrada = obtenerEntradaJson();
+    $dataUrl = (string) ($entrada['dataUrl'] ?? '');
+    if (!preg_match('#^data:image/(png|jpe?g|webp|gif);base64,(.+)$#i', $dataUrl, $m)) {
+        responder(422, ['ok' => false, 'error' => 'Formato de imagen no válido. Usa PNG, JPG, WebP o GIF.']);
+    }
+    $ext = strtolower($m[1]) === 'jpeg' ? 'jpg' : strtolower($m[1]);
+    $bin = base64_decode($m[2], true);
+    if ($bin === false || strlen($bin) === 0 || strlen($bin) > 3 * 1024 * 1024) {
+        responder(422, ['ok' => false, 'error' => 'La imagen supera el límite de 3 MB o está dañada.']);
+    }
+    $dirCorreo = dirname(__DIR__) . '/uploads/correo';
+    if (!is_dir($dirCorreo)) {
+        @mkdir($dirCorreo, 0755, true);
+    }
+    $htaccessCorreo = $dirCorreo . '/.htaccess';
+    if (!is_file($htaccessCorreo)) {
+        @file_put_contents(
+            $htaccessCorreo,
+            "Options -Indexes\n<FilesMatch \"\\.(php|phtml|php3|php4|php5|php7|phps|phar|pl|py|cgi|sh|htaccess)$\">\n  Require all denied\n</FilesMatch>\n<IfModule mod_headers.c>\n  Header set Cache-Control \"public, max-age=604800\"\n</IfModule>\n"
+        );
+    }
+    $nombreArchivo = 'promo_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    if (@file_put_contents($dirCorreo . '/' . $nombreArchivo, $bin) === false) {
+        responder(500, ['ok' => false, 'error' => 'No se pudo guardar la imagen en el servidor.']);
+    }
+    $urlPublica = 'https://agaesolutions.com/uploads/correo/' . $nombreArchivo;
+    responder(200, ['ok' => true, 'url' => $urlPublica]);
+}
+
+// Crear nueva cuenta de empresa desde el panel Super-Admin y enviar credenciales por correo corporativo
+if ($accion === 'crear_cuenta_empresa' && $metodo === 'POST') {
+    $entrada = obtenerEntradaJson();
+    $empresaNombre = trim((string) ($entrada['empresa'] ?? ''));
+    $nitKey = normalizarNitBase((string) ($entrada['nit'] ?? ''));
+    $nombre = trim((string) ($entrada['nombre'] ?? ''));
+    $email = strtolower(trim((string) ($entrada['email'] ?? '')));
+    $cargo = trim((string) ($entrada['cargo'] ?? 'Responsable del SG-SST'));
+    $telefono = trim((string) ($entrada['telefono'] ?? ''));
+    $ciudad = trim((string) ($entrada['ciudad'] ?? ''));
+    $ciiu = trim((string) ($entrada['ciiu'] ?? ''));
+    $actividadEconomica = trim((string) ($entrada['actividadEconomica'] ?? ''));
+    $mensajePersonalizado = trim((string) ($entrada['mensajePersonalizado'] ?? ''));
+    $imagenUrl = trim((string) ($entrada['imagenUrl'] ?? ''));
+    $workers = max(1, (int) ($entrada['workers'] ?? 10));
+    $riskLevel = max(1, min(5, (int) ($entrada['riskLevel'] ?? 1)));
+    $activeModules = is_array($entrada['activeModules'] ?? null) && count($entrada['activeModules']) > 0
+        ? array_values($entrada['activeModules'])
+        : ['SST', 'TRANSVERSAL'];
+    $enviarCorreo = !isset($entrada['enviarCorreo']) || (bool) $entrada['enviarCorreo'];
+
+    if ($empresaNombre === '' || $nitKey === '' || $nombre === '' || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        responder(422, ['ok' => false, 'error' => 'Razón social, NIT válido, nombre del responsable y correo electrónico válido son obligatorios.']);
+    }
+
+    $usuarios = leerUsuariosClientes();
+    foreach ($usuarios as $uExist) {
+        $uMail = strtolower(trim((string) ($uExist['email'] ?? '')));
+        $uNit = normalizarNitBase((string) ($uExist['nit'] ?? ''));
+        if ($uMail === $email) {
+            responder(409, ['ok' => false, 'error' => "Ya existe una cuenta registrada con el correo {$email}."]);
+        }
+        if ($uNit === $nitKey) {
+            responder(409, ['ok' => false, 'error' => "La empresa con NIT {$nitKey} ya tiene una cuenta registrada."]);
+        }
+    }
+
+    $claveManual = trim((string) ($entrada['clave'] ?? ''));
+    $clavePlano = $claveManual !== '' ? $claveManual : ('Agae' . substr(bin2hex(random_bytes(3)), 0, 5) . '!');
+    $usuarioRaw = 'admin.' . $nitKey;
+
+    $nuevoRegistro = [
+        'usuario' => $usuarioRaw,
+        'email' => $email,
+        'clave' => hashearClavePbkdf2($clavePlano),
+        'nombre' => $nombre,
+        'empresa' => $empresaNombre,
+        'cargo' => $cargo,
+        'telefono' => $telefono,
+        'ciudad' => $ciudad,
+        'nit' => $nitKey,
+        'rol' => 'cliente',
+        'activo' => true,
+        'motivoBloqueo' => '',
+        'modulosPermitidos' => null,
+        'creado' => date('c'),
+        'actualizado' => date('c')
+    ];
+
+    $usuarios[] = $nuevoRegistro;
+    guardarUsuariosClientes($usuarios);
+
+    $standardsCount = ($riskLevel >= 4 || $workers > 50) ? 60 : ($workers > 10 ? 21 : 7);
+    $estadoExistente = leerEstadoTenant($nitKey);
+    if (!is_array($estadoExistente)) {
+        $estadoInicial = [
+            'organization' => [
+                'name' => $empresaNombre,
+                'nit' => $nitKey,
+                'ciiu' => $ciiu,
+                'economicActivity' => $actividadEconomica,
+                'riskLevelArl' => $riskLevel,
+                'employeeCount' => $workers,
+                'contractorCount' => 0,
+                'phone' => $telefono,
+                'city' => $ciudad,
+                'email' => $email
+            ],
+            'activeModules' => $activeModules,
+            'characterization' => [
+                'calculatedSstStandards' => $standardsCount,
+                'identification' => [
+                    'razonSocial' => $empresaNombre,
+                    'nit' => $nitKey,
+                    'ciiu' => $ciiu,
+                    'actividadEconomica' => $actividadEconomica,
+                    'emailContacto' => $email,
+                    'nombreResponsableSst' => $nombre
+                ],
+                'size' => [
+                    'totalTrabajadores' => $workers
+                ],
+                'sst' => [
+                    'claseRiesgoArl' => $riskLevel
+                ]
+            ]
+        ];
+        guardarEstadoTenantDirecto($nitKey, $estadoInicial);
+    }
+
+    $correoEnviado = false;
+    if ($enviarCorreo) {
+        $correoEnviado = enviarCorreoCredencialesCorporativo(
+            $email,
+            $nombre,
+            $usuarioRaw,
+            $clavePlano,
+            $empresaNombre,
+            $cargo,
+            $nitKey,
+            $mensajePersonalizado,
+            $imagenUrl
+        );
+    }
+
+    responder(200, [
+        'ok' => true,
+        'usuario' => $usuarioRaw,
+        'email' => $email,
+        'empresa' => $empresaNombre,
+        'nit' => $nitKey,
+        'claveTemporal' => $clavePlano,
+        'correoEnviado' => $correoEnviado,
+        'mensaje' => $correoEnviado
+            ? "Cuenta {$usuarioRaw} creada y credenciales enviadas al correo {$email}."
+            : "Cuenta {$usuarioRaw} creada. Contraseña temporal: {$clavePlano} (no se pudo enviar el correo automáticamente)."
+    ]);
+}
+
+// Crear usuario adicional con permisos especiales para una empresa (Super-Admin)
+if ($accion === 'crear_usuario_empresa' && $metodo === 'POST') {
+    $entrada = obtenerEntradaJson();
+    $nitKey = normalizarNitBase((string) ($entrada['nit'] ?? ''));
+    if ($nitKey === '') {
+        responder(400, ['ok' => false, 'error' => 'NIT de empresa requerido.']);
+    }
+
+    $nombre = trim((string) ($entrada['nombre'] ?? ''));
+    $email = strtolower(trim((string) ($entrada['email'] ?? '')));
+    $cargo = trim((string) ($entrada['cargo'] ?? 'Usuario Operativo'));
+    $empresaNombre = trim((string) ($entrada['empresa'] ?? "Empresa NIT {$nitKey}"));
+    $solicitudId = trim((string) ($entrada['solicitudId'] ?? ''));
+    $claveManual = trim((string) ($entrada['clave'] ?? ''));
+    $clavePlano = $claveManual !== '' ? $claveManual : ('Agae' . substr(bin2hex(random_bytes(3)), 0, 5) . '!');
+
+    if ($nombre === '' || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        responder(422, ['ok' => false, 'error' => 'Nombre completo y correo electrónico válido son obligatorios.']);
+    }
+
+    $usuarioRaw = strtolower(trim((string) ($entrada['usuario'] ?? '')));
+    if ($usuarioRaw === '') {
+        $baseSlug = strtolower(preg_replace('/[^a-z0-9]/', '', iconv('UTF-8', 'ASCII//TRANSLIT', explode(' ', $nombre)[0]) ?: 'usuario') ?? 'usuario');
+        if ($baseSlug === '') $baseSlug = 'usuario';
+        $usuarioRaw = $baseSlug . '.' . $nitKey;
+    }
+
+    $usuarios = leerUsuariosClientes();
+    foreach ($usuarios as $uExist) {
+        $uName = strtolower(trim((string) ($uExist['usuario'] ?? '')));
+        $uMail = strtolower(trim((string) ($uExist['email'] ?? '')));
+        if ($uMail === $email) {
+            responder(409, ['ok' => false, 'error' => "Ya existe un usuario registrado con el correo {$email}."]);
+        }
+        if ($uName === $usuarioRaw) {
+            $usuarioRaw .= '.' . substr(bin2hex(random_bytes(2)), 0, 3);
+        }
+    }
+
+    $cfg = obtenerCredencialesAdmin();
+    $bloqueadasCfg = is_array($cfg['empresasBloqueadas'] ?? null) ? $cfg['empresasBloqueadas'] : [];
+    $empresaBloqueada = isset($bloqueadasCfg[$nitKey]);
+    $motivoBloqueo = $empresaBloqueada ? (string) $bloqueadasCfg[$nitKey] : '';
+
+    $perm = is_array($entrada['modulosPermitidos'] ?? null) ? $entrada['modulosPermitidos'] : null;
+    $nuevoRegistro = [
+        'usuario' => $usuarioRaw,
+        'email' => $email,
+        'clave' => hashearClavePbkdf2($clavePlano),
+        'nombre' => $nombre,
+        'empresa' => $empresaNombre,
+        'cargo' => $cargo,
+        'nit' => $nitKey,
+        'rol' => 'cliente',
+        'activo' => !$empresaBloqueada,
+        'motivoBloqueo' => $motivoBloqueo,
+        'modulosPermitidos' => $perm,
+        'creado' => date('c'),
+        'actualizado' => date('c')
+    ];
+
+    $usuarios[] = $nuevoRegistro;
+    guardarUsuariosClientes($usuarios);
+
+    if ($solicitudId !== '' && is_array($cfg['solicitudesUsuarios'] ?? null)) {
+        foreach ($cfg['solicitudesUsuarios'] as &$sol) {
+            if (($sol['id'] ?? '') === $solicitudId) {
+                $sol['estado'] = 'APROBADA';
+                $sol['usuarioCreado'] = $usuarioRaw;
+                $sol['atendidoAt'] = date('c');
+            }
+        }
+        unset($sol);
+        guardarCredencialesAdmin($cfg);
+    }
+
+    $enviarCorreo = !isset($entrada['enviarCorreo']) || (bool) $entrada['enviarCorreo'];
+    $correoEnviado = false;
+    if ($enviarCorreo && !$empresaBloqueada) {
+        $correoEnviado = enviarCorreoCredencialesCorporativo(
+            $email,
+            $nombre,
+            $usuarioRaw,
+            $clavePlano,
+            $empresaNombre,
+            $cargo,
+            $nitKey
+        );
+    }
+
+    responder(200, [
+        'ok' => true,
+        'usuario' => $usuarioRaw,
+        'email' => $email,
+        'claveTemporal' => $clavePlano,
+        'activo' => !$empresaBloqueada,
+        'correoEnviado' => $correoEnviado,
+        'mensaje' => $empresaBloqueada
+            ? "Usuario {$usuarioRaw} creado, pero permanece bloqueado porque la empresa tiene mora/bloqueo activo."
+            : ($correoEnviado
+                ? "Usuario {$usuarioRaw} creado y credenciales enviadas al correo {$email}."
+                : "Usuario {$usuarioRaw} creado y habilitado exitosamente.")
+    ]);
+}
+
+if ($accion === 'rechazar_solicitud_usuario' && $metodo === 'POST') {
+    $entrada = obtenerEntradaJson();
+    $solicitudId = trim((string) ($entrada['solicitudId'] ?? ''));
+    $motivoRechazo = trim((string) ($entrada['motivo'] ?? 'Solicitud rechazada por el administrador.'));
+    if ($solicitudId === '') {
+        responder(400, ['ok' => false, 'error' => 'ID de solicitud requerido.']);
+    }
+    $cfg = obtenerCredencialesAdmin();
+    if (is_array($cfg['solicitudesUsuarios'] ?? null)) {
+        foreach ($cfg['solicitudesUsuarios'] as &$sol) {
+            if (($sol['id'] ?? '') === $solicitudId) {
+                $sol['estado'] = 'RECHAZADA';
+                $sol['motivoRechazo'] = $motivoRechazo;
+                $sol['atendidoAt'] = date('c');
+            }
+        }
+        unset($sol);
+        guardarCredencialesAdmin($cfg);
+    }
+    responder(200, ['ok' => true, 'mensaje' => 'Solicitud marcada como rechazada.']);
 }
 
 // Cambiar contraseña de una empresa desde la consola de administración
@@ -1309,23 +1925,51 @@ if ($accion === 'purgar_todo_sistema' && $metodo === 'POST') {
         @unlink($sqlitePath);
     }
 
-    // 3. Eliminar todos los archivos de tenants
+    // 3. Eliminar todos los archivos de tenants y sus respaldos rotativos
     $dirTenants = __DIR__ . '/tenants';
     if (is_dir($dirTenants)) {
-        foreach (glob($dirTenants . '/tenant_*.php') ?: [] as $f) {
+        foreach (glob($dirTenants . '/tenant_*.php*') ?: [] as $f) {
             @unlink($f);
+        }
+        $dirRespaldos = $dirTenants . '/respaldos';
+        if (is_dir($dirRespaldos)) {
+            foreach (glob($dirRespaldos . '/tenant_*.php*') ?: [] as $f) {
+                @unlink($f);
+            }
         }
     }
 
-    // 4. Limpiar archivos de reportes QR, inspecciones y encuestas de pruebas anteriores
+    // 4. Limpiar archivos de reportes QR, inspecciones, encuestas, sugerencias y procesos electorales
     $archivosAuxiliares = [
         __DIR__ . '/data-reportes-qr.php',
         __DIR__ . '/data-inspecciones-remotas.php',
-        __DIR__ . '/data-encuestas-eficacia.php'
+        __DIR__ . '/data-encuestas-eficacia.php',
+        __DIR__ . '/data-inspecciones.php',
+        __DIR__ . '/data-inspecciones.php.lock',
+        __DIR__ . '/data-reportes.php',
+        __DIR__ . '/data-reportes.php.lock',
+        __DIR__ . '/data-encuestas.php',
+        __DIR__ . '/data-encuestas.php.lock',
+        __DIR__ . '/data-sugerencias.php',
+        __DIR__ . '/data-sugerencias.php.lock',
+        __DIR__ . '/data-correos-log.php',
+        __DIR__ . '/data-correos-log.php.lock',
+        __DIR__ . '/data-sociodemografico.php',
+        __DIR__ . '/data-sociodemografico.php.lock',
+        __DIR__ . '/data-archivos.php',
+        __DIR__ . '/data-archivos.php.lock'
     ];
     foreach ($archivosAuxiliares as $aux) {
         if (is_file($aux)) {
             @unlink($aux);
+        }
+    }
+    $dirData = __DIR__ . '/data';
+    if (is_dir($dirData)) {
+        foreach (glob($dirData . '/*') ?: [] as $df) {
+            if (is_file($df) && basename($df) !== '.htaccess') {
+                @unlink($df);
+            }
         }
     }
 
@@ -1337,6 +1981,7 @@ if ($accion === 'purgar_todo_sistema' && $metodo === 'POST') {
     $cfg['cuentasEliminadas'] = [];
     $cfg['correosEliminados'] = [];
     $cfg['empresasBloqueadas'] = [];
+    $cfg['solicitudesUsuarios'] = [];
     guardarCredencialesAdmin($cfg);
 
     responder(200, [

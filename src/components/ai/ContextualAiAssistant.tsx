@@ -252,6 +252,12 @@ export const ContextualAiAssistant: React.FC = () => {
     setIsGenerating(true);
     setCurrentSuggestion(null);
 
+    // Si la IA real no responde, se muestra una plantilla de referencia: hay que decirlo,
+    // para que nadie la tome como una respuesta generada para su consulta.
+    let motivoPlantilla = geminiConfigured
+      ? ''
+      : 'El motor de IA no está configurado en el servidor (/admin → Motor IA Multi-Proveedor).';
+
     if (geminiConfigured) {
       const moduleKey =
         activeTab === 'riesgos' || activeTab === 'hazards'
@@ -300,21 +306,26 @@ if (gemRes.ok && gemRes.text) {
   setIsGenerating(false);
   return;
 }
-if (promptId === 'custom' && gemRes.error && gemRes.error !== 'AI_NOT_CONFIGURED') {
-  const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+motivoPlantilla =
+  gemRes.error === 'AI_NOT_CONFIGURED'
+    ? 'El motor de IA no está configurado en el servidor (/admin → Motor IA Multi-Proveedor).'
+    : `No fue posible obtener respuesta del motor de IA (${gemRes.error || 'sin respuesta del servidor'}). Verifica la API Key, el límite o el saldo del proveedor en /admin → Motor IA Multi-Proveedor.`;
+    }
+
+// Una pregunta libre no se puede contestar con una plantilla fija: solo se informa el problema
+if (promptId === 'custom' && motivoPlantilla) {
   setChatMessages(prev => [
     ...prev,
     {
       id: `ERR-${Date.now()}`,
       role: 'assistant',
-      text: `No fue posible obtener respuesta del motor de IA en este momento (${gemRes.error}).\n\nVerifica el límite o saldo del proveedor en /admin → Motor IA Multi-Proveedor.`,
-      timestamp: ts
+      text: `⚠️ ${motivoPlantilla}\n\nNo puedo responder tu pregunta hasta que el motor de IA esté activo.`,
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   ]);
   setIsGenerating(false);
   return;
 }
-    }
 
 setTimeout(() => {
   let result: AiSuggestionResult;
@@ -529,7 +540,10 @@ setTimeout(() => {
     {
       id: result.id,
       role: 'assistant',
-      text: result.content,
+      // El aviso va solo en el chat: «Utilizar» inserta únicamente el contenido de la plantilla
+      text: motivoPlantilla
+        ? `⚠️ ${motivoPlantilla} Se muestra una plantilla de referencia, no una respuesta generada para tu caso.\n\n${result.content}`
+        : result.content,
       timestamp: result.generatedAt || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       suggestion: result
     }

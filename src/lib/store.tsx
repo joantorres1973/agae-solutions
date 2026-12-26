@@ -1,6 +1,7 @@
 'use client';
 
 import { useAuth, getProvisionedAccounts } from './auth';
+import { authHeaders } from './auth-token';
 import {
   starkingOrganization,
   starkingMasterWorkers,
@@ -25,7 +26,7 @@ import {
   getSessionTenantKey,
   resolveTenantSaveKey
 } from './characterization-draft';
-import { hasEnvironmentalCore, huellaCarbonoEnPlan, isTabOutsidePlan, MODULE_LABELS, planName, tabModuleLabel } from './plan-rules';
+import { getPlanLimits, hasEnvironmentalCore, huellaCarbonoEnPlan, isTabOutsidePlan, MODULE_LABELS, planName, tabModuleLabel } from './plan-rules';
 import type { ServiceModality, ServiceOptionId } from './pricing-calculator';
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { getTabLabel, NavigationHistoryEntry } from './navigation-utils';
@@ -223,7 +224,7 @@ import {
   initialCommunicationState,
   calculateCommunicationMetrics
 } from './communication-mock';
-import { getPublicQrReports, savePublicQrReport } from './qr-reports-storage';
+import { getPublicQrReports, savePublicQrReport, resolveCurrentTenantId } from './qr-reports-storage';
 import {
   safeSetLocalStorageItem,
   fetchPublicAulaState,
@@ -414,6 +415,20 @@ import {
 } from './applicability-engine';
 import { syncInspectionRecordsToCoreState, syncInspectionsWithServer, getStoredInspectionRecords, INSPECTION_RECORDS_KEY } from './inspections-storage';
 import { AGENDA_STORAGE_KEY } from './user-agenda-storage';
+
+const SEED_VIRTUAL_COURSE_IDS = new Set([
+  'CUR-IND-001',
+  'CUR-BIO-001',
+  'CUR-PESV-001',
+  'CUR-EXT-001',
+  'CUR-PSICO-001'
+]);
+
+function stripSeedVirtualCourses(courses?: VirtualCourse[]): VirtualCourse[] {
+  return Array.isArray(courses)
+    ? courses.filter(c => c && !SEED_VIRTUAL_COURSE_IDS.has(c.id) && !SEED_VIRTUAL_COURSE_IDS.has(c.code))
+    : [];
+}
 
 /**
  * Convierte un reporte móvil QR / Reportes Centrales a la estructura UnsafeConditionReport
@@ -774,6 +789,7 @@ interface AppContextType {
   syncCopasstVotesFromServer: (payload: {
     voteCounts?: Record<string, number>;
     voteCountsByWorkerId?: Record<string, number>;
+    blankVotes?: number;
     voterAuditLog?: Array<{ voterDocNumber: string; votedAt: string; receiptCode?: string }>;
   }) => void;
   setEmployerRepresentatives: (principalWorkerId: string, suplenteWorkerId?: string) => void;
@@ -916,6 +932,8 @@ interface AppContextType {
   discardAiTrainingSuggestion: (suggestionId: string) => void;
   addVirtualCourse: (course: Omit<VirtualCourse, 'id' | 'code' | 'version' | 'publicEnrollmentUrlToken'>) => VirtualCourse;
   updateVirtualCourse: (courseId: string, updates: Partial<VirtualCourse>) => void;
+  deleteVirtualCourse: (courseId: string) => void;
+  adminVirtualCourses: VirtualCourse[];
 
   // Política y Objetivos del SG-SST (Estándares 2.1.1 y 2.1.2 - Dec. 1072 & Res. 0312)
   policyObjectivesState: SstPolicyObjectivesState;
@@ -1030,7 +1048,12 @@ interface AppContextType {
   updateCommunicationChannel: (id: string, updates: Partial<CommunicationChannel>) => void;
   createQrReport: (reportData: Omit<SstQrReport, 'id' | 'consecutive' | 'updatedAt' | 'internalNotes'>) => SstQrReport;
   updateQrReport: (reportId: string, updates: Partial<SstQrReport>) => void;
-  addQrReportInternalNote: (reportId: string, noteText: string, author?: string) => void;
+  addQrReportInternalNote: (reportId: string, noteText: string, author?: string, reportSnapshot?: SstQrReport) => void;
+  closeQrReport: (
+    reportId: string,
+    closureData: { justification: string; verifiedBy: string; evidenceUrl?: string },
+    reportSnapshot?: SstQrReport
+  ) => void;
   generateAcpmFromQrReport: (reportId: string, acpmData: {
     title: string;
     immediateAction: string;
@@ -1040,7 +1063,7 @@ interface AppContextType {
     dueDate: string;
     priority: 'ALTA' | 'MEDIA' | 'BAJA';
     rootCauses?: string[];
-  }) => string;
+  }, reportSnapshot?: SstQrReport) => string;
   updateCommunicationProcedureSection: (sectionId: string, content: string) => void;
   resetCommunicationProcedureSectionToDefault: (sectionId: string) => void;
   approveCommunicationProcedure: (approverName: string) => void;
@@ -1490,9 +1513,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => setNotification(null), 4500);
     if (typeof window !== 'undefined' && message && !message.includes('Modo Demostración')) {
       try {
-        const feedKey = 'agae_platform_updates_feed_v1';
+        const tid = resolveCurrentTenantId();
+        const feedKey = tid && tid !== 'default' ? `agae_platform_updates_feed_v1_${tid}` : 'agae_platform_updates_feed_v1';
         const existingRaw = localStorage.getItem(feedKey);
-        const existing: Array<{ id: string; message: string; type: string; timestamp: string; date: string; tab?: string }> = existingRaw
+        const existing: Array<{ id: string; message: string; type: string; createdAt?: string; timestamp: string; date: string; tab?: string }> = existingRaw
           ? JSON.parse(existingRaw)
           : [];
         const now = new Date();
@@ -1507,6 +1531,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
               message: cleanMsg,
               type,
+              createdAt: now.toISOString(),
               timestamp: `${dateStr} ${timeStr}`,
               date: dateStr
             },
@@ -2110,7 +2135,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isInitialCleanMode()) {
       const tenantDb = getInitialTenantDb();
       if (tenantDb?.trainingState) {
-        return tenantDb.trainingState;
+        return {
+          ...tenantDb.trainingState,
+          virtualCourses: stripSeedVirtualCourses(tenantDb.trainingState.virtualCourses)
+        };
       }
       return {
         ...INITIAL_TRAINING_STATE,
@@ -2119,11 +2147,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         attendanceRecords: [],
         inductions: [],
         certificates: [],
-        evaluationRecords: []
+        evaluationRecords: [],
+        virtualCourses: []
       };
     }
     return INITIAL_TRAINING_STATE;
   });
+
+  // Cursos globales del Aula Virtual asignados desde el panel Super-Admin de AGAE
+  const [adminVirtualCourses, setAdminVirtualCourses] = useState<VirtualCourse[]>([]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!user) {
+      setAdminVirtualCourses([]);
+      return;
+    }
+    const nitKey = normalizeNitKey(organization?.nit || user.nit || '');
+    if (!nitKey || nitKey === 'default' || nitKey === 'demo') {
+      setAdminVirtualCourses([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/aula-admin.php?accion=listar&tenant=${encodeURIComponent(nitKey)}`, {
+      cache: 'no-store',
+      headers: authHeaders()
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!cancelled && data?.ok && Array.isArray(data.cursos)) {
+          setAdminVirtualCourses(data.cursos);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user, organization?.nit]);
 
   // Política y Objetivos del SG-SST (Estándares 2.1.1 y 2.1.2)
   const [policyObjectivesState, setPolicyObjectivesState] = useState<SstPolicyObjectivesState>(() => {
@@ -2676,12 +2736,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }) => {
     if (typeof window === 'undefined') return;
     try {
-      const feedRaw = localStorage.getItem('agae_platform_updates_feed_v1');
+      const tid = resolveCurrentTenantId();
+      const feedKey = tid && tid !== 'default' ? `agae_platform_updates_feed_v1_${tid}` : 'agae_platform_updates_feed_v1';
+      const feedRaw = localStorage.getItem(feedKey);
       const existingFeed = feedRaw ? JSON.parse(feedRaw) : [];
+      const nowIso = new Date().toISOString();
       const newEntry = {
         id: `pat-feed-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        date: new Date().toISOString().substring(0, 10),
-        timestamp: new Date().toISOString(),
+        date: nowIso.substring(0, 10),
+        createdAt: nowIso,
+        timestamp: nowIso,
+        message: `${item.title}${item.detail ? ` — ${item.detail}` : ''}`,
         title: item.title,
         description: item.detail + (item.emailTo ? ` (Notificación enviada a: ${item.emailTo})` : ''),
         module: item.moduleLabel,
@@ -2689,7 +2754,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         read: false
       };
       const updatedFeed = [newEntry, ...(Array.isArray(existingFeed) ? existingFeed : [])].slice(0, 80);
-      localStorage.setItem('agae_platform_updates_feed_v1', JSON.stringify(updatedFeed));
+      localStorage.setItem(feedKey, JSON.stringify(updatedFeed));
+      window.dispatchEvent(new CustomEvent('agae-platform-notifications-updated', { detail: updatedFeed }));
     } catch { }
   }, []);
 
@@ -2811,14 +2877,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const code = `PAT-${String(newCount).padStart(3, '0')}`;
     const newId = `pat-act-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
+    const parsedStartYear = parseInt(startDate.split('-')[0] || '', 10);
+    const effectiveYear =
+      Number.isFinite(parsedStartYear) && parsedStartYear >= 2000
+        ? parsedStartYear
+        : annualWorkPlanDocument.year;
+    const effectiveEndDate = config.endDate || `${effectiveYear}-12-31`;
+
     const occurrences = generateOccurrencesForPeriodicity({
       activityCode: code,
       periodicity: config.periodicity,
       startDate,
-      endDate: config.endDate || `${annualWorkPlanDocument.year}-12-31`,
+      endDate: effectiveEndDate,
       scheduledMonths: config.scheduledMonths,
       customScheduledDates: config.customScheduledDates,
-      year: annualWorkPlanDocument.year,
+      year: effectiveYear,
       originRecordId
     });
 
@@ -2838,7 +2911,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       primaryResponsible: config.responsibleName || authorUser,
       supportResponsible: config.supportResponsible || 'COPASST / Líder SG-SST',
       startDate,
-      endDate: config.endDate || `${annualWorkPlanDocument.year}-12-31`,
+      endDate: effectiveEndDate,
       scheduledMonths: derivedMonths,
       monthlyOccurrences: occurrences,
       customScheduledDates: config.periodicity === 'PERSONALIZADA' ? config.customScheduledDates : undefined,
@@ -3473,7 +3546,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   (cleanWorkerIds.has(cert.workerId) || (cert.workerDocNumber && cleanWorkerDocs.has(cert.workerDocNumber)))
                 )
                 : [],
-              evaluationRecords: Array.isArray(savedTraining.evaluationRecords) ? savedTraining.evaluationRecords : []
+              evaluationRecords: Array.isArray(savedTraining.evaluationRecords) ? savedTraining.evaluationRecords : [],
+              virtualCourses: stripSeedVirtualCourses(savedTraining.virtualCourses)
             });
           } else {
             setTrainingState(prev => ({
@@ -3483,7 +3557,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               attendanceRecords: [],
               inductions: [],
               certificates: [],
-              evaluationRecords: []
+              evaluationRecords: [],
+              virtualCourses: []
             }));
           }
         } else {
@@ -4579,9 +4654,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTrainingState(prev => ({
           ...INITIAL_TRAINING_STATE,
           ...db.trainingState,
-          virtualCourses: db.trainingState.virtualCourses?.length
-            ? db.trainingState.virtualCourses
-            : INITIAL_TRAINING_STATE.virtualCourses
+          virtualCourses: stripSeedVirtualCourses(db.trainingState.virtualCourses)
         }));
       }
     };
@@ -5041,11 +5114,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         }
         if (cloudState.trainingState && typeof cloudState.trainingState === 'object') {
+          const sanitizedCloudTraining = {
+            ...cloudState.trainingState,
+            virtualCourses: stripSeedVirtualCourses(cloudState.trainingState.virtualCourses)
+          };
           setTrainingState(prev => ({
             ...prev,
-            ...cloudState.trainingState
+            ...sanitizedCloudTraining
           }));
-          safeSetLocalStorageItem('agae_training_state_v1', JSON.stringify(cloudState.trainingState));
+          safeSetLocalStorageItem('agae_training_state_v1', JSON.stringify(sanitizedCloudTraining));
         }
         saveTenantDatabase(tenantKey, cloudState);
       })
@@ -5839,7 +5916,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setTrainingState(prev => {
       if (existingTenantDb?.trainingState) {
-        return existingTenantDb.trainingState;
+        return {
+          ...existingTenantDb.trainingState,
+          virtualCourses: stripSeedVirtualCourses(existingTenantDb.trainingState.virtualCourses)
+        };
       }
       return {
         ...prev,
@@ -5848,7 +5928,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         attendanceRecords: [],
         inductions: [],
         certificates: [],
-        evaluationRecords: []
+        evaluationRecords: [],
+        virtualCourses: []
       };
     });
 
@@ -6226,7 +6307,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setAnnualWorkPlanDocument(tenantDb.annualWorkPlanDocument);
         }
         if (tenantDb.trainingState && typeof tenantDb.trainingState === 'object') {
-          setTrainingState(tenantDb.trainingState);
+          setTrainingState({
+            ...tenantDb.trainingState,
+            virtualCourses: stripSeedVirtualCourses(tenantDb.trainingState.virtualCourses)
+          });
         }
       }
     }
@@ -8132,6 +8216,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return existing;
     }
 
+    const planLimits = getPlanLimits(characterization?.calculatedSstStandards, organization.riskLevelArl);
+    const activeWorkersCount = workers.filter(w => w.status !== 'INACTIVO').length;
+    if (workerData.status !== 'INACTIVO' && activeWorkersCount >= planLimits.maxWorkers) {
+      showNotification(
+        `Límite alcanzado (${planLimits.maxWorkers} trabajadores activos) para tu ${planLimits.planLabel}. Actualiza a un plan superior para registrar más colaboradores.`,
+        'warning'
+      );
+      return undefined as unknown as MasterWorker;
+    }
+
     const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
     const today = now.substring(0, 10);
     const workerId = `wrk-${Date.now()}`;
@@ -8255,11 +8349,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const newAreasToRegister = new Set<string>();
     let skippedCount = 0;
 
+    const planLimits = getPlanLimits(characterization?.calculatedSstStandards, organization.riskLevelArl);
+    const currentActiveCount = workers.filter(w => w.status !== 'INACTIVO').length;
+    let addedActiveCount = 0;
+    let planLimitReached = false;
+
     workersData.forEach((workerData, index) => {
       const cleanDoc = workerData.docNumber.replace(/\D/g, '');
       if (!cleanDoc || existingDocSet.has(cleanDoc)) {
         skippedCount++;
         return;
+      }
+      const isAddingActive = workerData.status !== 'INACTIVO';
+      if (isAddingActive && currentActiveCount + addedActiveCount >= planLimits.maxWorkers) {
+        skippedCount++;
+        planLimitReached = true;
+        return;
+      }
+      if (isAddingActive) {
+        addedActiveCount++;
       }
       existingDocSet.add(cleanDoc);
 
@@ -8353,6 +8461,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
     });
+
+    if (planLimitReached) {
+      showNotification(
+        `Algunos trabajadores fueron omitidos porque se alcanzó el límite máximo de ${planLimits.maxWorkers} trabajadores activos para tu ${planLimits.planLabel}.`,
+        'warning'
+      );
+    }
 
     if (newWorkers.length > 0) {
       const nextBulkWorkers = deduplicateWorkers([...newWorkers, ...workers]);
@@ -9536,21 +9651,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return { success: false, message: 'El documento no figura en el censo electoral de trabajadores activos habilitados para votar.' };
     }
 
-    // 3. Registrar el voto: secreto garantizado (el voto se suma al candidato, la cédula se anota en el padrón de participación)
+    // 3. Registrar el voto: secreto garantizado (el voto se suma al candidato o voto en blanco, la cédula se anota en el padrón de participación)
     const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    setCopasstState(prev => ({
-      ...prev,
-      election: {
-        ...prev.election,
-        voterAuditLog: [
-          ...prev.election.voterAuditLog,
-          { voterDocNumber, votedAt: now, ipAddress: '127.0.0.1' }
-        ],
-        candidates: prev.election.candidates.map(c =>
-          c.id === candidateId ? { ...c, votesCount: c.votesCount + 1 } : c
-        )
-      }
-    }));
+    setCopasstState(prev => {
+      const isBlank = candidateId === 'VOTO_EN_BLANCO' || candidateId === 'BLANCO';
+      const updatedCandidates = prev.election.candidates.map(c =>
+        c.id === candidateId ? { ...c, votesCount: c.votesCount + 1 } : c
+      );
+      const nextBlank = isBlank ? (prev.election.blankVotes || 0) + 1 : (prev.election.blankVotes || 0);
+      const totalCast =
+        updatedCandidates.reduce((sum, c) => sum + (c.votesCount || 0), 0) +
+        nextBlank +
+        (prev.election.nullVotes || 0);
+      return {
+        ...prev,
+        election: {
+          ...prev.election,
+          blankVotes: nextBlank,
+          votesSubmitted: totalCast,
+          voterAuditLog: [
+            ...prev.election.voterAuditLog,
+            { voterDocNumber, votedAt: now, ipAddress: '127.0.0.1' }
+          ],
+          candidates: updatedCandidates
+        }
+      };
+    });
 
     return { success: true, message: '¡Voto registrado con éxito de manera secreta y segura!' };
   };
@@ -9623,10 +9749,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const syncCopasstVotesFromServer = (payload: {
     voteCounts?: Record<string, number>;
     voteCountsByWorkerId?: Record<string, number>;
+    blankVotes?: number;
     voterAuditLog?: Array<{ voterDocNumber: string; votedAt: string; receiptCode?: string }>;
   }) => {
     const counts = payload.voteCounts || {};
     const byWorker = payload.voteCountsByWorkerId || {};
+    const serverBlank = Number(payload.blankVotes || 0);
     const serverLog = Array.isArray(payload.voterAuditLog) ? payload.voterAuditLog : [];
     setCopasstState(prev => {
       const existingDocs = new Set(
@@ -9644,17 +9772,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           existingDocs.add(cleanDoc);
         }
       });
+      const updatedCandidates = (prev.election.candidates || []).map(c => {
+        const vById = Number(counts[c.id] || 0);
+        const vByWorker = Number(byWorker[c.workerId] || 0);
+        const serverVotes = Math.max(vById, vByWorker);
+        return serverVotes > (c.votesCount || 0) ? { ...c, votesCount: serverVotes } : c;
+      });
+      const nextBlank = Math.max(prev.election.blankVotes || 0, serverBlank);
+      const totalCast =
+        updatedCandidates.reduce((sum, c) => sum + (c.votesCount || 0), 0) +
+        nextBlank +
+        (prev.election.nullVotes || 0);
       return {
         ...prev,
         election: {
           ...prev.election,
+          blankVotes: nextBlank,
+          votesSubmitted: totalCast,
           voterAuditLog: mergedLog,
-          candidates: (prev.election.candidates || []).map(c => {
-            const vById = Number(counts[c.id] || 0);
-            const vByWorker = Number(byWorker[c.workerId] || 0);
-            const serverVotes = Math.max(vById, vByWorker);
-            return serverVotes > (c.votesCount || 0) ? { ...c, votesCount: serverVotes } : c;
-          })
+          candidates: updatedCandidates
         }
       };
     });
@@ -10604,20 +10740,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setCclState(prev => {
-      const isBlank = candidateId === 'BLANCO';
+      const isBlank = candidateId === 'BLANCO' || candidateId === 'VOTO_EN_BLANCO';
       const updatedCandidates = prev.election.candidates.map(cand => {
         if (cand.id === candidateId) {
           return { ...cand, votesCount: cand.votesCount + 1 };
         }
         return cand;
       });
+      const nextBlank = isBlank ? (prev.election.blankVotes || 0) + 1 : (prev.election.blankVotes || 0);
+      const totalCast =
+        updatedCandidates.reduce((sum, c) => sum + (c.votesCount || 0), 0) +
+        nextBlank +
+        (prev.election.nullVotes || 0);
 
       return {
         ...prev,
         election: {
           ...prev.election,
-          votesSubmitted: prev.election.votesSubmitted + 1,
-          blankVotes: isBlank ? prev.election.blankVotes + 1 : prev.election.blankVotes,
+          votesSubmitted: totalCast,
+          blankVotes: nextBlank,
           voterAuditLog: [...prev.election.voterAuditLog, auditEntry],
           candidates: updatedCandidates
         }
@@ -10766,12 +10907,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return serverVotes > (c.votesCount || 0) ? { ...c, votesCount: serverVotes } : c;
       });
       const nextBlank = Math.max(prev.election.blankVotes || 0, serverBlank);
+      const totalCast =
+        updatedCandidates.reduce((sum, c) => sum + (c.votesCount || 0), 0) +
+        nextBlank +
+        (prev.election.nullVotes || 0);
       return {
         ...prev,
         election: {
           ...prev.election,
           blankVotes: nextBlank,
-          votesSubmitted: Math.max(prev.election.votesSubmitted || 0, mergedLog.length),
+          votesSubmitted: totalCast,
           voterAuditLog: mergedLog,
           candidates: updatedCandidates
         }
@@ -11411,7 +11556,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     issueDate?: string;
     silent?: boolean;
   }): { success: boolean; certificate?: VirtualCertificate; message: string } => {
-    const course = trainingState.virtualCourses.find(c => c.id === data.courseId);
+    const course = trainingState.virtualCourses.find(c => c.id === data.courseId) || adminVirtualCourses.find(c => c.id === data.courseId);
     if (!course) {
       return { success: false, message: 'Curso no encontrado en el catálogo del Aula Virtual.' };
     }
@@ -11901,6 +12046,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       virtualCourses: prev.virtualCourses.map(c => (c.id === courseId ? { ...c, ...updates } : c))
     }));
     showNotification('Curso virtual actualizado');
+  };
+
+  const deleteVirtualCourse = (courseId: string) => {
+    if (blockedByDemo()) return;
+    setTrainingState(prev => ({
+      ...prev,
+      virtualCourses: prev.virtualCourses.filter(c => c.id !== courseId)
+    }));
+    showNotification('Curso virtual eliminado del catálogo.', 'info');
   };
 
   // ============================================================================
@@ -14122,6 +14276,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       lastUpdated: nowStr
     }));
     showNotification('Nota interna registrada en el historial del reporte', 'success');
+  };
+
+  const closeQrReport = (
+    reportId: string,
+    closureData: { justification: string; verifiedBy: string; evidenceUrl?: string },
+    reportSnapshot?: SstQrReport
+  ) => {
+    const nowStr = new Date().toISOString().substring(0, 16).replace('T', ' ');
+    setCommunicationState(prev => {
+      const exists = prev.reports.some(r => r.id === reportId);
+      const baseList = exists || !reportSnapshot ? prev.reports : [reportSnapshot, ...prev.reports];
+      return {
+        ...prev,
+        reports: baseList.map(r => {
+          if (r.id !== reportId) return r;
+          return {
+            ...r,
+            status: 'CERRADO' as const,
+            updatedAt: nowStr,
+            internalNotes: [
+              ...(r.internalNotes || []),
+              {
+                id: `close-${Date.now()}`,
+                author: closureData.verifiedBy || 'Responsable SG-SST',
+                date: nowStr,
+                comment: `[CIERRE DE REPORTE] ${closureData.justification}${closureData.evidenceUrl ? ' (Con evidencia adjunta)' : ''}`
+              }
+            ]
+          };
+        }),
+        lastUpdated: nowStr
+      };
+    });
+    showNotification('Reporte cerrado correctamente y registrado en el historial.', 'success');
   };
 
   const generateAcpmFromQrReport = (
@@ -19402,6 +19590,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         discardAiTrainingSuggestion,
         addVirtualCourse,
         updateVirtualCourse,
+        deleteVirtualCourse,
+        adminVirtualCourses,
 
         // Política y Objetivos del SG-SST (Estándares 2.1.1 y 2.1.2)
         policyObjectivesState,
@@ -19482,6 +19672,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createQrReport,
         updateQrReport,
         addQrReportInternalNote,
+        closeQrReport,
         generateAcpmFromQrReport,
         updateCommunicationProcedureSection,
         resetCommunicationProcedureSectionToDefault,

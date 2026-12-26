@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const API = fileURLToPath(new URL('../../public/api', import.meta.url));
 const php = new PHP(await loadNodeRuntime('8.2', { emscriptenOptions: { processId: 1 } }));
 php.mkdir('/www/api');
-for (const f of ['estado-empresa.php', 'lib-estado-tenants.php', 'lib-auth-sesion.php']) php.writeFile(`/www/api/${f}`, fs.readFileSync(`${API}/${f}`, 'utf8'));
+for (const f of ['estado-empresa.php', 'lib-estado-tenants.php', 'lib-auth-sesion.php', 'aula-admin.php']) php.writeFile(`/www/api/${f}`, fs.readFileSync(`${API}/${f}`, 'utf8'));
 let fallos = 0;
 const check = (n, c, e = '') => { console.log(`${c ? 'OK  ' : 'FAIL'} ${n}${!c ? '  → ' + String(e).slice(0, 300) : ''}`); if (!c) fallos++; };
 const enc = new TextEncoder();
@@ -70,6 +70,42 @@ check('la empresa confirma un resultado y sale de la bandeja', r.json?.ok === tr
 r = await call('guardar', 'POST', { tenantId: '900222333', state: { aulaResultadosPendientes: [] } }, auth(T));
 const tras = (await call('obtener', 'GET', null, auth(T))).json?.state?.aulaResultadosPendientes || [];
 check('un guardado normal no puede vaciar ni reescribir la bandeja', tras.length === 9, tras.length);
+
+// Aula Virtual Global (Super-Admin): cursos para todas o empresas específicas
+const adminToken = (await php.run({ code: `<?php define('AGAE_AUTH_LIB', true); require '/www/api/lib-auth-sesion.php'; $p=['rol'=>'superadmin','sub'=>'root','iat'=>time(),'exp'=>time()+3600]; $b=sesionB64(json_encode($p)); echo $b.'.'.sesionB64(hash_hmac('sha256',$b,sesionLeerSecreto(),true));` })).text.trim();
+const callAdmin = async (accion, method, body, headers = {}) => {
+  const res = await php.run({ scriptPath: '/www/api/aula-admin.php', relativeUri: `/api/aula-admin.php?accion=${accion}`, method,
+    headers: { 'Content-Type': 'application/json', ...headers }, body: body ? enc.encode(JSON.stringify(body)) : undefined });
+  let json = null; try { json = JSON.parse(res.text); } catch { /* */ }
+  return { status: res.httpStatusCode, json, text: res.text };
+};
+const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'X-Admin-Token': adminToken };
+
+r = await callAdmin('guardar', 'POST', { curso: { title: 'Intruso' } }, auth(T));
+check('cliente normal no puede crear curso global → 403', r.status === 403, r.text);
+
+r = await callAdmin('guardar', 'POST', { curso: {
+  id: 'CUR-GLOB-1', title: 'Curso Global SST', durationMinutes: 60, minPassingPercentage: 75, isPublished: true, targetType: 'ALL',
+  questions: [{ id: 'qg1', question: 'PG1', options: ['a', 'b'], correctAnswerIndex: 1, explanation: 'ok' }]
+} }, adminHeaders);
+check('Super-Admin crea curso global para TODAS las empresas', r.json?.ok === true && r.json.curso?.targetType === 'ALL', r.text);
+
+r = await callAdmin('guardar', 'POST', { curso: {
+  id: 'CUR-ESP-1', title: 'Curso Solo 900222333', durationMinutes: 60, minPassingPercentage: 75, isPublished: true, targetType: 'SPECIFIC', targetNits: ['900222333'],
+  questions: [{ id: 'qe1', question: 'PE1', options: ['a', 'b'], correctAnswerIndex: 0 }]
+} }, adminHeaders);
+check('Super-Admin crea curso dirigido a empresa específica', r.json?.ok === true && r.json.curso?.targetType === 'SPECIFIC', r.text);
+
+const listA = await callAdmin('listar', 'GET', null, auth(T));
+const listB = await callAdmin('listar', 'GET', null, auth(TOTRA));
+check('empresa 900222333 recibe ambos cursos sin respuestas correctas', (listA.json?.cursos?.length === 2) && !('correctAnswerIndex' in (listA.json?.cursos?.[0]?.questions?.[0] || {})), listA.text);
+check('empresa 800555111 solo recibe el curso global ALL', listB.json?.cursos?.length === 1 && listB.json.cursos[0].id === 'CUR-GLOB-1', listB.text);
+
+const pubA = await call('aula_publica', 'GET');
+check('aula_publica incluye cursos globales asignados a la empresa', (pubA.json?.state?.trainingState?.virtualCourses || []).some(c => c.id === 'CUR-GLOB-1') && (pubA.json?.state?.trainingState?.virtualCourses || []).some(c => c.id === 'CUR-ESP-1'), pubA.text);
+
+const evalGlob = await call('aula_registrar_resultado', 'POST', { courseId: 'CUR-GLOB-1', docNumber: '99887766', workerName: 'Carlos Ruiz', answers: { qg1: 1 } });
+check('evaluación de curso global se califica en servidor y emite certificado', evalGlob.json?.passed === true && /^AGA-CAP-\d{4}-[0-9A-F]{6}$/.test(evalGlob.json.certificate?.code || ''), evalGlob.text);
 
 console.log(fallos === 0 ? '\nTODAS LAS PRUEBAS PASARON' : `\n${fallos} PRUEBA(S) FALLARON`);
 process.exit(fallos ? 1 : 0);

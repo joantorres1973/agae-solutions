@@ -27,12 +27,38 @@ const PRECIO_SISTEMAS_TERCERIZADOS = [
     'ISO' => 420000,
 ];
 
-function precioBasePorModulo(int $w): int
+function leerPreciosDinamicosServidor(): array
 {
-    if ($w > 200) return 750000;
-    if ($w > 50) return 550000;
-    if ($w > 10) return 380000;
-    return 250000;
+    $archivo = __DIR__ . '/data/precios_software.json';
+    if (!file_exists($archivo)) {
+        return [];
+    }
+    $raw = @file_get_contents($archivo);
+    $decoded = @json_decode((string) $raw, true);
+    return is_array($decoded) ? $decoded : [];
+}
+
+function precioBasePorModulo(int $w, int $r = 1): int
+{
+    $ov = leerPreciosDinamicosServidor();
+    if ($w > 200) {
+        return !empty($ov['granEmpresaMensual']) && (int) $ov['granEmpresaMensual'] > 0
+            ? (int) $ov['granEmpresaMensual']
+            : 750000;
+    }
+    if ($r >= 4 || $w > 50) {
+        return !empty($ov['empresarialMensual']) && (int) $ov['empresarialMensual'] > 0
+            ? (int) $ov['empresarialMensual']
+            : 550000;
+    }
+    if ($w > 10) {
+        return !empty($ov['pymeMensual']) && (int) $ov['pymeMensual'] > 0
+            ? (int) $ov['pymeMensual']
+            : 380000;
+    }
+    return !empty($ov['microMensual']) && (int) $ov['microMensual'] > 0
+        ? (int) $ov['microMensual']
+        : 250000;
 }
 
 function precioDescuentoMultiModulo(int $n): int
@@ -101,7 +127,7 @@ function calcularPrecioPlan(array $p): array
     ));
 
     // 1. Solo software
-    $base = precioBasePorModulo($w);
+    $base = precioBasePorModulo($w, $r);
     [$huellaHabilitada, $huellaSinCosto] = precioHuellaEnPlan($mods);
     $huellaCosto = ($huellaHabilitada && !$huellaSinCosto) ? PRECIO_HUELLA_CARBONO_MES : 0;
     $cobrables = array_values(array_filter(precioModulosCobrables($mods), fn ($m) => $m !== 'HUELLA_CARBONO'));

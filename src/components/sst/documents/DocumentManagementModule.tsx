@@ -47,6 +47,8 @@ import {
 import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
 import { CompanyDocumentFooter } from '@/components/common/CompanyDocumentHeader';
 import { exportMasterDocumentListExcel } from '@/lib/export-matrices-excel';
+import { determineSstCategory } from '@/lib/applicability-engine';
+import { isStandardApplicable } from '@/lib/sst-standards-data';
 import {
   createCleanInstitutionalDocuments,
   calculateDocumentMetrics,
@@ -55,6 +57,39 @@ import {
   DEFAULT_DOCUMENT_TYPES,
   DEFAULT_DOCUMENT_PROCESSES
 } from '@/lib/document-management-mock';
+
+const DOCUMENT_REQUIRED_STANDARDS: Record<string, string[]> = {
+  'PO-SGSST-GEN-001': ['2.1.1'],
+  'PO-SGSST-GEN-002': ['2.1.1'],
+  'PR-SGSST-GEN-001': ['2.2.1'],
+  'PR-SGSST-LEG-002': ['2.7.1'],
+  'PR-SGSST-COM-003': ['2.8.1'],
+  'PR-SGSST-PRO-004': ['2.9.1', '2.10.1'],
+  'PR-SGSST-CAM-005': ['2.11.1'],
+  'PR-SGSST-MED-006': ['3.1.4'],
+  'PR-SGSST-ACC-007': ['3.2.1'],
+  'PR-SGSST-PEL-008': ['4.1.1'],
+  'PR-SGSST-AUD-009': ['6.1.2'],
+  'PR-SGSST-MEJ-010': ['7.1.1'],
+  'PL-SGSST-PLA-001': ['2.1.4'],
+  'PL-SGSST-PLA-002': ['1.1.3'],
+  'PL-SGSST-IND-003': ['2.2.1'],
+  'PL-SGSST-EME-004': ['5.1.1'],
+  'PG-SGSST-CAP-001': ['1.2.1'],
+  'PG-SGSST-PVE-002': ['3.1.6', '3.3.1'],
+  'MT-SGSST-LEG-001': ['2.7.1'],
+  'MT-SGSST-PEL-002': ['4.1.1', '4.1.2'],
+  'FT-SGSST-GEN-001': ['1.1.1'],
+  'FT-SGSST-GEN-002': ['2.3.1'],
+  'FT-SGSST-GEN-003': ['2.6.1'],
+  'FT-SGSST-COP-004': ['1.1.6'],
+  'FT-SGSST-CCL-005': ['1.1.8'],
+  'FT-SGSST-CAP-006': ['1.2.1'],
+  'FT-SGSST-MED-007': ['3.1.4'],
+  'FT-SGSST-EPP-008': ['4.2.1', '4.2.6'],
+  'FT-SGSST-INS-009': ['4.2.4', '4.2.5'],
+  'FT-SGSST-MEJ-010': ['7.1.1']
+};
 
 interface DocumentManagementModuleProps {
   initialTab?: 'REPOSITORY' | 'PROCEDURE' | 'CODING' | 'RETENTION';
@@ -69,6 +104,7 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
 }) => {
   const {
     organization,
+    characterization,
     documentManagementState,
     policyObjectivesState,
     sstResponsible,
@@ -109,6 +145,21 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
   const [categoryQuickFilter, setCategoryQuickFilter] = useState<'ALL' | 'PO' | 'PR' | 'PL_PG' | 'MT' | 'FT_RG'>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [retentionFilter, setRetentionFilter] = useState<'ALL' | '20_YEARS' | 'OTHER'>('ALL');
+  const [showAll60Docs, setShowAll60Docs] = useState<boolean>(false);
+
+  const applicableStandardsCount = useMemo(() => {
+    return determineSstCategory(characterization).standardsCount;
+  }, [characterization]);
+
+  const applicableStdCodes = useMemo(() => {
+    const set = new Set<string>();
+    (sstStandards || []).forEach(s => {
+      if (isStandardApplicable(s, applicableStandardsCount)) {
+        set.add(s.code);
+      }
+    });
+    return set;
+  }, [sstStandards, applicableStandardsCount]);
 
   // Modals state
   const [selectedDocForDetail, setSelectedDocForDetail] = useState<ControlledDocument | null>(null);
@@ -382,10 +433,13 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
         isExternal: false,
         versionHistory: (ep.versionHistory || []).map(vh => ({
           version: normalizeVerNum(vh.version),
+          date: vh.savedAt,
           approvedDate: vh.savedAt,
-          approvedBy: ep.approvedBy || defaultLegalRep || 'Representante Legal',
+          changesSummary: vh.reason,
           changeSummary: vh.reason,
-          status: vh.status === 'APROBADO' ? 'VIGENTE' : 'EN_ELABORACION'
+          changedBy: vh.savedBy,
+          approvedBy: ep.approvedBy || defaultLegalRep || 'Representante Legal',
+          status: 'VIGENTE' as const
         }))
       });
     }
@@ -480,10 +534,13 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
         isExternal: false,
         versionHistory: (pon.versionHistory || []).map(vh => ({
           version: normalizeVerNum(vh.version),
+          date: vh.updatedAt.slice(0, 10),
           approvedDate: vh.updatedAt.slice(0, 10),
-          approvedBy: defaultLegalRep || 'Representante Legal',
+          changesSummary: vh.summary,
           changeSummary: vh.summary,
-          status: vh.status === 'VIGENTE' || vh.status === 'APROBADO' ? 'VIGENTE' : 'EN_ELABORACION'
+          changedBy: vh.updatedBy || defaultSstLeader || 'Profesional SST',
+          approvedBy: defaultLegalRep || 'Representante Legal',
+          status: 'VIGENTE' as const
         }))
       });
     });
@@ -534,10 +591,10 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
           isExternal: false,
           versionHistory: (hdoc.previousVersions || []).map((pv: any) => ({
             version: normalizeVerNum(pv.version),
-            approvedDate: String(pv.updatedAt || todayIsoSync).slice(0, 10),
-            approvedBy: defaultLegalRep || 'Representante Legal',
-            changeSummary: pv.reason || 'Actualización documental',
-            status: 'OBSOLETO' as const
+            date: String(pv.updatedAt || todayIsoSync).slice(0, 10),
+            changesSummary: pv.reason || 'Actualización documental',
+            changedBy: defaultSstLeader || 'Responsable del SG-SST',
+            approvedBy: defaultLegalRep || 'Representante Legal'
           }))
         });
       });
@@ -613,8 +670,19 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
       return normalizedDoc;
     });
 
-    // 5. Ordenar jerárquica y lógicamente: PO -> PR -> PL -> PG -> MT -> FT -> RG y luego por consecutivo numérico
-    return docsList.sort((a, b) => {
+    // 5. Filtrar documentos base según los estándares aplicables de la organización (3, 7, 21 o 60 Est.)
+    const scopedDocsList =
+      applicableStandardsCount >= 60 || showAll60Docs
+        ? docsList
+        : docsList.filter(doc => {
+            if (doc.isExternal) return true;
+            const reqStds = DOCUMENT_REQUIRED_STANDARDS[doc.code];
+            if (!reqStds || reqStds.length === 0) return true;
+            return reqStds.some(code => applicableStdCodes.has(code));
+          });
+
+    // 6. Ordenar jerárquica y lógicamente: PO -> PR -> PL -> PG -> MT -> FT -> RG y luego por consecutivo numérico
+    return scopedDocsList.sort((a, b) => {
       const typeA = a.typeCode || a.documentTypeId || '';
       const typeB = b.typeCode || b.documentTypeId || '';
       const orderA = DOCUMENT_TYPE_HIERARCHY_ORDER[typeA] ?? 99;
@@ -642,7 +710,10 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
     cclState,
     isCleanClientEnvironment,
     defaultSstLeader,
-    defaultLegalRep
+    defaultLegalRep,
+    applicableStandardsCount,
+    applicableStdCodes,
+    showAll60Docs
   ]);
 
   // Contadores por nivel jerárquico documental
@@ -1175,8 +1246,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('REPOSITORY')}
               className={`px-3.5 py-2 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'REPOSITORY'
-                  ? 'bg-slate-900 text-white shadow-sm font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'bg-slate-900 text-white shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
             >
               <FolderArchive className="w-4 h-4 text-indigo-500" />
@@ -1186,8 +1257,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('PROCEDURE')}
               className={`px-3.5 py-2 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'PROCEDURE'
-                  ? 'bg-slate-900 text-white shadow-sm font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'bg-slate-900 text-white shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
             >
               <FileText className="w-4 h-4 text-blue-500" />
@@ -1197,8 +1268,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('CODING')}
               className={`px-3.5 py-2 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'CODING'
-                  ? 'bg-slate-900 text-white shadow-sm font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'bg-slate-900 text-white shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
             >
               <Tag className="w-4 h-4 text-purple-500" />
@@ -1208,8 +1279,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('RETENTION')}
               className={`px-3.5 py-2 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'RETENTION'
-                  ? 'bg-slate-900 text-white shadow-sm font-bold'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                ? 'bg-slate-900 text-white shadow-sm font-bold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
             >
               <ShieldCheck className="w-4 h-4 text-emerald-500" />
@@ -1281,8 +1352,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('REPOSITORY')}
               className={`px-3.5 py-1.5 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'REPOSITORY'
-                  ? 'bg-indigo-700 text-white font-bold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-indigo-700 text-white font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               <FolderArchive className="w-3.5 h-3.5" />
@@ -1292,8 +1363,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('PROCEDURE')}
               className={`px-3.5 py-1.5 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'PROCEDURE'
-                  ? 'bg-indigo-700 text-white font-bold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-indigo-700 text-white font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -1303,8 +1374,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('CODING')}
               className={`px-3.5 py-1.5 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'CODING'
-                  ? 'bg-indigo-700 text-white font-bold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-indigo-700 text-white font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               <Tag className="w-3.5 h-3.5" />
@@ -1314,8 +1385,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
             <button
               onClick={() => setActiveTab('RETENTION')}
               className={`px-3.5 py-1.5 rounded-lg transition-all flex items-center gap-2 ${activeTab === 'RETENTION'
-                  ? 'bg-indigo-700 text-white font-bold shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-indigo-700 text-white font-bold shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -1386,6 +1457,26 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
 
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2">
+                {applicableStandardsCount < 60 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAll60Docs(prev => !prev)}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      showAll60Docs
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                        : 'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
+                    }`}
+                    title="Alternar entre documentos requeridos para tus estándares aplicables y el catálogo completo de 60 estándares"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>
+                      {showAll60Docs
+                        ? `Mostrando catálogo completo (Volver a ${applicableStandardsCount} Est.)`
+                        : `Alcance: ${applicableStandardsCount} Est. (${effectiveDocuments.length} docs)`}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   onClick={() => setIsExternalDocModalOpen(true)}
                   className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors flex items-center gap-1.5"
@@ -1683,8 +1774,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
                   Versión {documentManagementState.procedure.version}
                 </span>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${documentManagementState.procedure.status === 'VIGENTE'
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
                   }`}>
                   {documentManagementState.procedure.status}
                 </span>
@@ -1762,8 +1853,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
                   Fecha: {documentManagementState.procedure.approvedBy.date}
                 </div>
                 <div className={`mt-2 text-[10px] font-semibold p-1.5 rounded border ${documentManagementState.procedure.status === 'VIGENTE'
-                    ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                    : 'text-amber-700 bg-amber-50 border-amber-200'
+                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                  : 'text-amber-700 bg-amber-50 border-amber-200'
                   }`}>
                   {documentManagementState.procedure.status === 'VIGENTE'
                     ? `✓ ${documentManagementState.procedure.approvedBy.signatureText || 'Aprobado Formalmente'}`
@@ -2515,8 +2606,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
                       <div
                         key={vIdx}
                         className={`p-3 rounded-xl border text-xs transition-all ${isCurrent
-                            ? 'bg-emerald-50/40 border-emerald-200 ring-1 ring-emerald-400/20'
-                            : 'bg-slate-50/80 border-slate-200 hover:bg-white'
+                          ? 'bg-emerald-50/40 border-emerald-200 ring-1 ring-emerald-400/20'
+                          : 'bg-slate-50/80 border-slate-200 hover:bg-white'
                           }`}
                       >
                         <div className="flex items-center justify-between mb-1.5">
@@ -2525,8 +2616,8 @@ export const DocumentManagementModule: React.FC<DocumentManagementModuleProps> =
                               v{vh.version}
                             </span>
                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${isCurrent
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : 'bg-slate-200 text-slate-700'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                              : 'bg-slate-200 text-slate-700'
                               }`}>
                               {isCurrent ? 'VIGENTE' : 'OBSOLETO / HISTÓRICO'}
                             </span>

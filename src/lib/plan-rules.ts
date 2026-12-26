@@ -90,3 +90,57 @@ export const planName = (activeModules?: ModuleType[] | null) => {
   const names = safe.filter(m => m !== 'TRANSVERSAL').map(m => MODULE_LABELS[m]);
   return names.length ? `plan ${names.join(' + ')}` : 'plan actual';
 };
+
+export interface PlanLimitsConfig {
+  standardsCount: 7 | 21 | 60;
+  planLabel: string;
+  minWorkers: number;
+  maxWorkers: number;
+  allowedRiskClasses: Array<1 | 2 | 3 | 4 | 5>;
+  allowsHighRisk: boolean;
+}
+
+/**
+ * Límites operativos de trabajadores y clases de riesgo ARL según el plan contratado (7, 21 o 60 estándares).
+ * - Plan Micro (7 estándares): hasta 10 trabajadores, solo Riesgo I, II y III.
+ * - Plan Pyme (21 estándares): de 11 a 50 trabajadores (máx. 50), solo Riesgo I, II y III.
+ * - Plan Empresarial (60 estándares) o Riesgo IV/V: hasta 100 trabajadores, cualquier riesgo (I–V).
+ */
+export function getPlanLimits(
+  standardsCount?: number | null,
+  riskClass?: number | null
+): PlanLimitsConfig {
+  const r = Number(riskClass || 1);
+  const s = Number(standardsCount || 7);
+
+  if (r >= 4 || s >= 60) {
+    return {
+      standardsCount: 60,
+      planLabel: 'Plan Empresarial (60 Estándares)',
+      minWorkers: 1,
+      maxWorkers: 100,
+      allowedRiskClasses: [1, 2, 3, 4, 5],
+      allowsHighRisk: true,
+    };
+  }
+
+  if (s >= 21) {
+    return {
+      standardsCount: 21,
+      planLabel: 'Plan Pyme (21 Estándares)',
+      minWorkers: 11,
+      maxWorkers: 50,
+      allowedRiskClasses: [1, 2, 3],
+      allowsHighRisk: false,
+    };
+  }
+
+  return {
+    standardsCount: 7,
+    planLabel: 'Plan Micro (7 Estándares)',
+    minWorkers: 1,
+    maxWorkers: 10,
+    allowedRiskClasses: [1, 2, 3],
+    allowsHighRisk: false,
+  };
+}

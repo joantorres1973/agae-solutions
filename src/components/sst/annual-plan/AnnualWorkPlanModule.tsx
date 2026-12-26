@@ -167,6 +167,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
   });
 
   // Filters for Cronograma
+  const [selectedYear, setSelectedYear] = useState<number | 'ALL'>(() => annualWorkPlanDocument.year || new Date().getFullYear());
   const [selectedQuarter, setSelectedQuarter] = useState<'ALL' | 'Q1' | 'Q2' | 'Q3' | 'Q4' | number>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
@@ -275,9 +276,55 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
     return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   }, [selectedQuarter]);
 
+  // Extract years present in activities + current/adjacent years
+  const getActivityYears = (act: AnnualPlanActivityItem): number[] => {
+    const yrs = new Set<number>();
+    const addYearFromStr = (s?: string) => {
+      if (!s) return;
+      const m = /^(\d{4})/.exec(s.trim());
+      if (m) yrs.add(Number(m[1]));
+    };
+
+    addYearFromStr(act.startDate);
+    if (act.endDate && (!act.startDate || act.endDate >= act.startDate)) {
+      addYearFromStr(act.endDate);
+    }
+    (act.customScheduledDates || []).forEach(addYearFromStr);
+
+    // Si startDate ya define un año (p. ej. 2027), ignorar ocurrencias de un año anterior generadas por defecto
+    const startYearMatch = act.startDate ? /^(\d{4})/.exec(act.startDate.trim()) : null;
+    const minValidYear = startYearMatch ? Number(startYearMatch[1]) : 0;
+
+    (act.monthlyOccurrences || []).forEach(occ => {
+      if (occ.scheduledDate) {
+        const m = /^(\d{4})/.exec(occ.scheduledDate.trim());
+        if (m && Number(m[1]) >= minValidYear) yrs.add(Number(m[1]));
+      }
+      if (occ.executionDate) {
+        const m = /^(\d{4})/.exec(occ.executionDate.trim());
+        if (m && Number(m[1]) >= minValidYear) yrs.add(Number(m[1]));
+      }
+    });
+
+    if (yrs.size === 0) {
+      yrs.add(annualWorkPlanDocument.year || new Date().getFullYear());
+    }
+    return Array.from(yrs);
+  };
+
+  const availableYears = useMemo(() => {
+    const baseYear = annualWorkPlanDocument.year || new Date().getFullYear();
+    const yrs = new Set<number>([baseYear - 1, baseYear, baseYear + 1, baseYear + 2]);
+    annualWorkPlanDocument.activities.forEach(act => {
+      getActivityYears(act).forEach(y => yrs.add(y));
+    });
+    return Array.from(yrs).sort((a, b) => b - a);
+  }, [annualWorkPlanDocument.activities, annualWorkPlanDocument.year]);
+
   // Filtered activities list
   const filteredActivities = useMemo(() => {
     return annualWorkPlanDocument.activities.filter(act => {
+      if (selectedYear !== 'ALL' && !getActivityYears(act).includes(selectedYear)) return false;
       if (showOnlyActive && !act.isActive) return false;
       if (selectedCategory !== 'ALL' && act.category !== selectedCategory) return false;
       if (selectedRequirementType !== 'ALL' && act.requirementType !== selectedRequirementType) return false;
@@ -301,6 +348,8 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
     });
   }, [
     annualWorkPlanDocument.activities,
+    annualWorkPlanDocument.year,
+    selectedYear,
     showOnlyActive,
     selectedCategory,
     selectedRequirementType,
@@ -310,7 +359,11 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
 
   // Handle open add modal
   const handleOpenAddModal = () => {
-    const todayIso = new Date().toISOString().substring(0, 10);
+    const currentYr = new Date().getFullYear();
+    const defaultDateForYear =
+      selectedYear !== 'ALL' && selectedYear !== currentYr
+        ? `${selectedYear}-01-15`
+        : new Date().toISOString().substring(0, 10);
     setEditingActivity(null);
     setFormCategory('ORGANIZACION_ADMINISTRACION');
     setFormTitle('');
@@ -321,9 +374,9 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
     setFormPeriodicity('MENSUAL');
     setFormPrimaryResp(defaultSstLeader || '');
     setFormSupportResp('');
-    setFormStartDate(todayIso);
+    setFormStartDate(defaultDateForYear);
     setFormMonths([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    setFormCustomDates([todayIso]);
+    setFormCustomDates([defaultDateForYear]);
     setFormEmailNotify(true);
     setFormMethodology('Procedimiento operativo con listas de verificación y registro documental.');
     setFormResourceHuman('Líder SG-SST');
@@ -964,7 +1017,7 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
                 {annualWorkPlanDocument.status === 'APROBADO_VIGENTE' ? 'APROBADO & VIGENTE' : 'EN REVISIÓN'} ({annualWorkPlanDocument.version})
               </span>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                Vigencia Anual {annualWorkPlanDocument.year}
+                Vigencia Anual {selectedYear === 'ALL' ? 'Todos los Años' : selectedYear}
               </span>
               <span
                 className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-wider flex items-center gap-1"
@@ -1249,6 +1302,18 @@ export const AnnualWorkPlanModule: React.FC<AnnualWorkPlanModuleProps> = ({
 
             {/* Dropdown filters */}
             <div className="flex flex-wrap items-center gap-2 text-xs pt-2 border-t border-slate-200">
+              <select
+                value={selectedYear}
+                onChange={e => setSelectedYear(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                className="bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 text-blue-900 font-bold cursor-pointer"
+                title="Filtrar Plan Anual de Trabajo por año"
+              >
+                <option value="ALL">Todos los Años</option>
+                {availableYears.map(yr => (
+                  <option key={yr} value={yr}>Año {yr}</option>
+                ))}
+              </select>
+
               <select
                 value={selectedCategory}
                 onChange={e => setSelectedCategory(e.target.value)}

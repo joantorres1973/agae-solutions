@@ -172,6 +172,9 @@ export interface VirtualCourse {
   publicEnrollmentUrlToken: string;
   facilitatorName: string;
   facilitatorTitle: string;
+  isAdminGlobalCourse?: boolean;
+  targetType?: 'ALL' | 'SPECIFIC';
+  targetNits?: string[];
 }
 
 // --------------------------------------------------

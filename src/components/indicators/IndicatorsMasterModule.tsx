@@ -39,9 +39,13 @@ import {
   Target,
   Settings,
   Database,
-  Download
+  Download,
+  SlidersHorizontal,
+  Power
 } from 'lucide-react';
+import { determineSstCategory } from '@/lib/applicability-engine';
 import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
+import { exportIndicatorsBatteryExcel } from '@/lib/export-matrices-excel';
 import {
   IndicatorCalculationState,
   IndicatorComplianceStatus as EngineComplianceStatus,
@@ -373,6 +377,8 @@ const CORE_INDICATORS_DEFINITIONS: CoreIndicatorDefinition[] = [
 export const IndicatorsMasterModule: React.FC = () => {
   const {
     organization,
+    characterization,
+    sstResponsible,
     workers,
     atelGlobalState,
     epidemiologyGlobalState,
@@ -410,28 +416,90 @@ export const IndicatorsMasterModule: React.FC = () => {
     }
   }, [customIndicators]);
 
-  // 2. Indicadores de Proceso Adicionales Habilitados (Mantenimiento 4.2.5, Inspecciones 4.2.4, ACPM 7.1.1, Investigación ATEL 3.2.2)
-  const [enabledProcessIndicatorIds, setEnabledProcessIndicatorIds] = useState<string[]>(() => {
+  // Clasificación normativa según tamaño de la organización (Res. 0312 de 2019)
+  const orgClassification = useMemo(() => {
+    return determineSstCategory(characterization);
+  }, [characterization]);
+
+  const orgNit = (organization?.nit || characterization?.identification?.nit || 'default').trim() || 'default';
+  const orgStandardsCount = orgClassification.standardsCount;
+  const orgWorkersCount = characterization?.size?.totalTrabajadores || workers.length || 0;
+
+  const getRecommendedDisabledIdsForSize = (standardsCount: number): string[] => {
+    if (standardsCount <= 7) {
+      // Microempresa / UPA (3 o 7 Estándares, <=10 trab. Riesgo I-III):
+      // Mantiene los 6 Art. 30 Res. 0312 + Plan de Trabajo + Inv. ATEL; desactiva por defecto los de 21/60 Est.
+      return ['ind-auto-07', 'ind-proc-mant', 'ind-proc-insp', 'ind-proc-acpm'];
+    }
+    if (standardsCount <= 21) {
+      // Pequeña / Mediana empresa (21 Estándares, 11-50 trab. Riesgo I-III):
+      return ['ind-proc-mant', 'ind-proc-acpm'];
+    }
+    // 60 Estándares (>50 trab. o Riesgo IV/V): todos activos
+    return [];
+  };
+
+  // 2. Indicadores desactivados por la empresa (persistidos por NIT, con perfil inicial según tamaño)
+  const disabledStorageKey = `agae_disabled_indicators_v1_${orgNit}`;
+  const [disabledIndicatorIds, setDisabledIndicatorIds] = useState<string[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('agae_enabled_process_indicators_v1');
+        const saved = localStorage.getItem(disabledStorageKey);
         if (saved) return JSON.parse(saved);
       } catch (e) {
-        console.error(e);
+        console.error('Error cargando indicadores desactivados:', e);
       }
     }
-    return ['ind-proc-mant', 'ind-proc-insp', 'ind-proc-acpm', 'ind-proc-atel'];
+    return getRecommendedDisabledIdsForSize(orgStandardsCount);
   });
+
+  // Recargar configuración al cambiar de empresa/NIT
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem(disabledStorageKey);
+      if (saved) {
+        setDisabledIndicatorIds(JSON.parse(saved));
+      } else {
+        setDisabledIndicatorIds(getRecommendedDisabledIdsForSize(orgStandardsCount));
+      }
+    } catch (e) {
+      console.error('Error sincronizando indicadores por empresa:', e);
+    }
+  }, [disabledStorageKey, orgStandardsCount]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem('agae_enabled_process_indicators_v1', JSON.stringify(enabledProcessIndicatorIds));
+        localStorage.setItem(disabledStorageKey, JSON.stringify(disabledIndicatorIds));
       } catch (e) {
-        console.error(e);
+        console.error('Error guardando indicadores desactivados:', e);
       }
     }
-  }, [enabledProcessIndicatorIds]);
+  }, [disabledIndicatorIds, disabledStorageKey]);
+
+  const toggleIndicatorActive = (indicatorId: string, indicatorName?: string) => {
+    setDisabledIndicatorIds(prev => {
+      const isCurrentlyDisabled = prev.includes(indicatorId);
+      const next = isCurrentlyDisabled ? prev.filter(id => id !== indicatorId) : [...prev, indicatorId];
+      showNotification(
+        isCurrentlyDisabled
+          ? `Indicador "${indicatorName || indicatorId}" activado.`
+          : `Indicador "${indicatorName || indicatorId}" desactivado para este tamaño de organización.`,
+        'info'
+      );
+      return next;
+    });
+  };
+
+  const applyRecommendedProfile = (targetStandardsCount: number, label: string) => {
+    const recommendedDisabled = getRecommendedDisabledIdsForSize(targetStandardsCount);
+    setDisabledIndicatorIds(recommendedDisabled);
+    showNotification(
+      `Perfil de indicadores aplicado para ${label} (${12 - recommendedDisabled.length} de 12 automáticos activos).`,
+      'success'
+    );
+  };
 
   // 3. Config Overrides por Indicador (Meta, Operador, Periodicidad Adicional, Responsable, Días Laborales/Mes)
   const [configOverrides, setConfigOverrides] = useState<Record<string, IndicatorConfigOverride>>(() => {
@@ -506,7 +574,7 @@ export const IndicatorsMasterModule: React.FC = () => {
 
   // Filtros
   const [tableFilter, setTableFilter] = useState<
-    'TODOS' | 'NORMATIVOS' | 'GESTION' | 'PERSONALIZADOS' | 'EN_META' | 'EN_ALERTA' | 'SIN_DATOS'
+    'TODOS' | 'NORMATIVOS' | 'GESTION' | 'PERSONALIZADOS' | 'EN_META' | 'EN_ALERTA' | 'SIN_DATOS' | 'DESACTIVADOS' | 'TODOS_CATALOGO'
   >('TODOS');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('2026');
   const [selectedEvaluationPeriod, setSelectedEvaluationPeriod] = useState<
@@ -521,6 +589,7 @@ export const IndicatorsMasterModule: React.FC = () => {
   const [editingCustomIndicator, setEditingCustomIndicator] = useState<CustomIndicatorItem | null>(null);
   const [deletingCustomId, setDeletingCustomId] = useState<string | null>(null);
   const [isPrintSummaryView, setIsPrintSummaryView] = useState(false);
+  const [isSizeConfigModalOpen, setIsSizeConfigModalOpen] = useState(false);
 
   // Estado de análisis cualitativo dentro de la Ficha Técnica / Histórico
   const [analysisTextDraft, setAnalysisTextDraft] = useState('');
@@ -834,8 +903,8 @@ export const IndicatorsMasterModule: React.FC = () => {
       });
     });
 
-    // 2. Procesar los indicadores de proceso adicionales habilitados (Mantenimiento 4.2.5, Inspecciones 4.2.4, ACPM 7.1.1, Inv. ATEL 3.2.2)
-    ADDITIONAL_PROCESS_INDICATORS_CATALOG.filter(item => enabledProcessIndicatorIds.includes(item.id)).forEach(cat => {
+    // 2. Procesar los indicadores de proceso adicionales (Mantenimiento 4.2.5, Inspecciones 4.2.4, ACPM 7.1.1, Inv. ATEL 3.2.2)
+    ADDITIONAL_PROCESS_INDICATORS_CATALOG.forEach(cat => {
       const override = configOverrides[cat.id];
       const targetGoal = override?.targetGoal ?? cat.defaultTargetGoal;
       const targetOperator = override?.targetOperator ?? cat.defaultTargetOperator;
@@ -929,7 +998,6 @@ export const IndicatorsMasterModule: React.FC = () => {
     selectedPeriod,
     selectedEvaluationPeriod,
     selectedMonthNumber,
-    enabledProcessIndicatorIds,
     configOverrides,
     analysisEntries
   ]);
@@ -1020,13 +1088,24 @@ export const IndicatorsMasterModule: React.FC = () => {
     });
   }, [customIndicators, selectedPeriod, selectedEvaluationPeriod]);
 
-  // Lista unificada
-  const allIndicators = useMemo(() => {
+  // Lista completa del catálogo (activos + desactivados)
+  const allCatalogIndicators = useMemo(() => {
     return [...automatedIndicators, ...customIndicatorsView];
   }, [automatedIndicators, customIndicatorsView]);
 
+  // Lista de indicadores ACTIVOS según tamaño de la organización / configuración
+  const allIndicators = useMemo(() => {
+    return allCatalogIndicators.filter(ind => !disabledIndicatorIds.includes(ind.id));
+  }, [allCatalogIndicators, disabledIndicatorIds]);
+
+  const disabledIndicators = useMemo(() => {
+    return allCatalogIndicators.filter(ind => disabledIndicatorIds.includes(ind.id));
+  }, [allCatalogIndicators, disabledIndicatorIds]);
+
   // Lista filtrada según selector
   const filteredIndicators = useMemo(() => {
+    if (tableFilter === 'DESACTIVADOS') return disabledIndicators;
+    if (tableFilter === 'TODOS_CATALOGO') return allCatalogIndicators;
     return allIndicators.filter(ind => {
       if (tableFilter === 'TODOS') return true;
       if (tableFilter === 'NORMATIVOS') return ind.isAutomatic && ind.normativeReference.includes('0312') && !ind.isAdditionalProcess;
@@ -1037,7 +1116,7 @@ export const IndicatorsMasterModule: React.FC = () => {
       if (tableFilter === 'SIN_DATOS') return ind.calcState !== 'CALCULADO';
       return true;
     });
-  }, [allIndicators, tableFilter]);
+  }, [allIndicators, disabledIndicators, allCatalogIndicators, tableFilter]);
 
   // Métricas de las 4 tarjetas superiores (NUNCA asumir 100% si no hay indicadores calculados)
   const summaryKpis = useMemo(() => {
@@ -1125,61 +1204,60 @@ export const IndicatorsMasterModule: React.FC = () => {
     );
   };
 
-  // Exportar batería completa de indicadores y trazabilidad a CSV
-  const handleExportIndicatorsCsv = () => {
-    const headers = [
-      'Código',
-      'Indicador',
-      'Norma / Estándar',
-      'Categoría',
-      'Periodicidad Normativa',
-      'Periodicidad Adicional',
-      'Período Evaluado',
-      'Estado de Cálculo',
-      'Numerador',
-      'Denominador',
-      'Constante',
-      'Resultado',
-      'Unidad',
-      'Meta',
-      'Cumplimiento',
-      'Responsable',
-      'Análisis del Período'
-    ];
-    const rows = allIndicators.map(ind => {
-      const savedAnalysis = analysisEntries[`${ind.id}__${ind.lastPeriodKey}`]?.analysisText || ind.calcStateReason;
-      return [
-        ind.code,
-        `"${ind.name.replace(/"/g, '""')}"`,
-        `"${ind.normativeReference.replace(/"/g, '""')}"`,
-        ind.category,
-        ind.periodicity,
-        ind.additionalPeriodicity || 'NINGUNA',
-        `"${ind.lastPeriodLabel}"`,
-        ind.calcStateLabel,
-        ind.numeratorValue !== null && ind.numeratorValue !== undefined ? String(ind.numeratorValue) : 'N/A',
-        ind.denominatorValue !== null && ind.denominatorValue !== undefined ? String(ind.denominatorValue) : 'N/A',
-        ind.constantMultiplier ? String(ind.constantMultiplier) : '100',
-        ind.calculatedValue !== null ? String(ind.calculatedValue) : ind.calcStateLabel,
-        `"${ind.unitLabel}"`,
-        `"${ind.targetText}"`,
-        ind.statusLabel,
-        `"${ind.responsibleRole}"`,
-        `"${savedAnalysis.replace(/"/g, '""')}"`
-      ].join(';');
-    });
-
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Indicadores_SGSST_${organization?.name || 'Empresa'}_${selectedPeriod}_${selectedEvaluationPeriod}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showNotification('✓ Matriz e informe de Indicadores SG-SST exportado en CSV (Excel).', 'success');
+  // Exportar batería completa de indicadores en Excel (.xlsx) formulado con Resumen + pestaña por indicador
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const handleExportIndicatorsExcel = async () => {
+    if (isExportingExcel) return;
+    setIsExportingExcel(true);
+    try {
+      await exportIndicatorsBatteryExcel({
+        indicators: allIndicators.map(ind => {
+          const saved = analysisEntries[`${ind.id}__${ind.lastPeriodKey}`];
+          return {
+            id: ind.id,
+            code: ind.code,
+            name: ind.name,
+            normativeReference: ind.normativeReference,
+            category: ind.category,
+            periodicity: ind.periodicity,
+            lastPeriodKey: ind.lastPeriodKey,
+            lastPeriodLabel: ind.lastPeriodLabel,
+            calculatedValue: ind.calculatedValue,
+            calcStateLabel: ind.calcStateLabel,
+            calcStateReason: ind.calcStateReason,
+            unitLabel: ind.unitLabel,
+            targetText: ind.targetText,
+            targetGoal: ind.targetGoal,
+            targetOperator: ind.targetOperator,
+            status: ind.status,
+            statusLabel: ind.statusLabel,
+            formula: ind.formula,
+            definition: ind.definition,
+            interpretation: ind.interpretation,
+            numeratorLabel: ind.numeratorLabel,
+            numeratorValue: ind.numeratorValue,
+            denominatorLabel: ind.denominatorLabel,
+            denominatorValue: ind.denominatorValue,
+            constantMultiplier: ind.constantMultiplier || 100,
+            responsibleRole: ind.responsibleRole,
+            measurementsHistory: ind.measurementsHistory,
+            analysisText: saved?.analysisText,
+            actionRequired: saved?.actionRequired,
+            analysisResponsible: saved?.responsibleName
+          };
+        }),
+        selectedYear: selectedPeriod,
+        selectedEvaluationPeriod,
+        organization,
+        sstResponsible
+      });
+      showNotification('✓ Libro Excel (.xlsx) formulado con Resumen General y ficha por indicador descargado.', 'success');
+    } catch (err) {
+      console.error('Error exportando Excel de indicadores:', err);
+      showNotification('No se pudo generar el archivo Excel (.xlsx).', 'warning');
+    } finally {
+      setIsExportingExcel(false);
+    }
   };
 
   // Guardar nueva medición periódica en modal de histórico
@@ -1379,6 +1457,16 @@ export const IndicatorsMasterModule: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0 self-end sm:self-center flex-wrap">
           <button
             type="button"
+            onClick={() => setIsSizeConfigModalOpen(true)}
+            className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-teal-50 text-slate-800 border border-slate-200/90 hover:border-teal-300 font-bold text-xs flex items-center gap-2 shadow-2xs transition cursor-pointer"
+            title="Activar o desactivar indicadores según el tamaño de la organización (Res. 0312 de 2019)"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-teal-600" />
+            <span>Activar / Desactivar ({allIndicators.length}/{allCatalogIndicators.length})</span>
+          </button>
+
+          <button
+            type="button"
             onClick={openCreateCustomModal}
             className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center gap-2 shadow-sm transition-all cursor-pointer active:scale-98"
           >
@@ -1388,12 +1476,13 @@ export const IndicatorsMasterModule: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleExportIndicatorsCsv}
-            className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
-            title="Exportar batería de indicadores, estados y análisis a Excel (CSV)"
+            disabled={isExportingExcel}
+            onClick={handleExportIndicatorsExcel}
+            className="px-3.5 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-60"
+            title="Descargar libro Excel (.xlsx) formulado con Resumen General y una pestaña por indicador"
           >
-            <FileText className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="hidden md:inline">Exportar CSV</span>
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="hidden md:inline">{isExportingExcel ? 'Generando .xlsx...' : 'Exportar Excel (.xlsx)'}</span>
           </button>
 
           <button
@@ -1408,39 +1497,71 @@ export const IndicatorsMasterModule: React.FC = () => {
         </div>
       </div>
 
-      {/* Selector de Indicadores Adicionales de Proceso (Mantenimiento, Inspecciones, ACPM, ATEL) */}
-      <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
-          <div>
-            <span className="text-xs font-bold text-slate-900">Indicadores Adicionales de Proceso (Automáticos):</span>
-            <span className="text-[11px] text-slate-500 ml-1.5">
-              Active o desactive indicadores automáticos conectados con Mantenimiento, Inspecciones, ACPM e Investigación ATEL.
-            </span>
+      {/* Barra de Configuración según Tamaño de la Organización + Indicadores Adicionales */}
+      <div className="p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+              <Building className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-bold text-slate-900">
+                  Tamaño de la Organización: {orgStandardsCount} Estándares
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                  {orgWorkersCount} trabajadores • {orgClassification.categoryTitle}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Activa o desactiva cualquier indicador del catálogo según el tamaño de tu empresa ({allIndicators.length} activos, {disabledIndicators.length} desactivados).
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => applyRecommendedProfile(orgStandardsCount, `${orgStandardsCount} Estándares`)}
+              className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5"
+              title="Restablecer la selección recomendada para el tamaño actual de la organización"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+              <span>Aplicar perfil recomendado ({orgStandardsCount} Est.)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsSizeConfigModalOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Configurar todos ({allCatalogIndicators.length})</span>
+            </button>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {ADDITIONAL_PROCESS_INDICATORS_CATALOG.map(proc => {
-            const isEnabled = enabledProcessIndicatorIds.includes(proc.id);
-            return (
-              <button
-                key={proc.id}
-                type="button"
-                onClick={() => {
-                  setEnabledProcessIndicatorIds(prev =>
-                    prev.includes(proc.id) ? prev.filter(id => id !== proc.id) : [...prev, proc.id]
-                  );
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${isEnabled
-                  ? 'bg-teal-50 text-teal-800 border-teal-300 shadow-2xs'
-                  : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
-                  }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-teal-600' : 'bg-slate-300'}`} />
-                <span>{proc.name}</span>
-              </button>
-            );
-          })}
+
+        <div className="pt-2.5 border-t border-slate-100 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-slate-500">
+            Indicadores Adicionales de Proceso:
+          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {ADDITIONAL_PROCESS_INDICATORS_CATALOG.map(proc => {
+              const isEnabled = !disabledIndicatorIds.includes(proc.id);
+              return (
+                <button
+                  key={proc.id}
+                  type="button"
+                  onClick={() => toggleIndicatorActive(proc.id, proc.name)}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${isEnabled
+                    ? 'bg-teal-50 text-teal-800 border-teal-300 shadow-2xs'
+                    : 'bg-slate-50 text-slate-400 border-slate-200 hover:bg-slate-100 line-through'
+                    }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${isEnabled ? 'bg-teal-600' : 'bg-slate-300'}`} />
+                  <span>{proc.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -1458,7 +1579,7 @@ export const IndicatorsMasterModule: React.FC = () => {
             <div className="flex items-baseline gap-1.5 mt-0.5">
               <span className="text-2xl font-black text-slate-900 leading-none">{summaryKpis.total}</span>
               <span className="text-[11px] font-medium text-slate-400">
-                de 8 recomendados {customIndicators.length > 0 && `(+${customIndicators.length} pers.)`}
+                de {allCatalogIndicators.length} ({disabledIndicators.length} desact.){customIndicators.length > 0 && ` (+${customIndicators.length} pers.)`}
               </span>
             </div>
           </div>
@@ -1536,13 +1657,15 @@ export const IndicatorsMasterModule: React.FC = () => {
               onChange={e => setTableFilter(e.target.value as any)}
               className="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 outline-none focus:border-teal-500 cursor-pointer"
             >
-              <option value="TODOS">Todos los indicadores ({allIndicators.length})</option>
+              <option value="TODOS">Indicadores activos ({allIndicators.length})</option>
               <option value="NORMATIVOS">Normativos (Res. 0312 Art. 30)</option>
               <option value="GESTION">Gestión (Decreto 1072)</option>
               <option value="PERSONALIZADOS">Personalizados ({customIndicators.length})</option>
               <option value="EN_META">En meta ({summaryKpis.enMeta})</option>
               <option value="EN_ALERTA">En alerta / crítico ({summaryKpis.enAlerta})</option>
               <option value="SIN_DATOS">Sin datos suficientes</option>
+              <option value="DESACTIVADOS">Desactivados ({disabledIndicators.length})</option>
+              <option value="TODOS_CATALOGO">Todos — activos y desactivados ({allCatalogIndicators.length})</option>
             </select>
           </div>
         </div>
@@ -1570,18 +1693,25 @@ export const IndicatorsMasterModule: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredIndicators.map(ind => (
-                  <tr key={ind.id} className="hover:bg-slate-50/60 transition-colors">
+                filteredIndicators.map(ind => {
+                  const isDisabled = disabledIndicatorIds.includes(ind.id);
+                  return (
+                  <tr key={ind.id} className={`transition-colors ${isDisabled ? 'bg-slate-50/70 opacity-65 hover:opacity-100' : 'hover:bg-slate-50/60'}`}>
                     {/* 1. Indicador con icono circular y subtitulo */}
                     <td className="py-3.5 px-5">
                       <div className="flex items-center gap-3">
                         {getIndicatorIcon(ind.code, ind.category, ind.isAutomatic)}
                         <div>
-                          <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
+                          <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5 flex-wrap">
                             <span>{ind.name}</span>
                             {!ind.isAutomatic && (
                               <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-100 text-purple-700">
                                 Personalizado
+                              </span>
+                            )}
+                            {isDisabled && (
+                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-200 text-slate-700">
+                                Desactivado
                               </span>
                             )}
                           </div>
@@ -1718,6 +1848,19 @@ export const IndicatorsMasterModule: React.FC = () => {
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
+                          onClick={() => toggleIndicatorActive(ind.id, ind.name)}
+                          className={`h-7 px-2 rounded-lg border flex items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer ${
+                            isDisabled
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'border-slate-200 text-slate-500 hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50'
+                          }`}
+                          title={isDisabled ? 'Activar este indicador' : 'Desactivar este indicador para el tamaño de la organización'}
+                        >
+                          <Power className="w-3.5 h-3.5" />
+                          {isDisabled && <span>Activar</span>}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             setSelectedSheetDetail(ind);
                             const savedAnalysis = analysisEntries[`${ind.id}__${ind.lastPeriodKey}`];
@@ -1777,7 +1920,8 @@ export const IndicatorsMasterModule: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -2875,6 +3019,155 @@ export const IndicatorsMasterModule: React.FC = () => {
             <div className="p-3 border border-slate-800 rounded text-[10px] text-slate-700 flex justify-between">
               <span>Custodia Documental: {organization.name} (NIT: {organization.nit})</span>
               <span>Generado automáticamente el {new Date().toLocaleString('es-CO')}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIGURACIÓN DE INDICADORES POR TAMAÑO DE LA ORGANIZACIÓN */}
+      {isSizeConfigModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            {/* Header */}
+            <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center">
+                  <SlidersHorizontal className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black">Activar o Desactivar Indicadores según Tamaño</h3>
+                  <p className="text-[11px] text-slate-300">
+                    Organización actual: <strong className="text-white">{orgStandardsCount} Estándares</strong> • {orgWorkersCount} trabajadores • {orgClassification.categoryTitle}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSizeConfigModalOpen(false)}
+                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition cursor-pointer"
+                aria-label="Cerrar configuración"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Perfiles rápidos por tamaño */}
+            <div className="px-6 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] font-bold text-slate-600">Perfiles sugeridos (Res. 0312 de 2019):</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => applyRecommendedProfile(7, 'Microempresa / UPA (3–7 Est.)')}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                    orgStandardsCount <= 7
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  ≤10 trab. (3–7 Est.)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRecommendedProfile(21, 'Pequeña / Mediana (21 Est.)')}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                    orgStandardsCount === 21
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  11–50 trab. (21 Est.)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRecommendedProfile(60, 'Completa (60 Est.)')}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                    orgStandardsCount >= 60
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  &gt;50 trab. / Riesgo IV-V (60 Est.)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDisabledIndicatorIds([]);
+                    showNotification('Todos los indicadores fueron activados.', 'success');
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+                >
+                  Activar todos
+                </button>
+              </div>
+            </div>
+
+            {/* Lista de indicadores */}
+            <div className="p-6 overflow-y-auto space-y-2.5 flex-1">
+              {allCatalogIndicators.map(ind => {
+                const isActive = !disabledIndicatorIds.includes(ind.id);
+                const recommendedDisabledForCurrent = getRecommendedDisabledIdsForSize(orgStandardsCount);
+                const isRecommendedForSize = !recommendedDisabledForCurrent.includes(ind.id);
+                return (
+                  <div
+                    key={ind.id}
+                    className={`p-3.5 rounded-2xl border flex items-center justify-between gap-4 transition ${
+                      isActive
+                        ? 'bg-white border-slate-200 shadow-2xs'
+                        : 'bg-slate-50 border-slate-200/70 opacity-75'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                          {ind.code}
+                        </span>
+                        <span className="text-xs font-bold text-slate-900">{ind.name}</span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isRecommendedForSize
+                              ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                              : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}
+                        >
+                          {isRecommendedForSize
+                            ? `Recomendado (${orgStandardsCount} Est.)`
+                            : `Opcional (${orgStandardsCount} Est.)`}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {ind.normativeReference} • Periodicidad: {ind.periodicity} • Meta: {ind.targetText}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleIndicatorActive(ind.id, ind.name)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                          : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'
+                      }`}
+                    >
+                      <Power className="w-3.5 h-3.5" />
+                      <span>{isActive ? 'Activo' : 'Desactivado'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+              <span className="text-xs font-semibold text-slate-600">
+                {allIndicators.length} de {allCatalogIndicators.length} indicadores activos (solo los activos cuentan en el cumplimiento global).
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSizeConfigModalOpen(false)}
+                className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+              >
+                Listo
+              </button>
             </div>
           </div>
         </div>

@@ -14,7 +14,11 @@ import {
 export interface StoredSignatureEvidence {
   method: 'DIGITAL_PAD' | 'FISICO_ESCANEADO';
   signerName: string;
+  signerIdNumber?: string;
   signerRole?: string;
+  docCode?: string;
+  docVersion?: string;
+  consentAccepted?: boolean;
   signedAt: string;
   signatureDataUrl?: string;
   physicalFileName?: string;
@@ -54,26 +58,35 @@ interface UniversalSignatureModalProps {
   isOpen: boolean;
   title: string;
   signerName: string;
+  signerIdNumber?: string;
   signerRole?: string;
   docKey?: string;
+  docCode?: string;
+  docVersion?: string;
   onClose: () => void;
-  onConfirmDigital: (signatureDataUrl: string) => void;
+  onConfirmDigital: (signatureDataUrl: string, evidence?: StoredSignatureEvidence) => void;
   onDownloadForPhysical?: () => void;
-  onConfirmPhysical?: (file: File, fileDataUrl: string) => void;
+  onConfirmPhysical?: (file: File, fileDataUrl: string, evidence?: StoredSignatureEvidence) => void;
 }
 
 export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = ({
   isOpen,
   title,
   signerName,
+  signerIdNumber,
   signerRole,
   docKey,
+  docCode,
+  docVersion,
   onClose,
   onConfirmDigital,
   onDownloadForPhysical,
   onConfirmPhysical
 }) => {
   const [mode, setMode] = useState<'DIGITAL' | 'PHYSICAL'>('DIGITAL');
+  const [nameInput, setNameInput] = useState<string>(signerName || '');
+  const [idInput, setIdInput] = useState<string>(signerIdNumber || '');
+  const [consentAccepted, setConsentAccepted] = useState<boolean>(false);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [physicalFile, setPhysicalFile] = useState<File | null>(null);
   const [physicalDataUrl, setPhysicalDataUrl] = useState<string>('');
@@ -81,39 +94,50 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
   const drawingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  React.useEffect(() => {
+    if (isOpen) {
+      setNameInput(signerName || '');
+      setIdInput(signerIdNumber || '');
+      setConsentAccepted(false);
+      setHasDrawn(false);
+      setPhysicalFile(null);
+      setPhysicalDataUrl('');
+    }
+  }, [isOpen, signerName, signerIdNumber]);
+
   if (!isOpen) return null;
 
   const getPoint = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+    e: React.PointerEvent<HTMLCanvasElement>
   ) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
     return {
-      x: ((clientX - rect.left) / rect.width) * canvas.width,
-      y: ((clientY - rect.top) / rect.height) * canvas.height
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height
     };
   };
 
   const handleStart = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+    e: React.PointerEvent<HTMLCanvasElement>
   ) => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
+    canvas.setPointerCapture(e.pointerId);
     drawingRef.current = true;
     const pt = getPoint(e);
     ctx.beginPath();
     ctx.moveTo(pt.x, pt.y);
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.strokeStyle = '#0f172a';
   };
 
   const handleMove = (
-    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+    e: React.PointerEvent<HTMLCanvasElement>
   ) => {
     if (!drawingRef.current) return;
     const canvas = canvasRef.current;
@@ -138,19 +162,33 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
     setHasDrawn(false);
   };
 
+  const canConfirmIdentityAndConsent =
+    nameInput.trim().length >= 3 && idInput.trim().length >= 4 && consentAccepted;
+
+  const formatNowTimestamp = () => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+
   const handleSaveDigital = () => {
-    if (!hasDrawn || !canvasRef.current) return;
+    if (!hasDrawn || !canvasRef.current || !canConfirmIdentityAndConsent) return;
     const dataUrl = canvasRef.current.toDataURL('image/png');
+    const evidence: StoredSignatureEvidence = {
+      method: 'DIGITAL_PAD',
+      signerName: nameInput.trim(),
+      signerIdNumber: idInput.trim(),
+      signerRole,
+      docCode,
+      docVersion: docVersion || 'V001',
+      consentAccepted: true,
+      signedAt: formatNowTimestamp(),
+      signatureDataUrl: dataUrl
+    };
     if (docKey) {
-      saveUniversalSignature(docKey, {
-        method: 'DIGITAL_PAD',
-        signerName,
-        signerRole,
-        signedAt: new Date().toISOString().split('T')[0],
-        signatureDataUrl: dataUrl
-      });
+      saveUniversalSignature(docKey, evidence);
     }
-    onConfirmDigital(dataUrl);
+    onConfirmDigital(dataUrl, evidence);
     handleClear();
     onClose();
   };
@@ -169,18 +207,23 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
   };
 
   const handleSavePhysical = () => {
-    if (!physicalFile || !physicalDataUrl) return;
+    if (!physicalFile || !physicalDataUrl || !canConfirmIdentityAndConsent) return;
+    const evidence: StoredSignatureEvidence = {
+      method: 'FISICO_ESCANEADO',
+      signerName: nameInput.trim(),
+      signerIdNumber: idInput.trim(),
+      signerRole,
+      docCode,
+      docVersion: docVersion || 'V001',
+      consentAccepted: true,
+      signedAt: formatNowTimestamp(),
+      physicalFileName: physicalFile.name,
+      physicalFileUrl: physicalDataUrl
+    };
     if (docKey) {
-      saveUniversalSignature(docKey, {
-        method: 'FISICO_ESCANEADO',
-        signerName,
-        signerRole,
-        signedAt: new Date().toISOString().split('T')[0],
-        physicalFileName: physicalFile.name,
-        physicalFileUrl: physicalDataUrl
-      });
+      saveUniversalSignature(docKey, evidence);
     }
-    onConfirmPhysical?.(physicalFile, physicalDataUrl);
+    onConfirmPhysical?.(physicalFile, physicalDataUrl, evidence);
     setPhysicalFile(null);
     setPhysicalDataUrl('');
     onClose();
@@ -193,8 +236,9 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
           <div>
             <h3 className="text-sm font-black text-slate-900">{title}</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Firmante: <strong className="text-slate-800">{signerName}</strong>
-              {signerRole ? ` • ${signerRole}` : ''}
+              {signerRole ? `${signerRole} • ` : ''}
+              {docCode ? `${docCode} ` : ''}
+              {docVersion ? `(${docVersion})` : ''}
             </p>
           </div>
           <button
@@ -206,7 +250,45 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
           </button>
         </div>
 
-        {/* Selector de modalidad: Tablero Digital vs Descargar y Firmar en Físico */}
+        {/* Identificación previa del firmante y aceptación expresa */}
+        <div className="px-5 pt-4 space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">Nombre completo del firmante *</label>
+              <input
+                type="text"
+                value={nameInput}
+                onChange={e => setNameInput(e.target.value)}
+                placeholder="Nombre y apellidos"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">Documento de identidad (C.C. / C.E.) *</label>
+              <input
+                type="text"
+                value={idInput}
+                onChange={e => setIdInput(e.target.value)}
+                placeholder="Ej. 1014299712"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer text-[11px] text-slate-700">
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={e => setConsentAccepted(e.target.checked)}
+              className="mt-0.5 accent-teal-700"
+            />
+            <span>
+              Declaro haber leído íntegramente este documento ({docVersion || 'V001'}), acepto su contenido y autorizo el registro de mi firma con trazabilidad de identidad, fecha y hora (Ley 527 de 1999 y Decreto 2364 de 2012).
+            </span>
+          </label>
+        </div>
+
+        {/* Selector de modalidad: Firma manuscrita en pantalla vs Firma física */}
         <div className="p-4 pb-0 flex gap-2">
           <button
             type="button"
@@ -218,7 +300,7 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
             }`}
           >
             <PenTool className="w-3.5 h-3.5" />
-            <span>Tablero Digital</span>
+            <span>Firma manuscrita en pantalla</span>
           </button>
           <button
             type="button"
@@ -230,34 +312,31 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
             }`}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Descargar y Firmar en Físico</span>
+            <span>Firma física (Evidencia)</span>
           </button>
         </div>
 
         {mode === 'DIGITAL' ? (
           <div className="p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-700">Dibuja tu firma en el recuadro:</span>
+              <span className="font-bold text-slate-700">Traza tu firma con dedo, lápiz digital o mouse:</span>
               <button
                 type="button"
                 onClick={handleClear}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-bold cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
-                <span>Limpiar</span>
+                <span>Limpiar y repetir</span>
               </button>
             </div>
             <canvas
               ref={canvasRef}
               width={480}
               height={160}
-              onMouseDown={handleStart}
-              onMouseMove={handleMove}
-              onMouseUp={handleEnd}
-              onMouseLeave={handleEnd}
-              onTouchStart={handleStart}
-              onTouchMove={handleMove}
-              onTouchEnd={handleEnd}
+              onPointerDown={handleStart}
+              onPointerMove={handleMove}
+              onPointerUp={handleEnd}
+              onPointerCancel={handleEnd}
               className="w-full h-40 bg-slate-50 border-2 border-dashed border-teal-400 rounded-xl touch-none cursor-crosshair"
             />
             <div className="flex justify-end gap-2 pt-2">
@@ -270,12 +349,12 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
               </button>
               <button
                 type="button"
-                disabled={!hasDrawn}
+                disabled={!hasDrawn || !canConfirmIdentityAndConsent}
                 onClick={handleSaveDigital}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white font-bold cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Confirmar Firma Digital</span>
+                <span>Confirmar Firma Manuscrita</span>
               </button>
             </div>
           </div>
@@ -336,12 +415,12 @@ export const UniversalSignatureModal: React.FC<UniversalSignatureModalProps> = (
               </button>
               <button
                 type="button"
-                disabled={!physicalFile || !physicalDataUrl}
+                disabled={!physicalFile || !physicalDataUrl || !canConfirmIdentityAndConsent}
                 onClick={handleSavePhysical}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-40 text-white font-bold cursor-pointer"
               >
                 <FileUp className="w-4 h-4" />
-                <span>Guardar Soporte Firmado</span>
+                <span>Guardar Evidencia Física</span>
               </button>
             </div>
           </div>
@@ -356,9 +435,12 @@ interface UniversalSignTriggerProps {
   className?: string;
   title: string;
   signerName: string;
+  signerIdNumber?: string;
   signerRole?: string;
   docKey?: string;
-  onSigned: () => void;
+  docCode?: string;
+  docVersion?: string;
+  onSigned: (evidence?: StoredSignatureEvidence) => void;
   onDownloadForPhysical?: () => void;
 }
 
@@ -367,8 +449,11 @@ export const UniversalSignTrigger: React.FC<UniversalSignTriggerProps> = ({
   className,
   title,
   signerName,
+  signerIdNumber,
   signerRole,
   docKey,
+  docCode,
+  docVersion,
   onSigned,
   onDownloadForPhysical
 }) => {
@@ -383,12 +468,15 @@ export const UniversalSignTrigger: React.FC<UniversalSignTriggerProps> = ({
         isOpen={open}
         title={title}
         signerName={signerName}
+        signerIdNumber={signerIdNumber}
         signerRole={signerRole}
         docKey={docKey}
+        docCode={docCode}
+        docVersion={docVersion}
         onClose={() => setOpen(false)}
-        onConfirmDigital={() => onSigned()}
+        onConfirmDigital={(_url, ev) => onSigned(ev)}
         onDownloadForPhysical={onDownloadForPhysical}
-        onConfirmPhysical={() => onSigned()}
+        onConfirmPhysical={(_f, _url, ev) => onSigned(ev)}
       />
     </>
   );

@@ -23,9 +23,24 @@ import {
   Clock,
   CreditCard,
   SlidersHorizontal,
-  MessageSquarePlus
+  MessageSquarePlus,
+  GraduationCap,
+  Plus,
+  Edit2,
+  DollarSign
 } from 'lucide-react';
+import type { VirtualCourse } from '@/types/training';
+import { NewVirtualCourseModal } from '@/components/sst/training/NewVirtualCourseModal';
+import {
+  DEFAULT_SOFTWARE_PRICING,
+  fetchSoftwarePricingConfig,
+  formatCopDot,
+  SoftwarePricingConfig
+} from '@/lib/pricing-calculator';
+import { OFFICIAL_CIIU_CATALOG } from '@/lib/ciiu-official-data';
+import { compressImageFile } from '@/lib/image-compressor';
 import type { SugerenciaItem } from '@/components/common/BuzonSugerenciasModal';
+import { SST_PROCESSES_CATALOG } from '@/types/sst-processes';
 import {
   fetchWompiAdminConfig,
   saveWompiAdminConfig,
@@ -74,13 +89,14 @@ export interface AuditedCompany {
   res0312Chapter: string;
   activeModules: string[];
   allowedSidebarModules?: string[] | null;
+  allowedSstTools?: string[] | null;
   usuariosEmpresa?: Array<{
     usuario: string;
     email: string;
     nombre: string;
     cargo: string;
     activo: boolean;
-    modulosPermitidos?: { mode: 'INHERIT' | 'CUSTOM'; systems: string[]; sidebar: string[] } | null;
+    modulosPermitidos?: { mode: 'INHERIT' | 'CUSTOM'; systems: string[]; sidebar: string[]; sstTools?: string[] | null } | null;
   }>;
   workersRegisteredCount: number;
   findingsCount: number;
@@ -249,10 +265,13 @@ function mapServerCompanyToAudited(raw: any): AuditedCompany {
     activeModules: Array.isArray(raw.caracterizacion?.activeModules)
       ? raw.caracterizacion.activeModules
       : Array.isArray(raw.activeModules)
-      ? raw.activeModules
-      : ['SST'],
+        ? raw.activeModules
+        : ['SST'],
     allowedSidebarModules: Array.isArray(raw.caracterizacion?.allowedSidebarModules)
       ? raw.caracterizacion.allowedSidebarModules
+      : null,
+    allowedSstTools: Array.isArray(raw.caracterizacion?.allowedSstTools)
+      ? raw.caracterizacion.allowedSstTools
       : null,
     usuariosEmpresa: Array.isArray(raw.usuariosEmpresa) ? raw.usuariosEmpresa : [],
     workersRegisteredCount: Number(raw.metricasOperativas?.trabajadoresEnNomina ?? raw.workersRegisteredCount ?? 0),
@@ -264,23 +283,23 @@ function mapServerCompanyToAudited(raw: any): AuditedCompany {
     dbEngine: String(raw.dbEngine || 'sqlite'),
     controlPago: cpRaw
       ? {
-          estadoPago: cpRaw.estadoPago === 'AL_DIA' ? 'AL_DIA' : 'PENDIENTE_PAGO',
-          fechaInicioCobro: String(cpRaw.fechaInicioCobro || fallbackPlazo.fechaInicio),
-          fechaLimitePago: String(cpRaw.fechaLimitePago || fallbackPlazo.fechaLimite),
-          diasHabilesTranscurridos: Number(cpRaw.diasHabilesTranscurridos ?? fallbackPlazo.diasHabilesTranscurridos),
-          diasHabilesRestantes: Number(cpRaw.diasHabilesRestantes ?? fallbackPlazo.diasHabilesRestantes),
-          vencidoCincoDiasHabiles: Boolean(cpRaw.vencidoCincoDiasHabiles),
-          bloqueoAutomaticoPago: Boolean(cpRaw.bloqueoAutomaticoPago)
-        }
+        estadoPago: cpRaw.estadoPago === 'AL_DIA' ? 'AL_DIA' : 'PENDIENTE_PAGO',
+        fechaInicioCobro: String(cpRaw.fechaInicioCobro || fallbackPlazo.fechaInicio),
+        fechaLimitePago: String(cpRaw.fechaLimitePago || fallbackPlazo.fechaLimite),
+        diasHabilesTranscurridos: Number(cpRaw.diasHabilesTranscurridos ?? fallbackPlazo.diasHabilesTranscurridos),
+        diasHabilesRestantes: Number(cpRaw.diasHabilesRestantes ?? fallbackPlazo.diasHabilesRestantes),
+        vencidoCincoDiasHabiles: Boolean(cpRaw.vencidoCincoDiasHabiles),
+        bloqueoAutomaticoPago: Boolean(cpRaw.bloqueoAutomaticoPago)
+      }
       : {
-          estadoPago: 'PENDIENTE_PAGO',
-          fechaInicioCobro: fallbackPlazo.fechaInicio,
-          fechaLimitePago: fallbackPlazo.fechaLimite,
-          diasHabilesTranscurridos: fallbackPlazo.diasHabilesTranscurridos,
-          diasHabilesRestantes: fallbackPlazo.diasHabilesRestantes,
-          vencidoCincoDiasHabiles: fallbackPlazo.vencido,
-          bloqueoAutomaticoPago: false
-        }
+        estadoPago: 'PENDIENTE_PAGO',
+        fechaInicioCobro: fallbackPlazo.fechaInicio,
+        fechaLimitePago: fallbackPlazo.fechaLimite,
+        diasHabilesTranscurridos: fallbackPlazo.diasHabilesTranscurridos,
+        diasHabilesRestantes: fallbackPlazo.diasHabilesRestantes,
+        vencidoCincoDiasHabiles: fallbackPlazo.vencido,
+        bloqueoAutomaticoPago: false
+      }
   };
 }
 
@@ -324,8 +343,64 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
   // Modales administrativos
   const [selectedCompany, setSelectedCompany] = useState<AuditedCompany | null>(null);
   const [modalMode, setModalMode] = useState<
-    'VIEW_DETAILS' | 'MODULES' | 'PASSWORD' | 'BLOCK' | 'DELETE' | 'PURGE_ALL' | 'WOMPI_CONFIG' | 'GEMINI_CONFIG' | 'SUGGESTIONS' | null
+    'VIEW_DETAILS' | 'MODULES' | 'PASSWORD' | 'BLOCK' | 'DELETE' | 'PURGE_ALL' | 'WOMPI_CONFIG' | 'GEMINI_CONFIG' | 'SUGGESTIONS' | 'USER_REQUESTS' | 'CREATE_USER' | 'CREATE_COMPANY' | 'AULA_VIRTUAL' | 'PRICING_CONFIG' | null
   >(null);
+  const [creatingCompany, setCreatingCompany] = useState(false);
+  const [uploadingPromoImage, setUploadingPromoImage] = useState(false);
+  const [newCompanyForm, setNewCompanyForm] = useState({
+    empresa: '',
+    nit: '',
+    nombre: '',
+    email: '',
+    cargo: 'Responsable del SG-SST',
+    telefono: '',
+    ciudad: '',
+    ciiu: '',
+    actividadEconomica: '',
+    mensajePersonalizado: '',
+    imagenUrl: '',
+    workers: 10,
+    riskLevel: 1,
+    clave: '',
+    enviarCorreo: true,
+    activeModules: ['SST', 'TRANSVERSAL'] as string[]
+  });
+  const [pricingDraft, setPricingDraft] = useState<SoftwarePricingConfig>(DEFAULT_SOFTWARE_PRICING);
+  const [loadingPricing, setLoadingPricing] = useState(false);
+  const [savingPricing, setSavingPricing] = useState(false);
+  const [adminCourses, setAdminCourses] = useState<VirtualCourse[]>([]);
+  const [loadingAdminCourses, setLoadingAdminCourses] = useState(false);
+  const [editingAdminCourse, setEditingAdminCourse] = useState<Partial<VirtualCourse> | null>(null);
+  const [isAdminCourseFormOpen, setIsAdminCourseFormOpen] = useState(false);
+  const [userRequests, setUserRequests] = useState<any[]>([]);
+  const [loadingUserRequests, setLoadingUserRequests] = useState(false);
+  const [newUserForm, setNewUserForm] = useState<{
+    nit: string;
+    empresa: string;
+    nombre: string;
+    email: string;
+    cargo: string;
+    usuario: string;
+    clave: string;
+    systems: string[];
+    sidebar: string[];
+    sstTools: string[];
+    solicitudId: string;
+  }>({
+    nit: '',
+    empresa: '',
+    nombre: '',
+    email: '',
+    cargo: '',
+    usuario: '',
+    clave: '',
+    systems: ['SST'],
+    sidebar: ['trabajadores', 'riesgos', 'inspecciones', 'reportes'],
+    sstTools: [],
+    solicitudId: ''
+  });
+  const [creatingCompanyUser, setCreatingCompanyUser] = useState(false);
+  const [createdUserResult, setCreatedUserResult] = useState<{ usuario: string; email: string; claveTemporal: string } | null>(null);
   const [suggestionsList, setSuggestionsList] = useState<SugerenciaItem[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [suggestionReplyMap, setSuggestionReplyMap] = useState<Record<string, string>>({});
@@ -379,10 +454,12 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
   // Control de módulos por empresa y por usuario
   const [editSystems, setEditSystems] = useState<string[]>(['SST']);
   const [editSidebar, setEditSidebar] = useState<string[]>([]);
+  const [editSstTools, setEditSstTools] = useState<string[]>([]);
   const [selectedUserForModules, setSelectedUserForModules] = useState<string>('');
   const [userPermMode, setUserPermMode] = useState<'INHERIT' | 'CUSTOM'>('INHERIT');
   const [userSystems, setUserSystems] = useState<string[]>(['SST']);
   const [userSidebar, setUserSidebar] = useState<string[]>([]);
+  const [userSstTools, setUserSstTools] = useState<string[]>([]);
   const [savingModules, setSavingModules] = useState<boolean>(false);
 
   // Estado configuración Motor IA Multi-Proveedor (Solo SuperAdmin)
@@ -550,6 +627,24 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
             const rawList: any[] = Array.isArray(data.empresas) ? data.empresas : [];
             const serverList: AuditedCompany[] = rawList.map(mapServerCompanyToAudited);
             setCompanies(serverList);
+            try {
+              const reqRes = await fetch(
+                `/api/admin-master.php?accion=listar_solicitudes_usuarios&adminToken=${encodeURIComponent(tokenToUse)}`,
+                {
+                  headers: {
+                    Authorization: `Bearer ${tokenToUse}`,
+                    'X-Admin-Token': tokenToUse
+                  },
+                  cache: 'no-store'
+                }
+              );
+              if (reqRes.ok) {
+                const reqData = await reqRes.json();
+                if (reqData?.ok && Array.isArray(reqData.solicitudes)) {
+                  setUserRequests(reqData.solicitudes);
+                }
+              }
+            } catch { }
             setLoading(false);
             return;
           }
@@ -570,6 +665,38 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
       fetchCompanies(adminToken);
     }
   }, [adminToken, fetchCompanies]);
+
+  // Refrescar notificaciones de solicitudes de usuarios especiales cada 30s y al enfocar la ventana
+  useEffect(() => {
+    if (!adminToken) return;
+    let active = true;
+    const pollRequests = async () => {
+      try {
+        const res = await fetch(
+          `/api/admin-master.php?accion=listar_solicitudes_usuarios&adminToken=${encodeURIComponent(adminToken)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${adminToken}`,
+              'X-Admin-Token': adminToken
+            },
+            cache: 'no-store'
+          }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data?.ok && Array.isArray(data.solicitudes)) {
+          setUserRequests(data.solicitudes);
+        }
+      } catch { }
+    };
+    const interval = setInterval(pollRequests, 30000);
+    window.addEventListener('focus', pollRequests);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', pollRequests);
+    };
+  }, [adminToken]);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -693,9 +820,9 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           showToast(
             data.activo === false ? 'info' : 'success',
             data.mensaje ||
-              (estadoPago === 'AL_DIA'
-                ? `Pago confirmado para "${comp.empresa}". Cuenta activa y al día.`
-                : `Vigilancia automática de 5 días hábiles activada para "${comp.empresa}".`)
+            (estadoPago === 'AL_DIA'
+              ? `Pago confirmado para "${comp.empresa}". Cuenta activa y al día.`
+              : `Vigilancia automática de 5 días hábiles activada para "${comp.empresa}".`)
           );
           const accounts = getProvisionedAccounts();
           const updated = accounts.map(a => {
@@ -708,7 +835,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           localStorage.setItem('agae360_provisioned_users', JSON.stringify(updated));
         }
       }
-    } catch {}
+    } catch { }
     setSavingBlockOrPayment(false);
     setModalMode(null);
     setSelectedCompany(null);
@@ -754,7 +881,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           );
         }
       }
-    } catch {}
+    } catch { }
 
     const accounts = getProvisionedAccounts();
     const updated = accounts.map(a => {
@@ -803,7 +930,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           showToast('success', data.mensaje);
         }
       }
-    } catch {}
+    } catch { }
 
     const localChar = loadTenantCharacterization(comp.nit);
     if (localChar) {
@@ -869,7 +996,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           showToast('error', data.error || 'Error al eliminar la empresa en el servidor.');
         }
       }
-    } catch {}
+    } catch { }
 
     deleteProvisionedAccount(comp.usuario);
     deleteProvisionedAccount(comp.nit);
@@ -915,7 +1042,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
         }
         showToast('success', data.mensaje);
       }
-    } catch {}
+    } catch { }
 
     saveProvisionedAccount({
       usuario: selectedCompany.usuario,
@@ -1009,7 +1136,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
         fetchCompanies();
         return;
       }
-    } catch {}
+    } catch { }
     showToast(
       'success',
       'Permisos de correo y cuenta rehabilitados exitosamente.'
@@ -1049,7 +1176,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           showToast('success', data.mensaje);
         }
       }
-    } catch {}
+    } catch { }
 
     purgeAllBrowserCompanyData(true);
     setCompanies([]);
@@ -1203,7 +1330,7 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href="/"
               onClick={e => {
@@ -1233,6 +1360,78 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
             >
               <Sparkles className="w-3.5 h-3.5" />
               Liberar Rastros de Correos
+            </button>
+
+            <button
+              onClick={async () => {
+                setModalMode('AULA_VIRTUAL');
+                setLoadingAdminCourses(true);
+                try {
+                  const res = await fetch('/api/aula-admin.php?accion=listar', {
+                    cache: 'no-store',
+                    headers: {
+                      Authorization: `Bearer ${adminToken || ''}`,
+                      'X-Admin-Token': adminToken || ''
+                    }
+                  });
+                  const data = await res.json();
+                  if (res.ok && data.ok) {
+                    setAdminCourses(Array.isArray(data.cursos) ? data.cursos : []);
+                  }
+                } catch { }
+                setLoadingAdminCourses(false);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Aula Virtual Global
+              {adminCourses.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-indigo-500 text-white text-[10px] font-black">
+                  {adminCourses.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setNewCompanyForm({
+                  empresa: '',
+                  nit: '',
+                  nombre: '',
+                  email: '',
+                  cargo: 'Responsable del SG-SST',
+                  telefono: '',
+                  ciudad: '',
+                  ciiu: '',
+                  actividadEconomica: '',
+                  mensajePersonalizado: '',
+                  imagenUrl: '',
+                  workers: 10,
+                  riskLevel: 1,
+                  clave: '',
+                  enviarCorreo: true,
+                  activeModules: ['SST', 'TRANSVERSAL']
+                });
+                setModalMode('CREATE_COMPANY');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Crear Cuenta
+            </button>
+
+            <button
+              onClick={async () => {
+                setModalMode('PRICING_CONFIG');
+                setLoadingPricing(true);
+                const live = await fetchSoftwarePricingConfig();
+                setPricingDraft(live);
+                setLoadingPricing(false);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <DollarSign className="w-3.5 h-3.5" />
+              Precios Software
             </button>
 
             <button
@@ -1285,6 +1484,38 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
             </button>
 
             <button
+              onClick={async () => {
+                setModalMode('USER_REQUESTS');
+                setLoadingUserRequests(true);
+                try {
+                  const res = await fetch(
+                    `/api/admin-master.php?accion=listar_solicitudes_usuarios&adminToken=${encodeURIComponent(adminToken || '')}`,
+                    {
+                      headers: {
+                        Authorization: `Bearer ${adminToken || ''}`,
+                        'X-Admin-Token': adminToken || ''
+                      }
+                    }
+                  );
+                  const data = await res.json();
+                  if (res.ok && data.ok) {
+                    setUserRequests(Array.isArray(data.solicitudes) ? data.solicitudes : []);
+                  }
+                } catch { }
+                setLoadingUserRequests(false);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Solicitudes Usuarios
+              {userRequests.filter(r => r.estado === 'PENDIENTE').length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                  {userRequests.filter(r => r.estado === 'PENDIENTE').length}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => {
                 setPurgeConfirmText('');
                 setModalMode('PURGE_ALL');
@@ -1308,15 +1539,44 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
       </header>
 
       <main className="max-w-7xl mx-auto p-6 space-y-6">
+        {userRequests.filter(r => r.estado === 'PENDIENTE').length > 0 && (
+          <div className="p-4 rounded-2xl border border-amber-500/50 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-sm font-black text-amber-200">
+                  Tienes {userRequests.filter(r => r.estado === 'PENDIENTE').length} solicitud(es) pendiente(s) de Usuario Especial
+                </div>
+                <p className="text-xs text-amber-100/80 mt-0.5">
+                  {(() => {
+                    const latest = userRequests.find(r => r.estado === 'PENDIENTE');
+                    return latest
+                      ? `Última: ${latest.nombre} (${latest.email}) — Empresa: ${latest.empresa} (NIT ${latest.nit}). Habilita sus módulos y genera sus credenciales.`
+                      : 'Revisa y habilita los módulos y credenciales solicitados.';
+                  })()}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModalMode('USER_REQUESTS')}
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shrink-0 transition cursor-pointer"
+            >
+              Revisar y Habilitar Módulos / Credenciales
+            </button>
+          </div>
+        )}
+
         {feedback && (
           <div
-            className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${
-              feedback.type === 'success'
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                : feedback.type === 'error'
+            className={`p-4 rounded-2xl border flex items-center justify-between gap-3 ${feedback.type === 'success'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+              : feedback.type === 'error'
                 ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
                 : 'bg-sky-500/15 border-sky-500/40 text-sky-200'
-            }`}
+              }`}
           >
             <div className="flex items-center gap-2.5 text-sm font-semibold">
               {feedback.type === 'success' ? (
@@ -1499,13 +1759,12 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
 
                         <td className="py-4 px-4 align-top">
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-black text-xs ${
-                              comp.calculatedSstStandards === 7
-                                ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-                                : comp.calculatedSstStandards === 21
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-black text-xs ${comp.calculatedSstStandards === 7
+                              ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                              : comp.calculatedSstStandards === 21
                                 ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                                 : 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                            }`}
+                              }`}
                           >
                             <Sparkles className="w-3 h-3" />
                             {comp.calculatedSstStandards} Estándares
@@ -1598,21 +1857,30 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                             <button
                               onClick={() => {
                                 const allSidebar = ['mi-gestion', 'trabajadores', 'riesgos', 'inspecciones', 'reportes', 'acpm', 'documentos', 'activos', 'capacitacion', 'indicadores', 'configuracion'];
+                                const allSstTools = SST_PROCESSES_CATALOG.flatMap(p => p.tools.map(t => t.id));
                                 const compSys = comp.activeModules?.length ? comp.activeModules : ['SST'];
                                 const compSide = Array.isArray(comp.allowedSidebarModules) ? comp.allowedSidebarModules : allSidebar;
+                                const compTools = Array.isArray(comp.allowedSstTools) ? comp.allowedSstTools : allSstTools;
                                 setSelectedCompany(comp);
                                 setEditSystems(compSys);
                                 setEditSidebar(compSide);
+                                setEditSstTools(compTools);
                                 const firstUsr = comp.usuariosEmpresa?.[0];
                                 setSelectedUserForModules(firstUsr?.usuario || comp.usuario || '');
                                 if (firstUsr?.modulosPermitidos?.mode === 'CUSTOM') {
                                   setUserPermMode('CUSTOM');
                                   setUserSystems(firstUsr.modulosPermitidos.systems || compSys);
                                   setUserSidebar(firstUsr.modulosPermitidos.sidebar || compSide);
+                                  setUserSstTools(
+                                    Array.isArray(firstUsr.modulosPermitidos.sstTools)
+                                      ? firstUsr.modulosPermitidos.sstTools
+                                      : compTools
+                                  );
                                 } else {
                                   setUserPermMode('INHERIT');
                                   setUserSystems(compSys);
                                   setUserSidebar(compSide);
+                                  setUserSstTools(compTools);
                                 }
                                 setModalMode('MODULES');
                               }}
@@ -1799,8 +2067,20 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           { id: 'indicadores', label: 'Indicadores' },
           { id: 'configuracion', label: 'Configuración' }
         ];
+        const allSstToolIds = SST_PROCESSES_CATALOG.flatMap(p => p.tools.map(t => t.id));
         const toggleItem = (list: string[], id: string) =>
           list.includes(id) ? list.filter(x => x !== id) : [...list, id];
+        const toggleProcessTools = (
+          list: string[],
+          procTools: string[],
+          selectAll: boolean
+        ) => {
+          if (selectAll) {
+            return Array.from(new Set([...list, ...procTools]));
+          }
+          const procSet = new Set(procTools);
+          return list.filter(id => !procSet.has(id));
+        };
 
         const handleSaveModules = async () => {
           setSavingModules(true);
@@ -1818,11 +2098,17 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                   nit: selectedCompany.nit,
                   activeModules: editSystems,
                   allowedSidebarModules: editSidebar.length === sidebarOptions.length ? null : editSidebar,
+                  allowedSstTools: editSstTools.length === allSstToolIds.length ? null : editSstTools,
                   usuarioTarget: selectedUserForModules || selectedCompany.usuario,
                   userModulosPermitidos:
                     userPermMode === 'CUSTOM'
-                      ? { mode: 'CUSTOM', systems: userSystems, sidebar: userSidebar }
-                      : { mode: 'INHERIT', systems: [], sidebar: [] }
+                      ? {
+                        mode: 'CUSTOM',
+                        systems: userSystems,
+                        sidebar: userSidebar,
+                        sstTools: userSstTools.length === allSstToolIds.length ? null : userSstTools
+                      }
+                      : { mode: 'INHERIT', systems: [], sidebar: [], sstTools: null }
                 })
               }
             );
@@ -1886,11 +2172,10 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                           key={sys.id}
                           type="button"
                           onClick={() => setEditSystems(prev => toggleItem(prev, sys.id))}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            active
-                              ? 'bg-teal-600/30 border-teal-500 text-teal-200'
-                              : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                          }`}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${active
+                            ? 'bg-teal-600/30 border-teal-500 text-teal-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                            }`}
                         >
                           {active ? '✓ ' : ''}{sys.label}
                         </button>
@@ -1909,14 +2194,82 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                           key={mod.id}
                           type="button"
                           onClick={() => setEditSidebar(prev => toggleItem(prev, mod.id))}
-                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-left transition cursor-pointer ${
-                            active
-                              ? 'bg-emerald-600/20 border-emerald-500/60 text-emerald-200'
-                              : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-slate-300'
-                          }`}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-left transition cursor-pointer ${active
+                            ? 'bg-emerald-600/20 border-emerald-500/60 text-emerald-200'
+                            : 'bg-slate-900 border-slate-800 text-slate-500 hover:text-slate-300'
+                            }`}
                         >
                           {active ? '✓ ' : '✕ '}{mod.label}
                         </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Submódulos SG-SST por Proceso */}
+                <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-300">
+                      Submódulos SG-SST por Pestaña ({editSstTools.length}/{allSstToolIds.length} autorizados):
+                    </span>
+                    <div className="flex items-center gap-2 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setEditSstTools(allSstToolIds)}
+                        className="text-teal-400 hover:text-teal-300 font-bold cursor-pointer"
+                      >
+                        Todos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditSstTools([])}
+                        className="text-rose-400 hover:text-rose-300 font-bold cursor-pointer"
+                      >
+                        Ninguno
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {SST_PROCESSES_CATALOG.map(proc => {
+                      const procToolIds = proc.tools.map(t => t.id);
+                      const enabledCount = procToolIds.filter(id => editSstTools.includes(id)).length;
+                      const allProcEnabled = enabledCount === procToolIds.length;
+                      return (
+                        <div key={proc.id} className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold text-white">
+                              {proc.title} ({enabledCount}/{procToolIds.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditSstTools(prev => toggleProcessTools(prev, procToolIds, !allProcEnabled))
+                              }
+                              className="text-[10px] font-bold text-teal-400 hover:text-teal-300 cursor-pointer"
+                            >
+                              {allProcEnabled ? 'Quitar todos' : 'Autorizar todos'}
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {proc.tools.map(tool => {
+                              const active = editSstTools.includes(tool.id);
+                              const cleanName = tool.name.replace(/\s*\([^)]*\)\s*$/, '').trim();
+                              return (
+                                <button
+                                  key={tool.id}
+                                  type="button"
+                                  onClick={() => setEditSstTools(prev => toggleItem(prev, tool.id))}
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border text-left transition cursor-pointer ${active
+                                    ? 'bg-teal-600/20 border-teal-500/60 text-teal-200'
+                                    : 'bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300'
+                                    }`}
+                                >
+                                  {active ? '✓ ' : '✕ '}{cleanName}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
@@ -1942,10 +2295,16 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                           setUserPermMode('CUSTOM');
                           setUserSystems(found.modulosPermitidos.systems || editSystems);
                           setUserSidebar(found.modulosPermitidos.sidebar || editSidebar);
+                          setUserSstTools(
+                            Array.isArray(found.modulosPermitidos.sstTools)
+                              ? found.modulosPermitidos.sstTools
+                              : editSstTools
+                          );
                         } else {
                           setUserPermMode('INHERIT');
                           setUserSystems(editSystems);
                           setUserSidebar(editSidebar);
+                          setUserSstTools(editSstTools);
                         }
                       }}
                       className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -1984,11 +2343,10 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                             key={sys.id}
                             type="button"
                             onClick={() => setUserSystems(prev => toggleItem(prev, sys.id))}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                              active
-                                ? 'bg-sky-600/30 border-sky-500 text-sky-200'
-                                : 'bg-slate-900 border-slate-700 text-slate-400'
-                            }`}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${active
+                              ? 'bg-sky-600/30 border-sky-500 text-sky-200'
+                              : 'bg-slate-900 border-slate-700 text-slate-400'
+                              }`}
                           >
                             {active ? '✓ ' : ''}{sys.label}
                           </button>
@@ -2003,37 +2361,128 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                             key={mod.id}
                             type="button"
                             onClick={() => setUserSidebar(prev => toggleItem(prev, mod.id))}
-                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-left transition cursor-pointer ${
-                              active
-                                ? 'bg-sky-600/20 border-sky-500/60 text-sky-200'
-                                : 'bg-slate-900 border-slate-800 text-slate-500'
-                            }`}
+                            className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-left transition cursor-pointer ${active
+                              ? 'bg-sky-600/20 border-sky-500/60 text-sky-200'
+                              : 'bg-slate-900 border-slate-800 text-slate-500'
+                              }`}
                           >
                             {active ? '✓ ' : '✕ '}{mod.label}
                           </button>
                         );
                       })}
                     </div>
+                    <div className="pt-2 border-t border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-slate-300">
+                          Submódulos SG-SST para este usuario ({userSstTools.length}/{allSstToolIds.length}):
+                        </span>
+                        <div className="flex items-center gap-2 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => setUserSstTools(allSstToolIds)}
+                            className="text-sky-400 hover:text-sky-300 font-bold cursor-pointer"
+                          >
+                            Todos
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setUserSstTools([])}
+                            className="text-rose-400 hover:text-rose-300 font-bold cursor-pointer"
+                          >
+                            Ninguno
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        {SST_PROCESSES_CATALOG.map(proc => {
+                          const procToolIds = proc.tools.map(t => t.id);
+                          const enabledCount = procToolIds.filter(id => userSstTools.includes(id)).length;
+                          const allProcEnabled = enabledCount === procToolIds.length;
+                          return (
+                            <div key={proc.id} className="p-2 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-extrabold text-white">
+                                  {proc.title} ({enabledCount}/{procToolIds.length})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setUserSstTools(prev => toggleProcessTools(prev, procToolIds, !allProcEnabled))
+                                  }
+                                  className="text-[10px] font-bold text-sky-400 hover:text-sky-300 cursor-pointer"
+                                >
+                                  {allProcEnabled ? 'Quitar todos' : 'Autorizar todos'}
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                                {proc.tools.map(tool => {
+                                  const active = userSstTools.includes(tool.id);
+                                  const cleanName = tool.name.replace(/\s*\([^)]*\)\s*$/, '').trim();
+                                  return (
+                                    <button
+                                      key={tool.id}
+                                      type="button"
+                                      onClick={() => setUserSstTools(prev => toggleItem(prev, tool.id))}
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border text-left transition cursor-pointer ${active
+                                        ? 'bg-sky-600/20 border-sky-500/60 text-sky-200'
+                                        : 'bg-slate-950 border-slate-800 text-slate-500 hover:text-slate-300'
+                                        }`}
+                                    >
+                                      {active ? '✓ ' : '✕ '}{cleanName}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setModalMode(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+                  onClick={() => {
+                    setCreatedUserResult(null);
+                    setNewUserForm({
+                      nit: selectedCompany.nit,
+                      empresa: selectedCompany.empresa,
+                      nombre: '',
+                      email: '',
+                      cargo: '',
+                      usuario: '',
+                      clave: '',
+                      systems: editSystems,
+                      sidebar: editSidebar,
+                      sstTools: editSstTools,
+                      solicitudId: ''
+                    });
+                    setModalMode('CREATE_USER');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 border border-sky-500/50 text-sky-200 text-xs font-bold cursor-pointer"
                 >
-                  Cancelar
+                  + Crear Usuario Especial
                 </button>
-                <button
-                  type="button"
-                  disabled={savingModules}
-                  onClick={handleSaveModules}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
-                >
-                  {savingModules ? 'Guardando...' : 'Guardar Módulos y Permisos'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setModalMode(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingModules}
+                    onClick={handleSaveModules}
+                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {savingModules ? 'Guardando...' : 'Guardar Módulos y Permisos'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -2042,9 +2491,9 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
 
       {/* MODAL 2: RECUPERACIÓN SEGURA DE CONTRASEÑA (CUMPLIENDO SEGURIDAD DE LA INFORMACIÓN) */}
       {modalMode === 'PASSWORD' && selectedCompany && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full p-6 space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3 sticky top-0 bg-slate-900 z-10">
               <div>
                 <span className="text-[11px] font-bold uppercase text-sky-400">
                   PROTOCOLO DE SEGURIDAD DE LA INFORMACIÓN
@@ -2052,7 +2501,12 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                 <h3 className="text-base font-black text-white">{selectedCompany.empresa}</h3>
                 <p className="text-xs text-slate-400 font-mono">Usuario: {selectedCompany.usuario}</p>
               </div>
-              <button onClick={() => setModalMode(null)} className="p-2 rounded-xl bg-slate-800 text-slate-400">
+              <button
+                type="button"
+                onClick={() => setModalMode(null)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer shrink-0"
+                title="Cerrar"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -2191,22 +2645,20 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                 <button
                   type="button"
                   onClick={() => setBlockTab('AUTO_PAYMENT')}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    blockTab === 'AUTO_PAYMENT'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${blockTab === 'AUTO_PAYMENT'
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'text-slate-400 hover:text-white'
+                    }`}
                 >
                   ⚡ Automático por Pago (5 días hábiles)
                 </button>
                 <button
                   type="button"
                   onClick={() => setBlockTab('MANUAL')}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    blockTab === 'MANUAL'
-                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold transition cursor-pointer ${blockTab === 'MANUAL'
+                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                    : 'text-slate-400 hover:text-white'
+                    }`}
                 >
                   🔒 Bloqueo Manual Inmediato
                 </button>
@@ -2258,11 +2710,10 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
 
                   {/* Tarjeta de estado calculado */}
                   <div
-                    className={`p-4 rounded-2xl border space-y-2 text-xs ${
-                      previewPlazo.vencido
-                        ? 'bg-rose-950/40 border-rose-500/40 text-rose-200'
-                        : 'bg-slate-950 border-slate-800 text-slate-200'
-                    }`}
+                    className={`p-4 rounded-2xl border space-y-2 text-xs ${previewPlazo.vencido
+                      ? 'bg-rose-950/40 border-rose-500/40 text-rose-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-200'
+                      }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-slate-400">Días hábiles transcurridos sin pago:</span>
@@ -2330,11 +2781,10 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                           key={reason}
                           type="button"
                           onClick={() => setBlockReason(reason)}
-                          className={`text-left px-3 py-2 rounded-xl border text-[11px] transition cursor-pointer ${
-                            blockReason === reason
-                              ? 'bg-amber-500/20 border-amber-500 text-amber-200 font-bold'
-                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                          }`}
+                          className={`text-left px-3 py-2 rounded-xl border text-[11px] transition cursor-pointer ${blockReason === reason
+                            ? 'bg-amber-500/20 border-amber-500 text-amber-200 font-bold'
+                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                            }`}
                         >
                           {reason}
                         </button>
@@ -2606,11 +3056,10 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                     key={m.id}
                     type="button"
                     onClick={() => setWompiForm(prev => ({ ...prev, modo: m.id as any }))}
-                    className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
-                      wompiForm.modo === m.id
-                        ? 'bg-[#00c389]/15 border-[#00c389] text-white'
-                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
-                    }`}
+                    className={`p-3 rounded-2xl border text-left transition cursor-pointer ${wompiForm.modo === m.id
+                      ? 'bg-[#00c389]/15 border-[#00c389] text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
                   >
                     <span className="font-black text-xs block text-white">{m.title}</span>
                     <span className="text-[10px] text-slate-400 block mt-1 leading-snug">{m.desc}</span>
@@ -2706,13 +3155,12 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
                             <td className="py-2 px-3 text-slate-400">{tx.paymentMethod || 'WOMPI'}</td>
                             <td className="py-2 px-3">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  tx.status === 'APPROVED'
-                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                    : tx.status === 'PENDING'
-                                      ? 'bg-amber-500/20 text-amber-300'
-                                      : 'bg-rose-500/20 text-rose-300'
-                                }`}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${tx.status === 'APPROVED'
+                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  : tx.status === 'PENDING'
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : 'bg-rose-500/20 text-rose-300'
+                                  }`}
                               >
                                 {tx.status}
                               </span>
@@ -3045,6 +3493,1185 @@ export function SuperAdminConsole({ onBackToPortal }: { onBackToPortal?: () => v
           </div>
         </div>
       )}
+
+      {/* MODAL: SOLICITUDES DE USUARIOS ESPECIALES */}
+      {modalMode === 'USER_REQUESTS' && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-3xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <span className="text-[11px] font-bold uppercase text-sky-400">GESTIÓN DE ACCESOS</span>
+                <h3 className="text-base font-black text-white">
+                  Solicitudes de Usuarios con Permisos Especiales
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalMode(null)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {loadingUserRequests ? (
+              <p className="text-xs text-slate-400 py-8 text-center">Cargando solicitudes...</p>
+            ) : userRequests.length === 0 ? (
+              <p className="text-xs text-slate-400 py-8 text-center">
+                No hay solicitudes de usuarios especiales registradas aún.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {userRequests.map(req => (
+                  <div
+                    key={req.id}
+                    className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-black text-white">{req.nombre}</span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${req.estado === 'APROBADA'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : req.estado === 'RECHAZADA'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                        >
+                          {req.estado}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Empresa: <strong className="text-slate-200">{req.empresa}</strong> (NIT {req.nit}) • {req.email} • {req.cargo}
+                      </div>
+                      {req.motivo && (
+                        <div className="text-[11px] text-slate-400">Motivo: {req.motivo}</div>
+                      )}
+                      {req.usuarioCreado && (
+                        <div className="text-[11px] text-emerald-400 font-mono">
+                          Usuario creado: {req.usuarioCreado}
+                        </div>
+                      )}
+                    </div>
+
+                    {req.estado === 'PENDIENTE' && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreatedUserResult(null);
+                            setNewUserForm({
+                              nit: req.nit || '',
+                              empresa: req.empresa || '',
+                              nombre: req.nombre || '',
+                              email: req.email || '',
+                              cargo: req.cargo || 'Usuario Operativo',
+                              usuario: '',
+                              clave: '',
+                              systems: req.permisosSolicitados?.systems || ['SST'],
+                              sidebar: req.permisosSolicitados?.sidebar || [],
+                              sstTools: Array.isArray(req.permisosSolicitados?.sstTools)
+                                ? req.permisosSolicitados.sstTools
+                                : SST_PROCESSES_CATALOG.flatMap(p => p.tools.map(t => t.id)),
+                              solicitudId: req.id
+                            });
+                            setModalMode('CREATE_USER');
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Crear Usuario
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch(
+                              `/api/admin-master.php?accion=rechazar_solicitud_usuario&adminToken=${encodeURIComponent(adminToken || '')}`,
+                              {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  Authorization: `Bearer ${adminToken || ''}`,
+                                  'X-Admin-Token': adminToken || ''
+                                },
+                                body: JSON.stringify({ solicitudId: req.id })
+                              }
+                            );
+                            if (res.ok) {
+                              setUserRequests(prev =>
+                                prev.map(r => (r.id === req.id ? { ...r, estado: 'RECHAZADA' } : r))
+                              );
+                              showToast('info', 'Solicitud rechazada.');
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 text-[11px] font-bold cursor-pointer"
+                        >
+                          Rechazar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREAR USUARIO ESPECIAL PARA UNA EMPRESA */}
+      {modalMode === 'CREATE_USER' && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <span className="text-[11px] font-bold uppercase text-emerald-400">CREAR USUARIO ESPECIAL</span>
+                <h3 className="text-base font-black text-white">
+                  {newUserForm.empresa} (NIT {newUserForm.nit})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalMode(null)}
+                className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {createdUserResult ? (
+              <div className="p-4 rounded-2xl bg-emerald-950/60 border border-emerald-700/60 space-y-2 text-xs">
+                <div className="font-black text-emerald-300">Usuario creado exitosamente</div>
+                <div className="text-slate-200">
+                  Usuario: <strong className="font-mono text-white">{createdUserResult.usuario}</strong>
+                </div>
+                <div className="text-slate-200">
+                  Correo: <strong className="font-mono text-white">{createdUserResult.email}</strong>
+                </div>
+                <div className="text-slate-200">
+                  Contraseña temporal: <strong className="font-mono text-amber-300">{createdUserResult.claveTemporal}</strong>
+                </div>
+                <p className="text-[11px] text-slate-400 pt-1">
+                  Si la empresa presenta mora o bloqueo administrativo, este usuario también quedará bloqueado automáticamente.
+                </p>
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setModalMode(null)}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                onSubmit={async e => {
+                  e.preventDefault();
+                  setCreatingCompanyUser(true);
+                  try {
+                    const allToolIds = SST_PROCESSES_CATALOG.flatMap(p => p.tools.map(t => t.id));
+                    const res = await fetch(
+                      `/api/admin-master.php?accion=crear_usuario_empresa&adminToken=${encodeURIComponent(adminToken || '')}`,
+                      {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${adminToken || ''}`,
+                          'X-Admin-Token': adminToken || ''
+                        },
+                        body: JSON.stringify({
+                          ...newUserForm,
+                          modulosPermitidos: {
+                            mode: 'CUSTOM',
+                            systems: newUserForm.systems,
+                            sidebar: newUserForm.sidebar,
+                            sstTools:
+                              newUserForm.sstTools.length === allToolIds.length ? null : newUserForm.sstTools
+                          }
+                        })
+                      }
+                    );
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                      setCreatedUserResult({
+                        usuario: data.usuario,
+                        email: data.email,
+                        claveTemporal: data.claveTemporal
+                      });
+                      showToast('success', data.mensaje);
+                      fetchCompanies();
+                    } else {
+                      showToast('error', data.error || 'No se pudo crear el usuario.');
+                    }
+                  } catch {
+                    showToast('error', 'Error de conexión.');
+                  } finally {
+                    setCreatingCompanyUser(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-400 mb-1">Nombre completo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newUserForm.nombre}
+                      onChange={e => setNewUserForm(p => ({ ...p, nombre: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-400 mb-1">Correo electrónico *</label>
+                    <input
+                      type="email"
+                      required
+                      value={newUserForm.email}
+                      onChange={e => setNewUserForm(p => ({ ...p, email: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-400 mb-1">Cargo</label>
+                    <input
+                      type="text"
+                      value={newUserForm.cargo}
+                      onChange={e => setNewUserForm(p => ({ ...p, cargo: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-400 mb-1">
+                      Contraseña temporal (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Se genera automática si se deja vacío"
+                      value={newUserForm.clave}
+                      onChange={e => setNewUserForm(p => ({ ...p, clave: e.target.value }))}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  <div className="text-[11px] font-bold text-slate-300">
+                    Submódulos SG-SST autorizados ({newUserForm.sstTools.length}):
+                  </div>
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                    {SST_PROCESSES_CATALOG.map(proc => (
+                      <div key={proc.id} className="p-2 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                        <div className="text-[10px] font-extrabold text-white">{proc.title}</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                          {proc.tools.map(tool => {
+                            const active = newUserForm.sstTools.includes(tool.id);
+                            const cleanName = tool.name.replace(/\s*\([^)]*\)\s*$/, '').trim();
+                            return (
+                              <button
+                                key={tool.id}
+                                type="button"
+                                onClick={() =>
+                                  setNewUserForm(p => ({
+                                    ...p,
+                                    sstTools: p.sstTools.includes(tool.id)
+                                      ? p.sstTools.filter(x => x !== tool.id)
+                                      : [...p.sstTools, tool.id]
+                                  }))
+                                }
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border text-left cursor-pointer ${active
+                                  ? 'bg-emerald-600/20 border-emerald-500/60 text-emerald-200'
+                                  : 'bg-slate-900 border-slate-800 text-slate-500'
+                                  }`}
+                              >
+                                {active ? '✓ ' : '✕ '}{cleanName}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setModalMode(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingCompanyUser}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {creatingCompanyUser ? 'Creando...' : 'Crear Usuario'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CREAR NUEVA CUENTA DE EMPRESA Y ENVIAR CREDENCIALES POR CORREO CORPORATIVO */}
+      {modalMode === 'CREATE_COMPANY' && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-white">Crear Cuenta de Empresa</h3>
+                  <p className="text-xs text-slate-400">
+                    Crea la cuenta y envía automáticamente las credenciales desde el correo corporativo AGAE.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setModalMode(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setCreatingCompany(true);
+                try {
+                  const res = await fetch(
+                    `/api/admin-master.php?accion=crear_cuenta_empresa&adminToken=${encodeURIComponent(adminToken || '')}`,
+                    {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${adminToken || ''}`,
+                        'X-Admin-Token': adminToken || ''
+                      },
+                      body: JSON.stringify(newCompanyForm)
+                    }
+                  );
+                  const data = await res.json();
+                  if (res.ok && data.ok) {
+                    const mailFailed = newCompanyForm.enviarCorreo && !data.correoEnviado;
+                    setFeedback({
+                      type: mailFailed ? 'error' : 'success',
+                      message: data.mensaje || `Cuenta ${data.usuario} creada exitosamente.`
+                    });
+                    setModalMode(null);
+                    fetchCompanies();
+                  } else {
+                    setFeedback({
+                      type: 'error',
+                      message: data?.error || 'No se pudo crear la cuenta de empresa.'
+                    });
+                  }
+                } catch {
+                  setFeedback({
+                    type: 'error',
+                    message: 'Error de red al crear la cuenta.'
+                  });
+                } finally {
+                  setCreatingCompany(false);
+                }
+              }}
+              className="p-6 overflow-y-auto space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Razón Social / Empresa *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newCompanyForm.empresa}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, empresa: e.target.value }))}
+                    placeholder="Ej: Constructora Alfa S.A.S."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">NIT (sin dígito o con guion) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newCompanyForm.nit}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, nit: e.target.value }))}
+                    placeholder="Ej: 901234567"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Nombre del Responsable / Titular *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newCompanyForm.nombre}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, nombre: e.target.value }))}
+                    placeholder="Ej: María Pérez"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Correo para enviar credenciales *</label>
+                  <input
+                    type="email"
+                    required
+                    value={newCompanyForm.email}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, email: e.target.value }))}
+                    placeholder="correo@empresa.com"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Código CIIU</label>
+                  <input
+                    type="text"
+                    list="agae-ciiu-admin-list"
+                    value={newCompanyForm.ciiu}
+                    onChange={e => {
+                      const val = e.target.value;
+                      const codeOnly = val.split('-')[0].trim();
+                      const match = OFFICIAL_CIIU_CATALOG.find(item => item.code === codeOnly);
+                      setNewCompanyForm(prev => ({
+                        ...prev,
+                        ciiu: match ? `${match.code} - ${match.description}` : val,
+                        actividadEconomica: match ? match.description : prev.actividadEconomica,
+                        riskLevel: match ? match.defaultRisk : prev.riskLevel
+                      }));
+                    }}
+                    placeholder="Ej: 4111 o buscar..."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                  <datalist id="agae-ciiu-admin-list">
+                    {OFFICIAL_CIIU_CATALOG.map(item => (
+                      <option key={item.code} value={`${item.code} - ${item.description}`} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Actividad Económica Principal</label>
+                  <input
+                    type="text"
+                    value={newCompanyForm.actividadEconomica}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, actividadEconomica: e.target.value }))}
+                    placeholder="Se autocompleta al seleccionar CIIU o escríbela aquí"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Cargo</label>
+                  <input
+                    type="text"
+                    value={newCompanyForm.cargo}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, cargo: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Trabajadores</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={newCompanyForm.workers}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, workers: Math.max(1, Number(e.target.value) || 1) }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Riesgo ARL (1 a 5)</label>
+                  <select
+                    value={newCompanyForm.riskLevel}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, riskLevel: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  >
+                    <option value={1}>Clase I</option>
+                    <option value={2}>Clase II</option>
+                    <option value={3}>Clase III</option>
+                    <option value={4}>Clase IV</option>
+                    <option value={5}>Clase V</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Teléfono (opcional)</label>
+                  <input
+                    type="text"
+                    value={newCompanyForm.telefono}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, telefono: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Ciudad (opcional)</label>
+                  <input
+                    type="text"
+                    value={newCompanyForm.ciudad}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, ciudad: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-300 block mb-1">Clave temporal (auto si vacía)</label>
+                  <input
+                    type="text"
+                    value={newCompanyForm.clave}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, clave: e.target.value }))}
+                    placeholder="Automática segura"
+                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[11px] font-bold text-slate-300 block">Módulos Autorizados</label>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'SST', label: 'SG-SST' },
+                    { id: 'AMBIENTAL', label: 'Ambiental' },
+                    { id: 'PESV', label: 'PESV' },
+                    { id: 'ISO_9001', label: 'ISO 9001' },
+                    { id: 'ISO_14001', label: 'ISO 14001' },
+                    { id: 'ISO_45001', label: 'ISO 45001' },
+                    { id: 'HUELLA_CARBONO', label: 'Huella Carbono' },
+                    { id: 'TRANSVERSAL', label: 'Transversal' }
+                  ].map(mod => {
+                    const active = newCompanyForm.activeModules.includes(mod.id);
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        onClick={() =>
+                          setNewCompanyForm(prev => ({
+                            ...prev,
+                            activeModules: active
+                              ? prev.activeModules.filter(m => m !== mod.id)
+                              : [...prev.activeModules, mod.id]
+                          }))
+                        }
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${active
+                          ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
+                          : 'bg-slate-950 border-slate-700 text-slate-400'
+                          }`}
+                      >
+                        {active ? '✓ ' : ''}{mod.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 space-y-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-200 block mb-1">
+                    Mensaje personalizado en el correo (opcional — demos, promociones o bienvenida)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={newCompanyForm.mensajePersonalizado}
+                    onChange={e => setNewCompanyForm(prev => ({ ...prev, mensajePersonalizado: e.target.value }))}
+                    placeholder="Ej: ¡Bienvenido a nuestra demo exclusiva! Aprovecha el 10% de descuento en tu plan anual..."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs leading-relaxed"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-[11px] font-bold text-slate-200 block">
+                    Imagen o banner para el correo (opcional — demos / promos)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="px-3 py-1.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async e => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingPromoImage(true);
+                          try {
+                            const compressed = await compressImageFile(file, 1200, 0.85);
+                            const res = await fetch(
+                              `/api/admin-master.php?accion=subir_imagen_correo&adminToken=${encodeURIComponent(adminToken || '')}`,
+                              {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  Authorization: `Bearer ${adminToken || ''}`,
+                                  'X-Admin-Token': adminToken || ''
+                                },
+                                body: JSON.stringify({ dataUrl: compressed, fileName: file.name })
+                              }
+                            );
+                            const data = await res.json();
+                            if (res.ok && data.ok && data.url) {
+                              setNewCompanyForm(prev => ({ ...prev, imagenUrl: data.url }));
+                            } else {
+                              setFeedback({ type: 'error', message: data?.error || 'No se pudo subir la imagen.' });
+                            }
+                          } catch {
+                            setFeedback({ type: 'error', message: 'Error al procesar o subir la imagen.' });
+                          } finally {
+                            setUploadingPromoImage(false);
+                          }
+                        }}
+                      />
+                      {uploadingPromoImage ? 'Subiendo imagen...' : 'Cargar Imagen'}
+                    </label>
+                    <input
+                      type="text"
+                      value={newCompanyForm.imagenUrl}
+                      onChange={e => setNewCompanyForm(prev => ({ ...prev, imagenUrl: e.target.value }))}
+                      placeholder="O pega la URL de la imagen..."
+                      className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs"
+                    />
+                    {newCompanyForm.imagenUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewCompanyForm(prev => ({ ...prev, imagenUrl: '' }))}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold hover:text-white cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                  {newCompanyForm.imagenUrl && (
+                    <div className="pt-1">
+                      <img
+                        src={newCompanyForm.imagenUrl}
+                        alt="Vista previa correo"
+                        className="max-h-36 rounded-lg border border-slate-700 object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/30 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCompanyForm.enviarCorreo}
+                  onChange={e => setNewCompanyForm(prev => ({ ...prev, enviarCorreo: e.target.checked }))}
+                  className="rounded border-slate-600 text-emerald-500"
+                />
+                <span className="text-xs font-bold text-emerald-200">
+                  Enviar usuario y contraseña al correo ingresado desde el correo corporativo AGAE
+                </span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setModalMode(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingCompany}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {creatingCompany ? 'Creando y enviando...' : 'Crear Cuenta y Enviar Credenciales'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: CONFIGURAR PRECIOS DEL SOFTWARE */}
+      {modalMode === 'PRICING_CONFIG' && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-3xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300">
+                  <DollarSign className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-white">Precios de Planes del Software</h3>
+                  <p className="text-xs text-slate-400">
+                    Actualiza las tarifas mensuales y anuales (en COP). Se reflejan en el portal web, cotizador y Wompi.
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setModalMode(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingPricing(true);
+                try {
+                  const res = await fetch('/api/precios-admin.php', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${adminToken || ''}`,
+                      'X-Admin-Token': adminToken || ''
+                    },
+                    body: JSON.stringify({ precios: pricingDraft })
+                  });
+                  const data = await res.json();
+                  if (res.ok && data.ok) {
+                    setPricingDraft(data.precios);
+                    setFeedback({
+                      type: 'success',
+                      message: 'Precios del software actualizados correctamente en producción.'
+                    });
+                    setModalMode(null);
+                  } else {
+                    setFeedback({
+                      type: 'error',
+                      message: data?.error || 'No se pudieron guardar los precios.'
+                    });
+                  }
+                } catch {
+                  setFeedback({
+                    type: 'error',
+                    message: 'Error de red al guardar los precios.'
+                  });
+                } finally {
+                  setSavingPricing(false);
+                }
+              }}
+              className="p-6 overflow-y-auto space-y-5"
+            >
+              {loadingPricing ? (
+                <p className="text-xs text-slate-400 text-center py-8">Cargando precios actuales...</p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <div className="text-xs text-slate-300">
+                      <span className="font-bold text-white">Descuento Pago Anual (%):</span>{' '}
+                      <span className="text-slate-400">Al cambiar el valor mensual se recalcula automáticamente el anual.</span>
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      value={pricingDraft.annualDiscountPercent}
+                      onChange={e => {
+                        const pct = Math.max(0, Math.min(50, Number(e.target.value) || 0));
+                        const factor = 12 * (1 - pct / 100);
+                        setPricingDraft(prev => ({
+                          ...prev,
+                          annualDiscountPercent: pct,
+                          microAnual: Math.round(prev.microMensual * factor),
+                          pymeAnual: Math.round(prev.pymeMensual * factor),
+                          empresarialAnual: Math.round(prev.empresarialMensual * factor),
+                          integralMicroAnual: Math.round(prev.integralMicroMensual * factor),
+                          integralPymeAnual: Math.round(prev.integralPymeMensual * factor)
+                        }));
+                      }}
+                      className="w-24 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold text-right"
+                    />
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-emerald-400">
+                      Planes Solo Software AGAE SST
+                    </h4>
+                    <div className="grid grid-cols-1 gap-3">
+                      {(
+                        [
+                          {
+                            label: 'Micro (7 Estándares · Hasta 10 trabajadores)',
+                            mKey: 'microMensual',
+                            aKey: 'microAnual'
+                          },
+                          {
+                            label: 'Pyme (21 Estándares · 11 a 50 trabajadores)',
+                            mKey: 'pymeMensual',
+                            aKey: 'pymeAnual'
+                          },
+                          {
+                            label: 'Empresarial (60 Estándares · Hasta 100 trab. / Riesgo IV-V)',
+                            mKey: 'empresarialMensual',
+                            aKey: 'empresarialAnual'
+                          }
+                        ] as const
+                      ).map(row => {
+                        const factor = 12 * (1 - (pricingDraft.annualDiscountPercent || 10) / 100);
+                        return (
+                          <div
+                            key={row.mKey}
+                            className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+                          >
+                            <div className="sm:col-span-1">
+                              <p className="text-xs font-black text-white">{row.label}</p>
+                              <p className="text-[11px] text-emerald-400 font-mono mt-1">
+                                {formatCopDot(pricingDraft[row.mKey])} / mes • {formatCopDot(pricingDraft[row.aKey])} / año
+                              </p>
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-slate-400 font-bold block mb-1">Mensual (COP)</label>
+                              <input
+                                type="number"
+                                min={1000}
+                                step={100}
+                                value={pricingDraft[row.mKey]}
+                                onChange={e => {
+                                  const val = Math.max(0, Number(e.target.value) || 0);
+                                  setPricingDraft(prev => ({
+                                    ...prev,
+                                    [row.mKey]: val,
+                                    [row.aKey]: Math.round(val * factor)
+                                  }));
+                                }}
+                                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-slate-400 font-bold block mb-1">
+                                Anual ({pricingDraft.annualDiscountPercent}% dto)
+                              </label>
+                              <input
+                                type="number"
+                                min={1000}
+                                step={100}
+                                value={pricingDraft[row.aKey]}
+                                onChange={e => {
+                                  const val = Math.max(0, Number(e.target.value) || 0);
+                                  setPricingDraft(prev => ({
+                                    ...prev,
+                                    [row.aKey]: val
+                                  }));
+                                }}
+                                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                        <div className="sm:col-span-2">
+                          <p className="text-xs font-black text-white">Gran Empresa (&gt; 200 trabajadores · Cotizador)</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            Tarifa base por módulo para empresas de más de 200 trabajadores: {formatCopDot(pricingDraft.granEmpresaMensual)} / mes
+                          </p>
+                        </div>
+                        <div>
+                          <label className="text-[11px] text-slate-400 font-bold block mb-1">Mensual (COP)</label>
+                          <input
+                            type="number"
+                            min={1000}
+                            step={100}
+                            value={pricingDraft.granEmpresaMensual}
+                            onChange={e =>
+                              setPricingDraft(prev => ({
+                                ...prev,
+                                granEmpresaMensual: Math.max(0, Number(e.target.value) || 0)
+                              }))
+                            }
+                            className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-sky-400">
+                      Planes Software + Tercerización (Landing)
+                    </h4>
+                    <div className="grid grid-cols-1 gap-3">
+                      {(
+                        [
+                          {
+                            label: 'Integral Micro (1 a 10 trabajadores)',
+                            mKey: 'integralMicroMensual',
+                            aKey: 'integralMicroAnual'
+                          },
+                          {
+                            label: 'Integral Pyme (11 a 25 trabajadores)',
+                            mKey: 'integralPymeMensual',
+                            aKey: 'integralPymeAnual'
+                          }
+                        ] as const
+                      ).map(row => {
+                        const factor = 12 * (1 - (pricingDraft.annualDiscountPercent || 10) / 100);
+                        return (
+                          <div
+                            key={row.mKey}
+                            className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+                          >
+                            <div>
+                              <p className="text-xs font-black text-white">{row.label}</p>
+                              <p className="text-[11px] text-sky-400 font-mono mt-1">
+                                {formatCopDot(pricingDraft[row.mKey])} / mes • {formatCopDot(pricingDraft[row.aKey])} / año
+                              </p>
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-slate-400 font-bold block mb-1">Mensual (COP)</label>
+                              <input
+                                type="number"
+                                min={1000}
+                                step={100}
+                                value={pricingDraft[row.mKey]}
+                                onChange={e => {
+                                  const val = Math.max(0, Number(e.target.value) || 0);
+                                  setPricingDraft(prev => ({
+                                    ...prev,
+                                    [row.mKey]: val,
+                                    [row.aKey]: Math.round(val * factor)
+                                  }));
+                                }}
+                                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[11px] text-slate-400 font-bold block mb-1">
+                                Anual ({pricingDraft.annualDiscountPercent}% dto)
+                              </label>
+                              <input
+                                type="number"
+                                min={1000}
+                                step={100}
+                                value={pricingDraft[row.aKey]}
+                                onChange={e =>
+                                  setPricingDraft(prev => ({
+                                    ...prev,
+                                    [row.aKey]: Math.max(0, Number(e.target.value) || 0)
+                                  }))
+                                }
+                                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs font-mono font-bold"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setModalMode(null)}
+                      className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingPricing}
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {savingPricing ? 'Guardando...' : 'Guardar Precios'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: AULA VIRTUAL GLOBAL AGAE (CURSOS PARA TODAS O EMPRESAS ESPECÍFICAS) */}
+      {modalMode === 'AULA_VIRTUAL' && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-white">Aula Virtual Global AGAE</h3>
+                  <p className="text-xs text-slate-400">
+                    Carga capacitaciones una sola vez para todas las empresas o asígnalas a empresas específicas.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setEditingAdminCourse(null);
+                    setIsAdminCourseFormOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Cargar Nueva Capacitación
+                </button>
+                <button
+                  onClick={() => setModalMode(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              {loadingAdminCourses ? (
+                <p className="text-xs text-slate-400 text-center py-8">Cargando catálogo del Aula Virtual Global...</p>
+              ) : adminCourses.length === 0 ? (
+                <div className="text-center py-10 border border-dashed border-slate-700 rounded-2xl bg-slate-950/40 space-y-3">
+                  <GraduationCap className="w-10 h-10 text-indigo-400 mx-auto opacity-80" />
+                  <div>
+                    <p className="text-sm font-bold text-slate-200">Aún no hay capacitaciones globales cargadas</p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Crea una capacitación aquí y se reflejará automáticamente en el Aula Virtual de todas las empresas o de las que selecciones.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setEditingAdminCourse(null);
+                      setIsAdminCourseFormOpen(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Crear Primera Capacitación Global
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {adminCourses.map(course => {
+                    const targetNits = Array.isArray(course.targetNits) ? course.targetNits : [];
+                    const isAll = (course.targetType || 'ALL') === 'ALL';
+                    return (
+                      <div
+                        key={course.id}
+                        className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="text-[10px] font-mono text-indigo-400 font-bold block">
+                                {course.code} • {course.durationMinutes} min • {course.questions?.length || 0} preg.
+                              </span>
+                              <h4 className="text-sm font-black text-white mt-0.5">{course.title}</h4>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${isAll
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                }`}
+                            >
+                              {isAll ? 'Todas las empresas' : `${targetNits.length} empresa(s)`}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-400 line-clamp-2">{course.description}</p>
+                          {!isAll && targetNits.length > 0 && (
+                            <p className="text-[11px] text-slate-400 font-mono">
+                              NITs: {targetNits.join(', ')}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                          <button
+                            onClick={() => {
+                              setEditingAdminCourse(course);
+                              setIsAdminCourseFormOpen(true);
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            Editar / Asignar
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (!confirm(`¿Eliminar la capacitación "${course.title}" del Aula Virtual Global?`)) return;
+                              try {
+                                const res = await fetch('/api/aula-admin.php?accion=eliminar', {
+                                  method: 'POST',
+                                  headers: {
+                                    'Content-Type': 'application/json',
+                                    Authorization: `Bearer ${adminToken || ''}`,
+                                    'X-Admin-Token': adminToken || ''
+                                  },
+                                  body: JSON.stringify({ id: course.id })
+                                });
+                                const data = await res.json();
+                                if (res.ok && data.ok) {
+                                  setAdminCourses(Array.isArray(data.cursos) ? data.cursos : []);
+                                }
+                              } catch { }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Eliminar
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <NewVirtualCourseModal
+        isOpen={isAdminCourseFormOpen}
+        onClose={() => {
+          setIsAdminCourseFormOpen(false);
+          setEditingAdminCourse(null);
+        }}
+        onSave={() => { }}
+        initialCourse={editingAdminCourse}
+        adminTargetConfig={{
+          companies: companies.map(a => ({ nit: a.nit, empresa: a.empresa })),
+          initialTargetType: editingAdminCourse?.targetType || 'ALL',
+          initialTargetNits: editingAdminCourse?.targetNits || [],
+          onSaveAdmin: async (courseData, targetType, targetNits) => {
+            try {
+              const res = await fetch('/api/aula-admin.php?accion=guardar', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${adminToken || ''}`,
+                  'X-Admin-Token': adminToken || ''
+                },
+                body: JSON.stringify({
+                  curso: {
+                    ...courseData,
+                    targetType,
+                    targetNits
+                  }
+                })
+              });
+              const data = await res.json();
+              if (res.ok && data.ok) {
+                setAdminCourses(Array.isArray(data.cursos) ? data.cursos : []);
+              } else {
+                alert(data?.error || 'No se pudo guardar la capacitación global.');
+              }
+            } catch {
+              alert('Error de red al guardar la capacitación global.');
+            }
+          }
+        }}
+      />
     </div>
   );
 }

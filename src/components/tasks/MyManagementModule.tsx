@@ -37,8 +37,15 @@ import {
   X,
   GraduationCap,
   HardHat,
-  RotateCcw
+  RotateCcw,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
+import {
+  playGentleReminderChime,
+  isReminderSoundEnabled,
+  setReminderSoundEnabled
+} from '@/lib/reminder-sound';
 import {
   UserAgendaEvent,
   UserAgendaEventType,
@@ -108,6 +115,7 @@ const WEEKDAY_SHORT = ['Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sa', 'Do'];
 
 export const MyManagementModule: React.FC = () => {
   const {
+    organization,
     tasks,
     annualWorkPlanDocument,
     copasstState,
@@ -132,7 +140,7 @@ export const MyManagementModule: React.FC = () => {
   // 1. Calendar View Mode: 'MONTH' | 'WEEK' | 'AGENDA'
   const [viewMode, setViewMode] = useState<'MONTH' | 'WEEK' | 'AGENDA'>('MONTH');
 
-  // 2. Active date context (defaults to real current date in clean env, or March 2026 in demo simulation)
+  // 2. Active date context (always defaults to real current date unless explicitly navigated)
   const [currentDate, setCurrentDate] = useState<Date>(() => {
     if (typeof window !== 'undefined') {
       const targetDateStr = sessionStorage.getItem('agae_target_calendar_date');
@@ -140,11 +148,8 @@ export const MyManagementModule: React.FC = () => {
         const [y, m, d] = targetDateStr.split('-').map(Number);
         return new Date(y, m - 1, d);
       }
-      if (localStorage.getItem('agae_is_clean_client_env') !== 'false') {
-        return new Date();
-      }
     }
-    return isCleanClientEnvironment ? new Date() : new Date(2026, 2, 12);
+    return new Date();
   });
 
   // Selected date filter (single day focus)
@@ -183,6 +188,20 @@ export const MyManagementModule: React.FC = () => {
   const [storedInspections, setStoredInspections] = useState<InspectionRecord[]>(() => {
     return getStoredInspectionRecords();
   });
+
+  const [calSoundEnabled, setCalSoundEnabled] = useState<boolean>(() => isReminderSoundEnabled());
+  const prevCalCountRef = React.useRef<number | null>(null);
+
+  useEffect(() => {
+    setUserAgendaEvents(getUserAgendaEvents());
+    setStoredInspections(getStoredInspectionRecords());
+  }, [organization?.nit]);
+
+  useEffect(() => {
+    const handleSoundPref = () => setCalSoundEnabled(isReminderSoundEnabled());
+    window.addEventListener('agae-reminder-sound-pref-changed', handleSoundPref);
+    return () => window.removeEventListener('agae-reminder-sound-pref-changed', handleSoundPref);
+  }, []);
 
   // Listen for storage and custom events
   useEffect(() => {
@@ -380,9 +399,12 @@ export const MyManagementModule: React.FC = () => {
       });
     }
 
-    // C. Actividades del Plan Anual de Trabajo (PAT) con fechas o meses programados
+    // C. Actividades del Plan Anual de Trabajo (PAT) sincronizadas con fechas reales o meses vigentes/futuros
     if (annualWorkPlanDocument?.activities) {
-      const planYear = annualWorkPlanDocument.year || new Date().getFullYear();
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth() + 1;
+      const planYear = annualWorkPlanDocument.year || currentYear;
       annualWorkPlanDocument.activities.forEach((act, idx) => {
         const isMockPat =
           act.primaryResponsible?.includes('Marcela Rincón') ||
@@ -392,6 +414,12 @@ export const MyManagementModule: React.FC = () => {
 
         if (act.monthlyOccurrences && act.monthlyOccurrences.length > 0) {
           act.monthlyOccurrences.forEach(m => {
+            const isPastUnscheduledMonth =
+              !m.scheduledDate &&
+              m.status !== 'CUMPLIDA_VERIFICADA' &&
+              (planYear < currentYear || (planYear === currentYear && m.month < currentMonth));
+            if (isPastUnscheduledMonth) return;
+
             const dateStr =
               m.scheduledDate ||
               (act.startDate && Number(act.startDate.split('-')[1]) === m.month ? act.startDate : `${planYear}-${String(m.month).padStart(2, '0')}-15`);
@@ -754,6 +782,14 @@ export const MyManagementModule: React.FC = () => {
     pesvVehicles,
     isCleanEnv
   ]);
+
+  // Reproducir tono sutil cuando ingresa un nuevo compromiso o actividad al calendario
+  useEffect(() => {
+    if (prevCalCountRef.current !== null && allEvents.length > prevCalCountRef.current) {
+      playGentleReminderChime();
+    }
+    prevCalCountRef.current = allEvents.length;
+  }, [allEvents.length]);
 
   // Filtered events based on category toggle and search
   const filteredEvents = useMemo(() => {
@@ -1124,8 +1160,26 @@ export const MyManagementModule: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Search, View Mode Switcher & + Agendar */}
+        {/* Right: Search, Sound Toggle, View Mode Switcher & + Agendar */}
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !calSoundEnabled;
+              setReminderSoundEnabled(next);
+              setCalSoundEnabled(next);
+              if (next) playGentleReminderChime(true);
+            }}
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              calSoundEnabled
+                ? 'bg-teal-50 border-teal-200 text-teal-800 hover:bg-teal-100'
+                : 'bg-slate-50 border-slate-200 text-slate-400 hover:bg-slate-100'
+            }`}
+            title={calSoundEnabled ? 'Tono de recordatorio activado (clic para silenciar)' : 'Tono silenciado (clic para activar y probar)'}
+          >
+            {calSoundEnabled ? <Volume2 className="w-3.5 h-3.5 text-teal-700" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{calSoundEnabled ? 'Tono' : 'Silencio'}</span>
+          </button>
           {/* Search box */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

@@ -26,6 +26,7 @@ import {
   ArrowRight,
   Zap,
   Volume2,
+  VolumeX,
   Plus,
   Edit2,
   Trash2,
@@ -40,6 +41,12 @@ import {
   extractTimeFromText
 } from '@/lib/user-agenda-storage';
 import { getStoredInspectionRecords } from '@/lib/inspections-storage';
+import { resolveCurrentTenantId } from '@/lib/qr-reports-storage';
+import {
+  playGentleReminderChime,
+  isReminderSoundEnabled,
+  setReminderSoundEnabled
+} from '@/lib/reminder-sound';
 import { InspectionRecord } from '@/types/inspections';
 import { UserAgendaEvent } from '@/types/user-agenda';
 import { GlobalNavigationControl } from '@/components/navigation/GlobalNavigationControl';
@@ -224,10 +231,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
   const [notificationTab, setNotificationTab] = useState<'ALL' | 'TODAY' | 'OVERDUE' | 'UPDATES'>('ALL');
   const [userAgendaEvents, setUserAgendaEvents] = useState<UserAgendaEvent[]>(() => getUserAgendaEvents());
   const [storedInspections, setStoredInspections] = useState<InspectionRecord[]>(() => getStoredInspectionRecords());
-  const [platformUpdatesFeed, setPlatformUpdatesFeed] = useState<Array<{ id: string; message: string; type: string; createdAt: string }>>(() => {
+  const getTenantFeedKey = () => {
+    const tid = resolveCurrentTenantId();
+    return tid && tid !== 'default' ? `agae_platform_updates_feed_v1_${tid}` : 'agae_platform_updates_feed_v1';
+  };
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => isReminderSoundEnabled());
+  const prevNotifCountRef = React.useRef<number | null>(null);
+
+  const [platformUpdatesFeed, setPlatformUpdatesFeed] = useState<Array<{ id: string; message?: string; title?: string; type: string; createdAt?: string; date?: string }>>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const raw = localStorage.getItem('agae_platform_updates_feed_v1');
+        const raw = localStorage.getItem(getTenantFeedKey());
         if (raw) return JSON.parse(raw);
       } catch {}
     }
@@ -243,6 +258,18 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
     }
   }, [organization.sites, selectedSiteName]);
 
+  // Recargar agenda, inspecciones y feed al cambiar de empresa/NIT
+  useEffect(() => {
+    setUserAgendaEvents(getUserAgendaEvents());
+    setStoredInspections(getStoredInspectionRecords());
+    try {
+      const raw = localStorage.getItem(getTenantFeedKey());
+      setPlatformUpdatesFeed(raw ? JSON.parse(raw) : []);
+    } catch {
+      setPlatformUpdatesFeed([]);
+    }
+  }, [organization?.nit]);
+
   useEffect(() => {
     const handleEventsUpdated = () => {
       setUserAgendaEvents(getUserAgendaEvents());
@@ -252,15 +279,19 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
     };
     const handleFeedUpdated = () => {
       try {
-        const raw = localStorage.getItem('agae_platform_updates_feed_v1');
-        if (raw) setPlatformUpdatesFeed(JSON.parse(raw));
+        const raw = localStorage.getItem(getTenantFeedKey());
+        setPlatformUpdatesFeed(raw ? JSON.parse(raw) : []);
       } catch {}
+    };
+    const handleSoundPref = () => {
+      setSoundEnabled(isReminderSoundEnabled());
     };
     window.addEventListener('agae-agenda-events-updated', handleEventsUpdated);
     window.addEventListener('agae-inspections-updated', handleInspectionsUpdated);
     window.addEventListener('agae-inspection-updated', handleInspectionsUpdated);
     window.addEventListener('agae-inspection-completed', handleInspectionsUpdated);
     window.addEventListener('agae-platform-notifications-updated', handleFeedUpdated);
+    window.addEventListener('agae-reminder-sound-pref-changed', handleSoundPref);
     window.addEventListener('storage', handleInspectionsUpdated);
     return () => {
       window.removeEventListener('agae-agenda-events-updated', handleEventsUpdated);
@@ -268,6 +299,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
       window.removeEventListener('agae-inspection-updated', handleInspectionsUpdated);
       window.removeEventListener('agae-inspection-completed', handleInspectionsUpdated);
       window.removeEventListener('agae-platform-notifications-updated', handleFeedUpdated);
+      window.removeEventListener('agae-reminder-sound-pref-changed', handleSoundPref);
       window.removeEventListener('storage', handleInspectionsUpdated);
     };
   }, []);
@@ -666,7 +698,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
         const repAny = rep as any;
         const reporter = repAny.reportedByWorkerName || repAny.reporterName || 'Colaborador';
         if (isCleanEnv && (rep.id?.startsWith('qr-00') || reporter.includes('Carlos Mendoza'))) return;
-        if ((rep.status as string) === 'CERRADO' || (rep.status as string) === 'INTERVENIDO_CERRADO') return;
+        if ((rep.status as string) === 'CERRADO' || (rep.status as string) === 'CERRADO_EFECTIVO' || (rep.status as string) === 'INTERVENIDO_CERRADO') return;
         base.items.push({
           id: `qr-notif-${rep.id}`,
           source: 'TASK',
@@ -686,36 +718,50 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
       });
     }
 
-    // 6. Actualizaciones recientes registradas en plataforma (inspecciones programadas, documentos creados, actividades PAT, etc.)
-    platformUpdatesFeed.slice(0, 8).forEach(upd => {
-      const datePart = upd.createdAt ? upd.createdAt.split('T')[0] : refToday;
-      const timePart = upd.createdAt ? new Date(upd.createdAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : 'Reciente';
-      // Evitar duplicar si el mensaje ya coincide exactamente con un título en base.items
-      const msgLower = String(upd.message || '').toLowerCase();
-      let targetTab = 'tasks';
-      if (msgLower.includes('inspección') || msgLower.includes('inspeccion')) targetTab = 'inspecciones';
-      else if (msgLower.includes('plan anual') || msgLower.includes('pat')) targetTab = 'sst-plan-trabajo';
-      else if (msgLower.includes('documento') || msgLower.includes('política') || msgLower.includes('politica')) targetTab = 'documentos';
-      else if (msgLower.includes('riesgo') || msgLower.includes('peligro')) targetTab = 'riesgos';
-      else if (msgLower.includes('trabajador')) targetTab = 'trabajadores';
+    // 6. Actualizaciones recientes registradas en plataforma (solo últimos 7 días y de la empresa actual)
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    platformUpdatesFeed
+      .filter(upd => {
+        const msg = String(upd.message || upd.title || '').trim();
+        if (!msg) return false;
+        const tsRaw = upd.createdAt || upd.date;
+        if (tsRaw) {
+          const parsed = new Date(tsRaw).getTime();
+          if (!Number.isNaN(parsed) && parsed < sevenDaysAgoMs) return false;
+        }
+        return true;
+      })
+      .slice(0, 8)
+      .forEach(upd => {
+        const msgText = String(upd.message || upd.title || '').trim();
+        const tsSource = upd.createdAt || upd.date;
+        const datePart = tsSource ? tsSource.split('T')[0] : refToday;
+        const timePart = upd.createdAt ? new Date(upd.createdAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) : 'Reciente';
+        const msgLower = msgText.toLowerCase();
+        let targetTab = 'tasks';
+        if (msgLower.includes('inspección') || msgLower.includes('inspeccion')) targetTab = 'inspecciones';
+        else if (msgLower.includes('plan anual') || msgLower.includes('pat')) targetTab = 'sst-plan-trabajo';
+        else if (msgLower.includes('documento') || msgLower.includes('política') || msgLower.includes('politica')) targetTab = 'documentos';
+        else if (msgLower.includes('riesgo') || msgLower.includes('peligro')) targetTab = 'riesgos';
+        else if (msgLower.includes('trabajador')) targetTab = 'trabajadores';
 
-      base.items.push({
-        id: `upd-${upd.id}`,
-        source: 'TASK',
-        title: upd.message,
-        subtitle: 'Actualización registrada en el sistema de gestión',
-        badge: 'Actualización',
-        badgeColor: 'bg-sky-100 text-sky-800 border-sky-200',
-        timeOrDate: `${datePart} ${timePart}`,
-        priority: 'MEDIA',
-        status: 'PENDIENTE',
-        isToday: datePart === refToday,
-        isOverdue: false,
-        isImminent: false,
-        targetTab,
-        targetCode: 'PLATFORM_UPDATE'
+        base.items.push({
+          id: `upd-${upd.id}`,
+          source: 'TASK',
+          title: msgText,
+          subtitle: 'Actualización registrada en el sistema de gestión',
+          badge: 'Actualización',
+          badgeColor: 'bg-sky-100 text-sky-800 border-sky-200',
+          timeOrDate: `${datePart} ${timePart}`,
+          priority: 'MEDIA',
+          status: 'PENDIENTE',
+          isToday: datePart === refToday,
+          isOverdue: false,
+          isImminent: false,
+          targetTab,
+          targetCode: 'PLATFORM_UPDATE'
+        });
       });
-    });
 
     if (initialEvaluationState?.status === 'DEVUELTA_CON_OBSERVACIONES') {
       base.items.unshift({
@@ -812,6 +858,15 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
     initialEvaluationState,
     isCleanClientEnvironment
   ]);
+
+  // Reproducir tono sutil cuando llega un nuevo aviso/recordatorio después de montar
+  useEffect(() => {
+    const count = pendingData.isOnboardingOnly ? 0 : pendingData.totalPendingCount;
+    if (prevNotifCountRef.current !== null && count > prevNotifCountRef.current) {
+      playGentleReminderChime();
+    }
+    prevNotifCountRef.current = count;
+  }, [pendingData.totalPendingCount, pendingData.isOnboardingOnly]);
 
   const filteredNotificationItems = useMemo(() => {
     if (notificationTab === 'TODAY') {
@@ -1126,19 +1181,56 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenCompanyModal }) => {
                           : `${pendingData.totalPendingCount} compromisos por gestionar`}
                       </span>
                     </div>
-                    {pendingData.isOnboardingOnly && (
+                    <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => {
-                          setShowNotificationsDropdown(false);
-                          onOpenCompanyModal();
+                          const next = !soundEnabled;
+                          setReminderSoundEnabled(next);
+                          setSoundEnabled(next);
+                          if (next) playGentleReminderChime(true);
                         }}
-                        className="flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
-                        title="Diligenciar datos de la empresa y sedes operativas"
+                        className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                          soundEnabled
+                            ? 'bg-teal-50 border-teal-200 text-teal-700 hover:bg-teal-100'
+                            : 'bg-slate-100 border-slate-200 text-slate-400 hover:bg-slate-200'
+                        }`}
+                        title={soundEnabled ? 'Tono de recordatorio activado (clic para silenciar)' : 'Tono silenciado (clic para activar y probar)'}
                       >
-                        <Sparkles className="w-3 h-3 text-emerald-700" />
-                        Completar Perfil
+                        {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                       </button>
-                    )}
+
+                      {platformUpdatesFeed.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            try {
+                              localStorage.setItem(getTenantFeedKey(), JSON.stringify([]));
+                              setPlatformUpdatesFeed([]);
+                              window.dispatchEvent(new CustomEvent('agae-platform-notifications-updated', { detail: [] }));
+                            } catch {}
+                          }}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
+                          title="Limpiar historial de actualizaciones"
+                        >
+                          Limpiar
+                        </button>
+                      )}
+
+                      {pendingData.isOnboardingOnly && (
+                        <button
+                          onClick={() => {
+                            setShowNotificationsDropdown(false);
+                            onOpenCompanyModal();
+                          }}
+                          className="flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
+                          title="Diligenciar datos de la empresa y sedes operativas"
+                        >
+                          <Sparkles className="w-3 h-3 text-emerald-700" />
+                          Completar Perfil
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {/* Filter Pills */}

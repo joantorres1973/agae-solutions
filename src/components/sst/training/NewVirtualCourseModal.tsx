@@ -13,14 +13,28 @@ import {
   Sparkles,
   Play,
   Film,
-  BookOpen
+  BookOpen,
+  Upload,
+  Image as ImageIcon
 } from 'lucide-react';
 import { VirtualCourse, VirtualCourseCategory, QuizQuestion } from '@/types/training';
+import { compressImageFile } from '@/lib/image-compressor';
 
 interface NewVirtualCourseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (courseData: Omit<VirtualCourse, 'id' | 'code' | 'version' | 'publicEnrollmentUrlToken'>) => void;
+  initialCourse?: Partial<VirtualCourse> | null;
+  adminTargetConfig?: {
+    companies: Array<{ nit: string; empresa: string }>;
+    initialTargetType?: 'ALL' | 'SPECIFIC';
+    initialTargetNits?: string[];
+    onSaveAdmin: (
+      courseData: Omit<VirtualCourse, 'id' | 'code' | 'version' | 'publicEnrollmentUrlToken'> & { id?: string },
+      targetType: 'ALL' | 'SPECIFIC',
+      targetNits: string[]
+    ) => void;
+  };
 }
 
 const CATEGORIES: { value: VirtualCourseCategory; label: string; defaultThumb: string }[] = [
@@ -74,9 +88,14 @@ const CATEGORIES: { value: VirtualCourseCategory; label: string; defaultThumb: s
 export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
   isOpen,
   onClose,
-  onSave
+  onSave,
+  initialCourse,
+  adminTargetConfig
 }) => {
   const [activeStep, setActiveStep] = useState<'INFO' | 'VIDEO' | 'QUESTIONS'>('INFO');
+  const [targetType, setTargetType] = useState<'ALL' | 'SPECIFIC'>(adminTargetConfig?.initialTargetType || 'ALL');
+  const [targetNits, setTargetNits] = useState<string[]>(adminTargetConfig?.initialTargetNits || []);
+  const [companySearch, setCompanySearch] = useState('');
 
   // Form State: Course Information
   const [title, setTitle] = useState('');
@@ -90,7 +109,7 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
   const [facilitatorTitle, setFacilitatorTitle] = useState('Especialista en Seguridad y Salud en el Trabajo');
 
   // Form State: Video
-  const [videoUrl, setVideoUrl] = useState('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
+  const [videoUrl, setVideoUrl] = useState('/videos/emergencias-sst.mp4');
   const [videoThumbnailUrl, setVideoThumbnailUrl] = useState(CATEGORIES[0].defaultThumb);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState(300);
   const [minWatchPercentageRequired, setMinWatchPercentageRequired] = useState(80);
@@ -125,6 +144,50 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
       explanation: 'El reporte oportuno de condiciones inseguras e incidentes es una obligación legal del trabajador según el Art. 2.2.4.6.10 del Dec. 1072.'
     }
   ]);
+
+  const wasOpenRef = React.useRef(false);
+  const lastInitIdRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      lastInitIdRef.current = null;
+      return;
+    }
+    const initId = initialCourse?.id ?? null;
+    if (wasOpenRef.current && lastInitIdRef.current === initId) {
+      return;
+    }
+    wasOpenRef.current = true;
+    lastInitIdRef.current = initId;
+
+    setActiveStep('INFO');
+    if (initialCourse) {
+      setTitle(initialCourse.title || '');
+      setDescription(initialCourse.description || '');
+      setObjective(initialCourse.objective || '');
+      setCategory((initialCourse.category as VirtualCourseCategory) || 'RIESGO_BIOMECANICO');
+      setDurationMinutes(initialCourse.durationMinutes || 60);
+      setTargetAudience(initialCourse.targetAudience || 'Todos los trabajadores de la organización');
+      setMinPassingPercentage(initialCourse.minPassingPercentage || 80);
+      setFacilitatorName(initialCourse.facilitatorName || 'Especialista en SG-SST (AGAE)');
+      setFacilitatorTitle(initialCourse.facilitatorTitle || 'Especialista en Seguridad y Salud en el Trabajo');
+      setVideoUrl(initialCourse.videoUrl || '/videos/emergencias-sst.mp4');
+      setVideoThumbnailUrl(initialCourse.videoThumbnailUrl || CATEGORIES[0].defaultThumb);
+      setVideoDurationSeconds(initialCourse.videoDurationSeconds || 300);
+      setMinWatchPercentageRequired(initialCourse.minWatchPercentageRequired || 80);
+      if (Array.isArray(initialCourse.questions) && initialCourse.questions.length > 0) {
+        setQuestions(initialCourse.questions);
+      }
+    } else {
+      setTitle('');
+      setDescription('');
+      setObjective('');
+    }
+    setTargetType(adminTargetConfig?.initialTargetType || initialCourse?.targetType || 'ALL');
+    setTargetNits(adminTargetConfig?.initialTargetNits || initialCourse?.targetNits || []);
+    setCompanySearch('');
+  }, [isOpen, initialCourse, adminTargetConfig]);
 
   if (!isOpen) return null;
 
@@ -212,6 +275,41 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
       return;
     }
 
+    if (adminTargetConfig) {
+      if (targetType === 'SPECIFIC' && targetNits.length === 0) {
+        alert('Por favor seleccione al menos una empresa destino o elija "Todas las empresas".');
+        setActiveStep('INFO');
+        return;
+      }
+      adminTargetConfig.onSaveAdmin(
+        {
+          ...(initialCourse?.id ? { id: initialCourse.id } : {}),
+          title,
+          description: description || `Capacitación interactiva sobre ${title} para los trabajadores de la organización.`,
+          objective: objective || `Fortalecer conocimientos y conductas seguras en relación con ${title}.`,
+          category,
+          durationMinutes,
+          targetAudience,
+          videoUrl,
+          videoThumbnailUrl,
+          videoDurationSeconds,
+          minWatchPercentageRequired,
+          questionsCount: questions.length,
+          minPassingPercentage,
+          maxAttempts: 3,
+          validityMonths: 12,
+          isPublished: true,
+          questions,
+          facilitatorName,
+          facilitatorTitle
+        },
+        targetType,
+        targetNits
+      );
+      onClose();
+      return;
+    }
+
     onSave({
       title,
       description: description || `Capacitación interactiva sobre ${title} para los trabajadores de la organización.`,
@@ -251,7 +349,7 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                 Aula Virtual AGAE SOLUTIONS • Gestor de Cursos
               </span>
               <h2 className="text-base font-black tracking-tight">
-                Crear Nuevo Curso Virtual Interactivo
+                {initialCourse?.id ? 'Editar Curso Virtual Interactivo' : 'Crear Nuevo Curso Virtual Interactivo'}
               </h2>
             </div>
           </div>
@@ -400,6 +498,122 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                 />
               </div>
 
+              {adminTargetConfig && (
+                <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-black text-indigo-950">
+                        Empresas / Usuarios Destino del Curso
+                      </p>
+                      <p className="text-[11px] text-indigo-700">
+                        El curso aparecerá automáticamente en el Aula Virtual de las empresas seleccionadas.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 bg-white p-1 rounded-xl border border-indigo-200">
+                      <button
+                        type="button"
+                        onClick={() => setTargetType('ALL')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          targetType === 'ALL'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        Todas las empresas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTargetType('SPECIFIC')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                          targetType === 'SPECIFIC'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        Específicas ({targetNits.length})
+                      </button>
+                    </div>
+                  </div>
+
+                  {targetType === 'SPECIFIC' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={companySearch}
+                          onChange={(e) => setCompanySearch(e.target.value)}
+                          placeholder="Buscar empresa por nombre o NIT..."
+                          className="flex-1 px-3 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTargetNits(
+                              Array.from(
+                                new Set(
+                                  adminTargetConfig.companies
+                                    .map(c => c.nit.replace(/\D/g, ''))
+                                    .filter(Boolean)
+                                )
+                              )
+                            )
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          Todas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTargetNits([])}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                        >
+                          Limpiar
+                        </button>
+                      </div>
+
+                      <div className="max-h-40 overflow-y-auto rounded-xl border border-indigo-200 bg-white divide-y divide-slate-100">
+                        {adminTargetConfig.companies
+                          .filter(c => {
+                            const q = companySearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              (c.empresa || '').toLowerCase().includes(q) ||
+                              (c.nit || '').toLowerCase().includes(q)
+                            );
+                          })
+                          .map(c => {
+                            const cleanNit = c.nit.replace(/\D/g, '');
+                            const checked = targetNits.includes(cleanNit);
+                            return (
+                              <label
+                                key={cleanNit || c.nit}
+                                className="flex items-center justify-between px-3 py-2 text-xs hover:bg-indigo-50/50 cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      setTargetNits(prev =>
+                                        prev.includes(cleanNit)
+                                          ? prev.filter(n => n !== cleanNit)
+                                          : [...prev, cleanNit]
+                                      )
+                                    }
+                                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                  />
+                                  <span className="font-bold text-slate-800">{c.empresa || 'Empresa'}</span>
+                                </div>
+                                <span className="text-[11px] font-mono text-slate-500">NIT {cleanNit}</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
                 <div>
                   <label className="text-xs font-bold text-slate-800 block mb-1">
@@ -484,9 +698,11 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                   />
-                ) : videoUrl.endsWith('.mp4') || videoUrl.includes('commondatastorage') ? (
+                ) : videoUrl.startsWith('/videos/') || /\.(mp4|webm|mov)(\?.*)?$/i.test(videoUrl) || videoUrl.includes('commondatastorage') ? (
                   <video
                     controls
+                    playsInline
+                    preload="metadata"
                     className="w-full h-full object-contain"
                     src={videoUrl}
                     poster={videoThumbnailUrl}
@@ -513,7 +729,7 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setVideoUrl('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4');
+                      setVideoUrl('/videos/emergencias-sst.mp4');
                       setPreviewPlaying(true);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] border border-slate-200"
@@ -523,7 +739,7 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setVideoUrl('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4');
+                      setVideoUrl('/videos/riesgos-industriales.mp4');
                       setPreviewPlaying(true);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] border border-slate-200"
@@ -533,7 +749,7 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setVideoUrl('https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4');
+                      setVideoUrl('/videos/induccion-sst.mp4');
                       setPreviewPlaying(true);
                     }}
                     className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] border border-slate-200"
@@ -543,17 +759,66 @@ export const NewVirtualCourseModal: React.FC<NewVirtualCourseModalProps> = ({
                 </div>
               </div>
 
-              {/* Imagen de Portada / Thumbnail */}
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  URL Imagen de Portada (Miniatura)
+              {/* Imagen de Portada / Thumbnail (Carga directa de imagen) */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-slate-800 block">
+                  Imagen de Portada (Miniatura del Curso)
                 </label>
-                <input
-                  type="url"
-                  value={videoThumbnailUrl}
-                  onChange={(e) => setVideoThumbnailUrl(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs text-slate-700 focus:outline-none focus:border-indigo-600"
-                />
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <div className="w-36 h-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-200 shrink-0 flex items-center justify-center">
+                    {videoThumbnailUrl ? (
+                      <img
+                        src={videoThumbnailUrl}
+                        alt="Vista previa de portada"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <ImageIcon className="w-6 h-6 text-slate-400" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Cargar imagen (JPG / PNG / WebP)</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              const compressed = await compressImageFile(file, 960, 540, 0.78);
+                              setVideoThumbnailUrl(compressed);
+                            } catch {
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === 'string') {
+                                  setVideoThumbnailUrl(reader.result);
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }
+                          }}
+                        />
+                      </label>
+                      {videoThumbnailUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setVideoThumbnailUrl('')}
+                          className="px-2.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Sube una imagen desde tu equipo para la miniatura del curso (se optimiza automáticamente).
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}

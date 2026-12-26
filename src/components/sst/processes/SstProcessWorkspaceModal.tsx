@@ -15,6 +15,7 @@ import {
 import { SstProcessDefinition, calculateProcessMetrics } from '@/types/sst-processes';
 import { SstStandardDefinition } from '@/types/sst';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
 import { getStandardDisplayInfo, isStandardApplicable } from '@/lib/sst-standards-data';
 
 interface SstProcessWorkspaceModalProps {
@@ -33,17 +34,39 @@ export const SstProcessWorkspaceModal: React.FC<SstProcessWorkspaceModalProps> =
   onSelectStandardForDetail
 }) => {
   const { sstStandards, organization } = useApp();
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<'TOOLS' | 'STANDARDS'>('TOOLS');
   const [showAllCatalog, setShowAllCatalog] = useState(false);
 
   if (!isOpen || !process) return null;
 
+  const orgAllowedTools = Array.isArray(organization.allowedSstTools)
+    ? organization.allowedSstTools
+    : null;
+  const userAllowedTools =
+    user?.modulosPermitidos?.mode === 'CUSTOM' && Array.isArray(user.modulosPermitidos.sstTools)
+      ? user.modulosPermitidos.sstTools
+      : null;
+
+  const isToolAuthorized = (toolId: string) => {
+    if (orgAllowedTools && !orgAllowedTools.includes(toolId)) return false;
+    if (userAllowedTools && !userAllowedTools.includes(toolId)) return false;
+    return true;
+  };
+
+  const hasExplicitToolAuthorization = orgAllowedTools !== null || userAllowedTools !== null;
   const metrics = calculateProcessMetrics(process, sstStandards, organization.sstStandardCount);
-  const displayedTools = showAllCatalog ? process.tools : metrics.applicableTools;
+  const authorizedProcessTools = process.tools.filter(t => isToolAuthorized(t.id));
+  const authorizedApplicableTools = metrics.applicableTools.filter(t => isToolAuthorized(t.id));
+  const autoShowAllAuthorizedTools =
+    hasExplicitToolAuthorization || authorizedApplicableTools.length === 0;
+  const displayedTools =
+    autoShowAllAuthorizedTools || showAllCatalog ? authorizedProcessTools : authorizedApplicableTools;
   const displayedStandards = showAllCatalog ? metrics.allProcessStandards : metrics.standards;
   const hasHiddenItems =
-    metrics.allProcessStandards.length > metrics.standards.length ||
-    process.tools.length > metrics.applicableTools.length;
+    activeTab === 'TOOLS'
+      ? !autoShowAllAuthorizedTools && authorizedProcessTools.length > authorizedApplicableTools.length
+      : metrics.allProcessStandards.length > metrics.standards.length;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-200">
@@ -103,14 +126,16 @@ export const SstProcessWorkspaceModal: React.FC<SstProcessWorkspaceModalProps> =
               </div>
             </div>
 
-            <div className="w-full sm:w-64">
-              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-500 ${process.colorTheme.progress}`}
-                  style={{ width: `${metrics.percentage}%` }}
-                />
+            {metrics.totalCount > 0 && (
+              <div className="w-full sm:w-64">
+                <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-500 ${process.colorTheme.progress}`}
+                    style={{ width: `${metrics.percentage}%` }}
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Selector de catálogo completo cuando aplique */}
@@ -126,8 +151,12 @@ export const SstProcessWorkspaceModal: React.FC<SstProcessWorkspaceModalProps> =
                 }`}
               >
                 {showAllCatalog
-                  ? `Ver solo habilitados en mi categoría (${metrics.standards.length})`
-                  : `Ver catálogo completo del proceso (${metrics.allProcessStandards.length})`}
+                  ? `Ver solo habilitados en mi categoría (${
+                      activeTab === 'TOOLS' ? authorizedApplicableTools.length : metrics.standards.length
+                    })`
+                  : `Ver catálogo completo del proceso (${
+                      activeTab === 'TOOLS' ? authorizedProcessTools.length : metrics.allProcessStandards.length
+                    })`}
               </button>
             </div>
           )}
@@ -157,13 +186,19 @@ export const SstProcessWorkspaceModal: React.FC<SstProcessWorkspaceModalProps> =
                   <p className="text-[11px] text-slate-500 max-w-md mx-auto">
                     Para su clasificación actual según la Resolución 0312 de 2019, los estándares de este proceso no son obligatorios. Sin embargo, todas las herramientas se conservan en la plataforma.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllCatalog(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
-                  >
-                    Mostrar todas las herramientas del proceso ({process.tools.length})
-                  </button>
+                  {authorizedProcessTools.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCatalog(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+                    >
+                      Mostrar todas las herramientas del proceso ({authorizedProcessTools.length})
+                    </button>
+                  ) : (
+                    <p className="text-[11px] font-semibold text-amber-700">
+                      El administrador aún no ha autorizado herramientas de este proceso para tu cuenta.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

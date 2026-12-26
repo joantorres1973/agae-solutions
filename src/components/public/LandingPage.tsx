@@ -23,6 +23,13 @@ import { solutions, solutionHref } from '@/lib/solutions';
 import { PublicHeader } from './PublicHeader';
 import { PublicFooter } from './PublicFooter';
 import { ContactSection } from './ContactSection';
+import { whatsappLink } from './whatsapp-shared';
+import {
+  DEFAULT_SOFTWARE_PRICING,
+  fetchSoftwarePricingConfig,
+  formatCopDot,
+  SoftwarePricingConfig
+} from '@/lib/pricing-calculator';
 
 // Logos de empresas cliente (public/clientes/). Agrega aquí nuevas empresas.
 const clients = [
@@ -80,9 +87,19 @@ const SectionDivider: React.FC<{ light: string; bold: string }> = ({ light, bold
 
 export const LandingPage: React.FC = () => {
   const { setPortalView } = useApp();
+  const [pricing, setPricing] = React.useState<SoftwarePricingConfig>(DEFAULT_SOFTWARE_PRICING);
+
+  React.useEffect(() => {
+    fetchSoftwarePricingConfig().then(setPricing);
+  }, []);
 
   // Opens the characterization where the visitor left it (progress is saved automatically).
-  const handleStartCharacterization = () => setPortalView('wizard');
+  const handleStartCharacterization = () => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    setPortalView('wizard');
+  };
 
 
   return (
@@ -241,85 +258,6 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Section 1: The Revolutionary 2-Purpose Philosophy */}
-      <section id="como-funciona" className="scroll-mt-24 py-16 px-4 sm:px-6 lg:px-8 border-y border-emerald-100 bg-white/60">
-        <div className="max-w-6xl mx-auto space-y-12">
-          <div className="text-center space-y-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-600">
-              Metodología Exclusiva AGAE
-            </span>
-            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
-              Una Sola Caracterización Inteligente • Dos Propósitos
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl mx-auto">
-              Eliminamos el software rígido que obliga a todas las empresas a usar la misma configuración. Nuestro sistema aprende de tu organización desde el primer contacto.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Propósito 1: Pre-Compra */}
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-white to-emerald-50/70 border border-emerald-200 shadow-sm space-y-4 relative overflow-hidden">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
-                1
-              </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 block">
-                Herramienta Previa a la Compra
-              </span>
-              <h3 className="text-lg font-black text-slate-900">
-                Diagnóstico, Recomendación & Cotización Personalizada
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                El cuestionario condicional identifica qué módulos y requisitos son necesarios o recomendables según tu número de trabajadores, sedes, clase de riesgo ARL, flota vehicular y aspectos ambientales. No te cobra por módulos que no aplican a tu operación.
-              </p>
-              <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-emerald-100">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Cálculo automático de estándares SST (7, 21 o 60 estándares).</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Autoclasificación de PESV (Básico, Estándar o Avanzado).</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Propuesta comercial modular con descuentos automáticos.</span>
-                </li>
-              </ul>
-            </div>
-
-            {/* Propósito 2: Post-Compra */}
-            <div className="p-6 rounded-2xl bg-gradient-to-br from-white to-teal-50/70 border border-teal-200 shadow-sm space-y-4 relative overflow-hidden">
-              <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center font-bold">
-                2
-              </div>
-              <span className="text-xs font-bold uppercase tracking-wider text-teal-600 block">
-                Base de Configuración Post-Compra
-              </span>
-              <h3 className="text-lg font-black text-slate-900">
-                Cero Re-Diligenciamiento: La Preventa Autoconfigura Tu Plataforma
-              </h3>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Cuando adquieres la solución, no tienes que volver a ingresar información. La plataforma toma la caracterización preventa, los módulos contratados y tus validaciones, y adapta el software instantáneamente con tus sedes, riesgos y tareas iniciales.
-              </p>
-              <ul className="space-y-2 text-xs text-slate-600 pt-2 border-t border-emerald-100">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
-                  <span>Habilita únicamente los componentes correspondientes a tu empresa.</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
-                  <span>Bitácora de decisiones con registro de no aplicabilidad justificada.</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
-                  <span>Historial de versiones ante cambios futuros en la organización.</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Contact form (sends to ventas@agaesolutions.com via /contacto.php) */}
       <ContactSection />
 
@@ -367,6 +305,384 @@ export const LandingPage: React.FC = () => {
                 Confirmas tu compra y te enviamos automáticamente a tu correo institucional todas las credenciales de acceso para entrar inmediatamente.
               </p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section: Planes AGAE SST */}
+      <section id="planes" className="scroll-mt-24 py-16 px-4 sm:px-6 lg:px-8 bg-white">
+        <div className="max-w-6xl mx-auto space-y-12">
+          <div className="text-center space-y-2.5">
+            <span className="text-xs font-bold uppercase tracking-widest text-slate-500 block">
+              PLANES AGAE SST
+            </span>
+            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
+              Elige cómo gestionar tu SG-SST
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl mx-auto">
+              Con tecnología, acompañamiento profesional y planes que se ajustan al tamaño y necesidad de tu empresa.
+            </p>
+          </div>
+
+          <div className="space-y-10">
+            {/* Fila 1: Solo Software AGAE SST */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-3 space-y-3 pt-2">
+                <div className="flex items-start gap-3">
+                  <span className="w-1.5 h-12 rounded-full bg-lime-500 shrink-0 mt-0.5" />
+                  <h3 className="text-xl font-black text-slate-900 leading-tight">
+                    Solo<br />Software<br />AGAE SST
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Gestiona tu SG-SST desde nuestra plataforma, con todas las herramientas para el cumplimiento normativo.
+                </p>
+              </div>
+
+              <div className="lg:col-span-9 grid grid-cols-1 md:grid-cols-3 gap-5">
+                {/* Micro */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-5 transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:z-10 hover:border-emerald-400 hover:ring-4 hover:ring-emerald-200/60 hover:shadow-xl hover:shadow-emerald-500/15">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-base font-black text-slate-900">Micro</h4>
+                        <p className="text-[11px] text-slate-500">Hasta 10 trabajadores</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-lime-100 text-lime-800 text-[10px] font-bold shrink-0">
+                        Ahorra {pricing.annualDiscountPercent}%
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-slate-900 tracking-tight">{formatCopDot(pricing.microMensual)}</span>
+                        <span className="text-[11px] font-semibold text-slate-500">COP / mes</span>
+                      </div>
+                      <div className="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
+                        Pago anual: {formatCopDot(pricing.microAnual)} COP
+                      </div>
+                    </div>
+
+                    <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>7 estándares aplicables</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Gestión documental</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Plan de trabajo e indicadores</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Inspecciones, capacitaciones y más</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartCharacterization}
+                    className="w-full py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold transition cursor-pointer"
+                  >
+                    Contratar plan
+                  </button>
+                </div>
+
+                {/* Pyme (Más elegido) */}
+                <div className="rounded-2xl border-2 border-[#1f294a] bg-white p-5 shadow-md flex flex-col justify-between space-y-5 relative transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:z-10 hover:border-emerald-500 hover:ring-4 hover:ring-emerald-200/70 hover:shadow-xl hover:shadow-emerald-500/20">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#1f294a] text-white text-[10px] font-bold whitespace-nowrap">
+                    Más elegido
+                  </span>
+
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-base font-black text-slate-900">Pyme</h4>
+                        <p className="text-[11px] text-slate-500">11 a 50 trabajadores</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-lime-100 text-lime-800 text-[10px] font-bold shrink-0">
+                        Ahorra {pricing.annualDiscountPercent}%
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-slate-900 tracking-tight">{formatCopDot(pricing.pymeMensual)}</span>
+                        <span className="text-[11px] font-semibold text-slate-500">COP / mes</span>
+                      </div>
+                      <div className="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
+                        Pago anual: {formatCopDot(pricing.pymeAnual)} COP
+                      </div>
+                    </div>
+
+                    <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>21 estándares aplicables</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Todos los módulos del SG-SST</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Reportes y seguimiento</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Gestión de comités</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartCharacterization}
+                    className="w-full py-2.5 rounded-full bg-[#1f294a] hover:bg-[#161e38] text-white text-xs font-bold transition cursor-pointer"
+                  >
+                    Contratar plan
+                  </button>
+                </div>
+
+                {/* Empresarial */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-5 transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:z-10 hover:border-emerald-400 hover:ring-4 hover:ring-emerald-200/60 hover:shadow-xl hover:shadow-emerald-500/15">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-base font-black text-slate-900">Empresarial</h4>
+                        <p className="text-[11px] text-slate-500">Hasta 100 trabajadores</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-lime-100 text-lime-800 text-[10px] font-bold shrink-0">
+                        Ahorra {pricing.annualDiscountPercent}%
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-slate-900 tracking-tight">{formatCopDot(pricing.empresarialMensual)}</span>
+                        <span className="text-[11px] font-semibold text-slate-500">COP / mes</span>
+                      </div>
+                      <div className="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
+                        Pago anual: {formatCopDot(pricing.empresarialAnual)} COP
+                      </div>
+                    </div>
+
+                    <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>60 estándares aplicables</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Gestión por áreas</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Reportes avanzados</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Mayor capacidad y usuarios</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleStartCharacterization}
+                    className="w-full py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold transition cursor-pointer"
+                  >
+                    Contratar plan
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Divisor sutil entre filas */}
+            <div className="border-t border-slate-200" />
+
+            {/* Fila 2: Software + Tercerización */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-3 space-y-3 pt-2">
+                <div className="flex items-start gap-3">
+                  <span className="w-1.5 h-12 rounded-full bg-lime-500 shrink-0 mt-0.5" />
+                  <h3 className="text-xl font-black text-slate-900 leading-tight">
+                    Software +<br />Tercerización
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Nos encargamos de administrar y acompañar tu SG-SST, con el respaldo de la plataforma AGAE SST.
+                </p>
+              </div>
+
+              <div className="lg:col-span-9 grid grid-cols-1 md:grid-cols-3 gap-5">
+                {/* Integral Micro */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-5 transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:z-10 hover:border-emerald-400 hover:ring-4 hover:ring-emerald-200/60 hover:shadow-xl hover:shadow-emerald-500/15">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-base font-black text-slate-900">Integral Micro</h4>
+                        <p className="text-[11px] text-slate-500">1 a 10 trabajadores • Riesgo I, II y III</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-lime-100 text-lime-800 text-[10px] font-bold shrink-0">
+                        Ahorra {pricing.annualDiscountPercent}%
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-slate-900 tracking-tight">{formatCopDot(pricing.integralMicroMensual)}</span>
+                        <span className="text-[11px] font-semibold text-slate-500">COP / mes</span>
+                      </div>
+                      <div className="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
+                        Pago anual: {formatCopDot(pricing.integralMicroAnual)} COP
+                      </div>
+                    </div>
+
+                    <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>1 visita semanal de 4 horas</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Acompañamiento profesional continuo</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Gestión integral del SG-SST</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Plataforma AGAE SST incluida</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' })}
+                    className="w-full py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold transition cursor-pointer"
+                  >
+                    Solicitar propuesta
+                  </button>
+                </div>
+
+                {/* Integral Pyme (Más elegido) */}
+                <div className="rounded-2xl border-2 border-[#1f294a] bg-white p-5 shadow-md flex flex-col justify-between space-y-5 relative transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:z-10 hover:border-emerald-500 hover:ring-4 hover:ring-emerald-200/70 hover:shadow-xl hover:shadow-emerald-500/20">
+                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[#1f294a] text-white text-[10px] font-bold whitespace-nowrap">
+                    Más elegido
+                  </span>
+
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-base font-black text-slate-900">Integral Pyme</h4>
+                        <p className="text-[11px] text-slate-500">11 a 25 trabajadores • Riesgo I, II y III</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-lime-100 text-lime-800 text-[10px] font-bold shrink-0">
+                        Ahorra {pricing.annualDiscountPercent}%
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl font-black text-slate-900 tracking-tight">{formatCopDot(pricing.integralPymeMensual)}</span>
+                        <span className="text-[11px] font-semibold text-slate-500">COP / mes</span>
+                      </div>
+                      <div className="mt-1.5 inline-block px-2.5 py-0.5 rounded-full bg-slate-100 text-[11px] font-bold text-slate-700">
+                        Pago anual: {formatCopDot(pricing.integralPymeAnual)} COP
+                      </div>
+                    </div>
+
+                    <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>1 visita semanal de 8 horas</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Gestión y administración del SG-SST</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Seguimiento, evidencias e indicadores</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Plataforma AGAE SST incluida</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' })}
+                    className="w-full py-2.5 rounded-full bg-[#1f294a] hover:bg-[#161e38] text-white text-xs font-bold transition cursor-pointer"
+                  >
+                    Solicitar propuesta
+                  </button>
+                </div>
+
+                {/* Integral Empresarial */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between space-y-5 transition-all duration-300 hover:-translate-y-1.5 hover:scale-[1.02] hover:z-10 hover:border-emerald-400 hover:ring-4 hover:ring-emerald-200/60 hover:shadow-xl hover:shadow-emerald-500/15">
+                  <div className="space-y-3">
+                    <div>
+                      <h4 className="text-base font-black text-slate-900">Integral Empresarial</h4>
+                      <p className="text-[11px] text-slate-500">
+                        Más de 25 trabajadores<br />
+                        Riesgo IV o V o necesidades especiales
+                      </p>
+                    </div>
+
+                    <div className="py-1">
+                      <span className="text-xl font-black text-slate-900 tracking-tight block leading-snug">
+                        Cotización personalizada
+                      </span>
+                    </div>
+
+                    <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Diagnóstico de necesidades</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Definición de horas y visitas</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Equipo profesional especializado</span>
+                      </li>
+                      <li className="flex items-center gap-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-lime-600 shrink-0" />
+                        <span>Plataforma AGAE SST incluida</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('contacto')?.scrollIntoView({ behavior: 'smooth' })}
+                    className="w-full py-2.5 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold transition cursor-pointer"
+                  >
+                    Cotizar mi empresa
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Barra inferior de garantías */}
+          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 py-3.5 px-6 grid grid-cols-2 lg:grid-cols-4 gap-4 text-center text-xs font-semibold text-slate-700">
+            <div className="lg:border-r lg:border-slate-200">Cumplimiento normativo<br className="hidden sm:inline" /> (Res. 0312 de 2019)</div>
+            <div className="lg:border-r lg:border-slate-200 flex items-center justify-center">Plataforma siempre disponible</div>
+            <div className="lg:border-r lg:border-slate-200 flex items-center justify-center">Acompañamiento experto</div>
+            <div className="flex items-center justify-center">Planes flexibles y escalables</div>
           </div>
         </div>
       </section>
@@ -420,13 +736,15 @@ export const LandingPage: React.FC = () => {
               <ArrowRight className="w-4 h-4" />
             </button>
 
-            <button
-              onClick={() => setPortalView('demo')}
+            <a
+              href={whatsappLink('Hola AGAE SOLUTIONS, quiero solicitar una demo inmediata de la plataforma y hablar con el administrador.')}
+              target="_blank"
+              rel="noopener noreferrer"
               className="w-full sm:w-auto px-6 py-4 rounded-xl bg-emerald-700/40 hover:bg-emerald-700/60 text-white font-bold text-sm border border-white/30 flex items-center justify-center gap-2 transition-all"
             >
               <Play className="w-4 h-4 text-white" />
               <span>Ver Demo Inmediato</span>
-            </button>
+            </a>
           </div>
         </div>
       </section>

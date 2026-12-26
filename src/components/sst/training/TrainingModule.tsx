@@ -91,10 +91,20 @@ export const TrainingModule: React.FC = () => {
     discardAiTrainingSuggestion,
     addVirtualCourse,
     updateVirtualCourse,
+    deleteVirtualCourse,
+    adminVirtualCourses,
     linkModuleActivityToAnnualPlan,
     showNotification,
     isCleanClientEnvironment
   } = useApp();
+
+  const allVirtualCourses = React.useMemo(() => {
+    const localIds = new Set(trainingState.virtualCourses.map(c => c.id));
+    return [
+      ...trainingState.virtualCourses,
+      ...adminVirtualCourses.filter(c => !localIds.has(c.id))
+    ];
+  }, [trainingState.virtualCourses, adminVirtualCourses]);
   const { user } = useAuth();
 
   const isClientAccount = isCleanClientEnvironment || (!isStarkingAccount(organization.name) && !isStarkingAccount(user?.usuario));
@@ -628,11 +638,11 @@ export const TrainingModule: React.FC = () => {
     const targetWorker = workers.find(w => w.id === workerId);
     if (!targetWorker) return;
 
-    const linkedCourse = trainingState.virtualCourses.find(c =>
+    const linkedCourse = allVirtualCourses.find(c =>
       c.id === assessmentResultsActivity.linkedVirtualCourseId ||
       c.code === assessmentResultsActivity.code ||
       (c.title || '').toLowerCase().trim() === (assessmentResultsActivity.topic || '').toLowerCase().trim()
-    ) || trainingState.virtualCourses[0];
+    ) || allVirtualCourses[0];
 
     completeVirtualCourseForWorker({
       courseId: linkedCourse?.id || assessmentResultsActivity.linkedVirtualCourseId || 'CUR-BIO-001',
@@ -648,7 +658,7 @@ export const TrainingModule: React.FC = () => {
   // Automatic Sync of Assessments & Attendance from Aula Virtual AGAE
   const handleSyncVirtualClassroom = (activity: TrainingPlanActivity) => {
     // 1. Find matching virtual course
-    const linkedCourse = trainingState.virtualCourses.find(c =>
+    const linkedCourse = allVirtualCourses.find(c =>
       c.id === activity.linkedVirtualCourseId ||
       c.code === activity.code ||
       (c.title || '').toLowerCase().trim() === (activity.topic || '').toLowerCase().trim() ||
@@ -969,7 +979,7 @@ export const TrainingModule: React.FC = () => {
             }`}
           >
             <Video className="w-3.5 h-3.5" />
-            <span>D. Aula Virtual AGAE ({trainingState.virtualCourses.length} cursos)</span>
+            <span>D. Aula Virtual AGAE ({allVirtualCourses.length} cursos)</span>
           </button>
 
           <button
@@ -1508,7 +1518,7 @@ export const TrainingModule: React.FC = () => {
 
           {/* Grid de Cursos Virtuales */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {trainingState.virtualCourses.map(course => (
+            {allVirtualCourses.map(course => (
               <div key={course.id} className="glass-card rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col justify-between hover:shadow-md transition-shadow">
                 <div>
                   {/* Thumbnail / Header */}
@@ -1522,6 +1532,11 @@ export const TrainingModule: React.FC = () => {
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-600 text-white">
                       {course.category.replace(/_/g, ' ')}
                     </span>
+                    {course.isAdminGlobalCourse && (
+                      <span className="absolute top-2 right-2 px-2 py-0.5 rounded text-[10px] font-black bg-emerald-600 text-white shadow">
+                        AGAE Central
+                      </span>
+                    )}
                     <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-black/70 text-white flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       {course.durationMinutes} min
@@ -1562,6 +1577,20 @@ export const TrainingModule: React.FC = () => {
                       className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 hover:text-indigo-600 transition-colors"
                     >
                       <Share2 className="w-4 h-4" />
+                    </button>
+
+                    {/* Botón Eliminar Curso */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`¿Deseas eliminar el curso "${course.title}" (${course.code})?`)) {
+                          deleteVirtualCourse(course.id);
+                        }
+                      }}
+                      title="Eliminar curso del catálogo"
+                      className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-500 text-center">
@@ -2370,7 +2399,7 @@ export const TrainingModule: React.FC = () => {
                     className="w-full bg-indigo-50 border border-indigo-200 rounded-lg p-2 text-indigo-900 font-semibold"
                   >
                     <option value="">-- Seleccionar curso multimedia del catálogo --</option>
-                    {trainingState.virtualCourses.map(c => (
+                    {allVirtualCourses.map(c => (
                       <option key={c.id} value={c.id}>{c.code} - {c.title} ({c.durationMinutes} min)</option>
                     ))}
                   </select>
@@ -4009,7 +4038,7 @@ export const TrainingModule: React.FC = () => {
                     onChange={(e) => setNewIndCourseId(e.target.value)}
                     className="w-full bg-white border border-teal-300 rounded-lg p-2 text-slate-800 font-semibold focus:ring-2 focus:ring-teal-500 focus:outline-none"
                   >
-                    {trainingState.virtualCourses.map(c => (
+                    {allVirtualCourses.map(c => (
                       <option key={c.id} value={c.id}>
                         {c.code} - {c.title} ({c.durationMinutes} min, {c.questions?.length || c.questionsCount || 5} preguntas)
                       </option>
@@ -4257,8 +4286,10 @@ export const TrainingModule: React.FC = () => {
 
             {/* Enlace para copiar */}
             {(() => {
-              const origin = typeof window !== 'undefined' ? window.location.origin : 'https://agae-solutions.com';
-              const publicUrl = `${origin}/?aula=${shareModalCourse.code}`;
+              const origin = typeof window !== 'undefined' ? window.location.origin : 'https://agaesolutions.com';
+              const linkTenant = publicLinkTenantKey(organization.nit);
+              const nitQuery = linkTenant ? `&nit=${encodeURIComponent(linkTenant)}` : '';
+              const publicUrl = `${origin}/?aula=${encodeURIComponent(shareModalCourse.code)}${nitQuery}`;
               return (
                 <div className="space-y-3">
                   <div>
@@ -4326,6 +4357,14 @@ export const TrainingModule: React.FC = () => {
       {/* ============================================================== */}
       {/* MODAL 14: REPRODUCTOR PÚBLICO INTEGRADO (PRUEBA EN VIVO PARA LÍDER) */}
       {/* ============================================================== */}
+      {testPlayerCourseCode && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-50">
+          <PublicCoursePlayer
+            courseCode={testPlayerCourseCode}
+            onClose={() => setTestPlayerCourseCode(null)}
+          />
+        </div>
+      )}
       {/* ============================================================== */}
       {/* MODAL 15: PLANILLA OFICIAL DE ASISTENCIA Y EVALUACIÓN PRE-LLENADA PARA IMPRIMIR */}
       {/* ============================================================== */}
@@ -4348,7 +4387,7 @@ export const TrainingModule: React.FC = () => {
       {/* MODAL 16: COMPARTIR ENLACE DE CAPACITACIÓN EN AULA VIRTUAL (WHATSAPP, CORREO, QR) */}
       {/* ============================================================== */}
       {shareVirtualCourseActivity && (() => {
-        const course = trainingState.virtualCourses.find(
+        const course = allVirtualCourses.find(
           c => c.id === shareVirtualCourseActivity.linkedVirtualCourseId ||
                c.code === shareVirtualCourseActivity.code ||
                (c.title || '').toLowerCase().trim() === (shareVirtualCourseActivity.topic || '').toLowerCase().trim()
@@ -4361,7 +4400,7 @@ export const TrainingModule: React.FC = () => {
           category: 'SST_GENERAL' as any,
           durationMinutes: (shareVirtualCourseActivity.estimatedDurationHours || 2) * 60,
           targetAudience: shareVirtualCourseActivity.targetAudienceDetail || 'Todos los colaboradores',
-          videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+          videoUrl: '/videos/induccion-sst.mp4',
           videoDurationSeconds: 300,
           minWatchPercentageRequired: 80,
           questionsCount: 5,
@@ -4392,9 +4431,9 @@ export const TrainingModule: React.FC = () => {
       {/* MODAL 16A: COMPARTIR ENLACE DE INDUCCIÓN / REINDUCCIÓN EN AULA VIRTUAL */}
       {/* ============================================================== */}
       {shareInduction && (() => {
-        const linkedCourse = trainingState.virtualCourses.find(
+        const linkedCourse = allVirtualCourses.find(
           c => c.id === shareInduction.linkedVirtualCourseId || c.category === 'INDUCCION_GENERAL'
-        ) || trainingState.virtualCourses[0] || null;
+        ) || allVirtualCourses[0] || null;
 
         return (
           <VirtualCourseShareModal
@@ -4412,7 +4451,7 @@ export const TrainingModule: React.FC = () => {
       {/* MODAL 16B: RESULTADOS DE EVALUACIÓN Y COBERTURA EN AULA VIRTUAL AGAE */}
       {/* ============================================================== */}
       {assessmentResultsActivity && (() => {
-        const linkedCourse = trainingState.virtualCourses.find(
+        const linkedCourse = allVirtualCourses.find(
           c => c.id === assessmentResultsActivity.linkedVirtualCourseId ||
                c.code === assessmentResultsActivity.code ||
                (c.title || '').toLowerCase().trim() === (assessmentResultsActivity.topic || '').toLowerCase().trim()

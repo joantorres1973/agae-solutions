@@ -8,6 +8,7 @@ import { useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdo
 import { CopasstTouchSignatureModal } from '@/components/sst/copasst/CopasstTouchSignatureModal';
 import { CopasstDocumentEditorModal } from '@/components/sst/copasst/CopasstDocumentEditorModal';
 import { CopasstHybridDocumentModal } from '@/components/sst/copasst/CopasstHybridDocumentModal';
+import { CommitteeDocumentsWorkspace } from '@/components/sst/common/CommitteeDocumentsWorkspace';
 import { buildCopasstStructuredDraft, buildHybridDocumentPdf, buildRealDraftSections, exportHybridDocumentToWord, getTemplatesForMechanism } from '@/lib/copasst-word-export';
 import { UniversalSignTrigger } from '@/components/common/UniversalSignatureModal';
 import { CopasstFunctioningPanel } from '@/components/sst/copasst/CopasstFunctioningPanel';
@@ -305,10 +306,15 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
         syncCopasstVotesFromServer({
           voteCounts: data.voteCounts,
           voteCountsByWorkerId: data.voteCountsByWorkerId,
+          blankVotes: data.blankVotes,
           voterAuditLog: data.voterAuditLog
         });
         if (showToast) {
-          const totalVotes = (data.voterAuditLog || []).length;
+          const syncedCandidateVotes = Object.values(data.voteCounts || {}).reduce<number>(
+            (sum, v) => sum + Number(v || 0),
+            0
+          );
+          const totalVotes = syncedCandidateVotes + Number(data.blankVotes || 0);
           showNotification(
             added > 0
               ? `Se sincronizaron ${added} nueva(s) postulación(es) y ${totalVotes} voto(s) del servidor.`
@@ -1644,7 +1650,10 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
       {/* ============================================================== */}
       {activeTab === 'ELECTION' && !isCurrentVigia && (() => {
         const eligibleCount = Math.max(effectiveWorkerCount, 0);
-        const votesSubmitted = (copasstState.election.voterAuditLog || []).length;
+        const candidateVotesTotal = validCandidates.reduce((sum, c) => sum + (c.votesCount || 0), 0);
+        const blankVotesCount = Math.max(0, Number(copasstState.election.blankVotes || 0));
+        const nullVotesCount = Math.max(0, Number(copasstState.election.nullVotes || 0));
+        const votesSubmitted = candidateVotesTotal + blankVotesCount + nullVotesCount;
         const pendingVoters = Math.max(eligibleCount - votesSubmitted, 0);
         const participationPct = eligibleCount > 0 ? Math.min(100, Math.round((votesSubmitted / eligibleCount) * 100)) : 0;
         const isClosed = Boolean(copasstState.election.isClosed);
@@ -1973,7 +1982,31 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
                             );
                           })
                         )}
+                        {blankVotesCount > 0 && (
+                          <tr className="bg-slate-50/70">
+                            <td className="py-2.5 px-3 font-bold text-slate-700">Voto en Blanco</td>
+                            <td className="py-2.5 px-3 text-slate-500">—</td>
+                            <td className="py-2.5 px-3 text-slate-500">Urna electoral</td>
+                            <td className="py-2.5 px-3 text-center font-black text-slate-900">{blankVotesCount}</td>
+                            <td className="py-2.5 px-3 text-right">
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">
+                                Válido
+                              </span>
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
+                      {votesSubmitted > 0 && (
+                        <tfoot className="bg-slate-50 border-t border-slate-200">
+                          <tr>
+                            <td colSpan={3} className="py-2 px-3 text-right font-bold text-slate-600">
+                              Total votos emitidos
+                            </td>
+                            <td className="py-2 px-3 text-center font-black text-emerald-700">{votesSubmitted}</td>
+                            <td />
+                          </tr>
+                        </tfoot>
+                      )}
                     </table>
                   </div>
                 </div>
@@ -2920,144 +2953,53 @@ export const CopasstVigiaModule: React.FC<CopasstVigiaModuleProps> = ({ initialT
         };
 
         return (
-          <div className="space-y-4">
-            {/* Expediente del Período */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-black text-slate-900">
-                    Expediente Documental Híbrido — {isCurrentVigia ? 'Vigía SST' : 'COPASST'} ({copasstState.periodStart.slice(0, 4)} – {copasstState.periodEnd.slice(0, 4)})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Construye borradores con datos reales del proceso, edítalos en AGAE, fírmalos electrónicamente (con bloqueo de versión) o expórtalos a Word editable y PDF final.
-                  </p>
-                </div>
-                {copasstState.meetings.length > 0 && !isCurrentVigia && (
-                  <div className="flex items-center gap-2 text-xs shrink-0">
-                    <span className="font-bold text-slate-600">Reunión:</span>
-                    <select
-                      value={(selectedMeetingForDoc || copasstState.meetings[0])?.id || ''}
-                      onChange={e => setSelectedMeetingForDoc(copasstState.meetings.find(m => m.id === e.target.value) || null)}
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 font-semibold"
-                    >
-                      {copasstState.meetings.map(m => (
-                        <option key={m.id} value={m.id}>{m.actaCode} ({m.date})</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {periodDocs.length > 0 && (
-                <div className="space-y-2">
-                  <div className="text-xs font-black text-slate-800">Documentos guardados en el expediente ({periodDocs.length})</div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-                    {periodDocs.map(d => (
-                      <div key={d.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 truncate">{d.title}</div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
-                            <span className="px-1.5 py-0.5 rounded bg-slate-200 font-bold text-slate-800">{d.code} • {d.version}</span>
-                            <span className={`px-1.5 py-0.5 rounded font-bold ${d.status === 'FIRMADO' ? 'bg-emerald-100 text-emerald-800' : d.status === 'APROBADO' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'}`}>
-                              {d.status}
-                            </span>
-                            {d.signatures.length > 0 && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                                {d.signatures.length} firma{d.signatures.length === 1 ? '' : 's'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setHybridModalDoc(d)}
-                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-slate-700 cursor-pointer"
-                            title="Editar / Firmar"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => exportHybridDocumentToWord({ doc: d, organization })}
-                            className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 font-bold text-[10px] cursor-pointer"
-                            title="Exportar Word"
-                          >
-                            Word
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const res = buildHybridDocumentPdf({ doc: d, organization });
-                              setPdfPreviewModal({ uri: res.dataUri, fileName: res.fileName });
-                            }}
-                            className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                            title="Vista previa PDF"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const res = buildHybridDocumentPdf({ doc: d, organization });
-                              res.pdf.save(res.fileName);
-                            }}
-                            className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-                            title="Descargar PDF"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`¿Eliminar el documento "${d.title}" (${d.code} • ${d.version}) del expediente?`)) {
-                                deleteCopasstHybridDocument(d.id);
-                                showNotification(`Documento "${d.title}" eliminado del expediente.`, 'info');
-                              }
-                            }}
-                            className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                            title="Eliminar documento"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Plantillas disponibles según mecanismo (COPASST vs Vigía SST) */}
-              <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                <div className="text-xs font-black text-slate-800">
-                  Plantillas Institucionales ({isCurrentVigia ? 'Vigía SST' : 'COPASST'})
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                  {availableTemplates.map(tpl => {
-                    const missingMeeting = tpl.requiresMeeting && copasstState.meetings.length === 0;
-                    return (
-                      <div key={tpl.docType} className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col justify-between gap-2.5">
-                        <div>
-                          <div className="text-[10px] font-mono font-bold text-emerald-700">{tpl.code}</div>
-                          <div className="font-bold text-slate-900 mt-0.5">{tpl.title}</div>
-                          <div className="text-[10px] text-slate-500 mt-1">{tpl.normativeBasis}</div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={missingMeeting}
-                          onClick={() => openTemplateBuilder(tpl.docType, tpl.code, tpl.title)}
-                          className="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>{missingMeeting ? 'Requiere registrar reunión' : 'Construir / Abrir Documento'}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
+          <CommitteeDocumentsWorkspace
+            committeeTitle={isCurrentVigia ? 'Expediente Documental Vigía SST' : 'Expediente Documental COPASST'}
+            templatesPanelTitle={isCurrentVigia ? 'Plantillas del Vigía SST' : 'Plantillas del COPASST'}
+            periodStart={copasstState.periodStart}
+            periodEnd={copasstState.periodEnd}
+            documents={copasstState.hybridDocuments || []}
+            templates={availableTemplates}
+            meetings={copasstState.meetings || []}
+            selectedMeetingId={(selectedMeetingForDoc || copasstState.meetings[0])?.id || ''}
+            onSelectMeetingId={id =>
+              setSelectedMeetingForDoc(copasstState.meetings.find(m => m.id === id) || null)
+            }
+            onOpenTemplate={openTemplateBuilder}
+            onEditDocument={doc => setHybridModalDoc(doc)}
+            onExportWord={doc => exportHybridDocumentToWord({ doc, organization })}
+            onPreviewPdf={doc => {
+              const res = buildHybridDocumentPdf({ doc, organization });
+              setPdfPreviewModal({ uri: res.dataUri, fileName: res.fileName });
+            }}
+            onDownloadPdf={doc => {
+              const res = buildHybridDocumentPdf({ doc, organization });
+              res.pdf.save(res.fileName);
+            }}
+            onDeleteDocument={doc => {
+              if (
+                window.confirm(
+                  `¿Eliminar el documento "${doc.title}" (${doc.code} • ${doc.version}) del expediente?`
+                )
+              ) {
+                deleteCopasstHybridDocument(doc.id);
+                showNotification(`Documento "${doc.title}" eliminado del expediente.`, 'info');
+              }
+            }}
+            onDownloadDossier={docsToDownload => {
+              if (docsToDownload.length === 0) {
+                showNotification('No hay documentos generados en este período para descargar.', 'warning');
+                return;
+              }
+              docsToDownload.forEach(doc => {
+                const res = buildHybridDocumentPdf({ doc, organization });
+                res.pdf.save(res.fileName);
+              });
+              showNotification(`Descargando ${docsToDownload.length} documento(s) del expediente.`, 'success');
+            }}
+            meetingActDocType="MEETING_ACT"
+            commitmentDocType="COMMITMENTS_CONTROL"
+          />
         );
       })()}
 

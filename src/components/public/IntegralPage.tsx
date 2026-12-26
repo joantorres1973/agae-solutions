@@ -9,6 +9,7 @@ import { solutionHref } from '@/lib/solutions';
 import { PublicHeader } from './PublicHeader';
 import { PublicFooter } from './PublicFooter';
 import { ProfessionalDisclaimer } from './ProfessionalDisclaimer';
+import { whatsappLink } from './whatsapp-shared';
 
 /* Contenido de la página de AGAE Integral 360+ (edítalo aquí). */
 
@@ -107,13 +108,15 @@ export const IntegralPage: React.FC = () => (
           </p>
           <div className="flex flex-wrap gap-3.5 pt-1">
             <InfoButton />
-            <Link
-              href="/?vista=demo"
+            <a
+              href={whatsappLink('Hola AGAE SOLUTIONS, quiero solicitar una demo de la plataforma AGAE Integral 360+ y hablar con el administrador.')}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-3 whitespace-nowrap px-7 py-3.5 rounded-full bg-white/80 hover:bg-white border-2 border-[#0f3b5f] text-[#0f3b5f] font-semibold transition-all hover:-translate-y-0.5"
             >
               <Play className="w-4 h-4" />
               <span>Ver demo de la plataforma</span>
-            </Link>
+            </a>
           </div>
         </div>
 

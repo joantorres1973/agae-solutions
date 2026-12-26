@@ -15,6 +15,7 @@ import {
   Save,
   ShieldCheck,
   Trash2,
+  Upload,
   X
 } from 'lucide-react';
 import {
@@ -75,6 +76,9 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
   const [signerRole, setSignerRole] = useState('Integrante');
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
+  const [signMode, setSignMode] = useState<'MANUSCRITA' | 'FISICA'>('MANUSCRITA');
+  const [physicalSigFile, setPhysicalSigFile] = useState<{ name: string; dataUrl: string } | null>(null);
+  const physicalFileInputRef = useRef<HTMLInputElement>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef(false);
@@ -227,10 +231,15 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
   };
 
   const handleSave = (nextStatus?: CopasstHybridDocument['status']) => {
+    const nowIso = new Date().toISOString();
     const updated: CopasstHybridDocument = {
       ...doc,
       status: doc.signatures.length > 0 ? 'FIRMADO' : nextStatus || doc.status,
-      updatedAt: new Date().toISOString()
+      administrativeApproval:
+        nextStatus === 'APROBADO'
+          ? { approved: true, approvedAt: nowIso, note: 'Aprobación administrativa (no sustituye firma)' }
+          : doc.administrativeApproval,
+      updatedAt: nowIso
     };
     setDoc(updated);
     onSaveDoc(updated);
@@ -264,10 +273,15 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
   };
 
   const handleAddSignature = () => {
-    if (!selectedWorkerId || !hasStroke || !consentAccepted || !canvasRef.current) return;
+    if (!selectedWorkerId || !consentAccepted) return;
+    if (signMode === 'MANUSCRITA' && (!hasStroke || !canvasRef.current)) return;
+    if (signMode === 'FISICA' && !physicalSigFile) return;
     const w = activeWorkers.find(x => x.id === selectedWorkerId);
     if (!w) return;
-    const dataUrl = canvasRef.current.toDataURL('image/png');
+    const dataUrl =
+      signMode === 'MANUSCRITA' && canvasRef.current
+        ? canvasRef.current.toDataURL('image/png')
+        : '';
     const now = new Date().toISOString().replace('T', ' ').substring(0, 19);
     const sig: CopasstHybridDocSignature = {
       id: `hsig-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -277,6 +291,9 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
       position: w.position || 'Trabajador',
       role: signerRole.trim() || 'Participante',
       signatureDataUrl: dataUrl,
+      signatureMethod: signMode === 'FISICA' ? 'FIRMA_FISICA' : 'MANUSCRITA_PANTALLA',
+      physicalFileName: signMode === 'FISICA' ? physicalSigFile?.name : undefined,
+      physicalFileDataUrl: signMode === 'FISICA' ? physicalSigFile?.dataUrl : undefined,
       signedAt: now,
       consentAccepted: true,
       consentText: CONSENT_TEXT,
@@ -294,8 +311,9 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
     };
     setDoc(updated);
     onSaveDoc(updated);
-    setConsentAccepted(false);
     clearCanvas();
+    setPhysicalSigFile(null);
+    setConsentAccepted(false);
   };
 
   const handlePreviewPdf = () => {
@@ -631,10 +649,11 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
                   <button
                     type="button"
                     onClick={() => handleSave('APROBADO')}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-600 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    title="Aprobación administrativa (no sustituye la firma del documento)"
                   >
                     <FileCheck className="w-4 h-4" />
-                    <span>Aprobar Documento</span>
+                    <span>Aprobación Administrativa</span>
                   </button>
                 </div>
               )}
@@ -686,69 +705,163 @@ export const CopasstHybridDocumentModal: React.FC<CopasstHybridDocumentModalProp
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800">3. Firma Manuscrita (PC, Celular o Tableta)</span>
-                  <button
-                    type="button"
-                    onClick={clearCanvas}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Limpiar
-                  </button>
+                  <span className="font-bold text-slate-800">3. Modalidad de Firma (PC, Celular, Tableta o Física)</span>
                 </div>
-                <div className="border-2 border-dashed border-slate-300 rounded-xl overflow-hidden bg-white touch-none">
-                  <canvas
-                    ref={canvasRef}
-                    width={680}
-                    height={170}
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerUp}
-                    className="w-full h-40 cursor-crosshair block"
-                  />
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={!selectedWorkerId || !hasStroke || !consentAccepted}
-                    onClick={handleAddSignature}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Registrar Firma en {doc.version}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-slate-200">
-                <div className="font-bold text-slate-900">Firmas Registradas ({doc.signatures.length})</div>
-                {doc.signatures.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-500">
-                    Sin firmas electrónicas aún. Puedes firmar arriba o exportar el Word/PDF para firma física.
+                <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSignMode('MANUSCRITA')}
+                      className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold border cursor-pointer ${
+                        signMode === 'MANUSCRITA'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      Firma manuscrita en pantalla
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSignMode('FISICA')}
+                      className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold border cursor-pointer ${
+                        signMode === 'FISICA'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      Firma física (Descargar y cargar evidencia)
+                    </button>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {doc.signatures.map(sig => (
-                      <div key={sig.id} className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 flex items-center gap-2.5">
-                        <img
-                          src={sig.signatureDataUrl}
-                          alt={`Firma ${sig.workerName}`}
-                          className="w-20 h-11 object-contain bg-white border border-slate-200 rounded-lg shrink-0"
+
+                  {signMode === 'MANUSCRITA' ? (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-800">
+                          Traza tu firma con dedo, lápiz digital o mouse:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearCanvas}
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" /> Limpiar y repetir
+                        </button>
+                      </div>
+                      <div className="border-2 border-dashed border-slate-300 rounded-xl overflow-hidden bg-white touch-none">
+                        <canvas
+                          ref={canvasRef}
+                          width={680}
+                          height={170}
+                          onPointerDown={handlePointerDown}
+                          onPointerMove={handlePointerMove}
+                          onPointerUp={handlePointerUp}
+                          onPointerCancel={handlePointerUp}
+                          className="w-full h-40 cursor-crosshair block"
                         />
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 truncate">{sig.workerName}</div>
-                          <div className="text-[10px] text-slate-600 truncate">
-                            C.C. {sig.docNumber} • {sig.role}
-                          </div>
-                          <div className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
-                            <ShieldCheck className="w-3 h-3" /> {sig.signedAt} ({sig.versionSigned})
+                      </div>
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={!selectedWorkerId || !hasStroke || !consentAccepted}
+                          onClick={handleAddSignature}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Registrar Firma Manuscrita en {doc.version}</span>
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-700">
+                          <strong>1.</strong> Descarga el PDF ({doc.version}), imprímelo, fírmalo manualmente y cárgalo como evidencia.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleDownloadPdf}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Descargar PDF para Firmar
+                        </button>
+                      </div>
+                      <div className="p-3 rounded-xl bg-teal-50/50 border border-teal-200 flex flex-wrap items-center justify-between gap-2">
+                        <input
+                          ref={physicalFileInputRef}
+                          type="file"
+                          accept=".pdf,image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          onChange={e => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const r = new FileReader();
+                            r.onload = () => {
+                              if (typeof r.result === 'string') {
+                                setPhysicalSigFile({ name: f.name, dataUrl: r.result });
+                              }
+                            };
+                            r.readAsDataURL(f);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => physicalFileInputRef.current?.click()}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 font-bold text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{physicalSigFile ? `Cambiar: ${physicalSigFile.name}` : 'Cargar documento firmado (PDF/Imagen)'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!selectedWorkerId || !physicalSigFile || !consentAccepted}
+                          onClick={handleAddSignature}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Registrar Firma Física en {doc.version}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-slate-200">
+                  <div className="font-bold text-slate-900">Firmas Registradas ({doc.signatures.length})</div>
+                  {doc.signatures.length === 0 ? (
+                    <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-slate-500">
+                      Sin firmas registradas aún en {doc.version}. Elige firma manuscrita en pantalla o carga la evidencia física firmada.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {doc.signatures.map(sig => (
+                        <div key={sig.id} className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 flex items-center gap-2.5">
+                          {sig.signatureDataUrl ? (
+                            <img
+                              src={sig.signatureDataUrl}
+                              alt={`Firma ${sig.workerName}`}
+                              className="w-20 h-11 object-contain bg-white border border-slate-200 rounded-lg shrink-0"
+                            />
+                          ) : (
+                            <div className="w-20 h-11 bg-white border border-emerald-200 rounded-lg shrink-0 flex items-center justify-center text-[10px] font-bold text-emerald-700 px-1 text-center">
+                              Física
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{sig.workerName}</div>
+                            <div className="text-[10px] text-slate-600 truncate">
+                              C.C. {sig.docNumber} • {sig.role}
+                            </div>
+                            <div className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
+                              <ShieldCheck className="w-3 h-3" /> {sig.signedAt} ({sig.versionSigned})
+                            </div>
+                            {sig.physicalFileName && (
+                              <div className="text-[9px] text-slate-500 truncate">Soporte: {sig.physicalFileName}</div>
+                            )}
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
             </div>
           )}
         </div>

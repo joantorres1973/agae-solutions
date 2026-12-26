@@ -97,6 +97,36 @@ function verificarEstadoAdministrativoTenant(string $tenantId): ?array
 
 $accion = $_GET['accion'] ?? 'obtener';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+function leerCursosGlobalesAula(string $tenantQuery): array
+{
+    $file = __DIR__ . '/data/aula_virtual_global.json';
+    if (!file_exists($file)) {
+        return [];
+    }
+    $raw = @file_get_contents($file);
+    $decoded = @json_decode((string) $raw, true);
+    if (!is_array($decoded)) {
+        return [];
+    }
+    $nit = preg_replace('/[^0-9]/', '', $tenantQuery) ?? '';
+    $res = [];
+    foreach ($decoded as $c) {
+        if (!is_array($c) || empty($c['isPublished'])) {
+            continue;
+        }
+        $targetType = ($c['targetType'] ?? 'ALL') === 'SPECIFIC' ? 'SPECIFIC' : 'ALL';
+        $targetNits = array_map(
+            static fn ($n) => preg_replace('/[^0-9]/', '', (string) $n) ?? '',
+            is_array($c['targetNits'] ?? null) ? $c['targetNits'] : []
+        );
+        if ($targetType === 'ALL' || ($nit !== '' && in_array($nit, $targetNits, true))) {
+            $c['isAdminGlobalCourse'] = true;
+            $res[] = $c;
+        }
+    }
+    return $res;
+}
+
 $tenantQuery = normalizarTenant((string) ($_GET['tenant'] ?? ($_SERVER['HTTP_X_TENANT_ID'] ?? '')));
 
 // Aula Virtual pública (?aula=…&nit=…): SIN sesión, pero SOLO el catálogo de cursos publicados y los
@@ -116,6 +146,12 @@ if ($accion === 'aula_publica') {
         is_array($estado['trainingState']['virtualCourses'] ?? null) ? $estado['trainingState']['virtualCourses'] : [],
         fn ($c) => is_array($c) && !empty($c['isPublished'])
     ));
+    $idsExistentes = array_map(static fn ($c) => (string) ($c['id'] ?? ''), $cursos);
+    foreach (leerCursosGlobalesAula($tenantQuery) as $cursoGlobal) {
+        if (!in_array((string) ($cursoGlobal['id'] ?? ''), $idsExistentes, true)) {
+            $cursos[] = $cursoGlobal;
+        }
+    }
     // Sin la respuesta correcta ni la explicación: la evaluación la califica el servidor (aula_registrar_resultado)
     foreach ($cursos as &$curso) {
         if (is_array($curso['questions'] ?? null)) {
@@ -139,6 +175,39 @@ if ($accion === 'aula_publica') {
             'trainingState' => ['virtualCourses' => $cursos]
         ]
     ]);
+}
+
+// Aula Virtual pública: autocompletar nombre y cargo cuando el colaborador ingresa su cédula exacta
+if ($accion === 'aula_buscar_trabajador' && $metodo === 'GET') {
+    if ($tenantQuery === '' || $tenantQuery === 'default' || $tenantQuery === 'demo') {
+        responder(200, ['ok' => true, 'found' => false, 'worker' => null]);
+    }
+    if (verificarEstadoAdministrativoTenant($tenantQuery) !== null) {
+        responder(200, ['ok' => true, 'found' => false, 'worker' => null]);
+    }
+    $docClean = strtoupper(preg_replace('/[^a-zA-Z0-9]/', '', (string) ($_GET['doc'] ?? '')) ?? '');
+    if (strlen($docClean) < 4) {
+        responder(200, ['ok' => true, 'found' => false, 'worker' => null]);
+    }
+    $estado = leerEstadoTenant($tenantQuery);
+    $trabajadores = is_array($estado['workers'] ?? null) ? $estado['workers'] : [];
+    foreach ($trabajadores as $w) {
+        if (!is_array($w)) continue;
+        $wDoc = strtoupper(preg_replace('/[^a-zA-Z0-9]/', '', (string) ($w['docNumber'] ?? '')) ?? '');
+        if ($wDoc === $docClean) {
+            $fullName = trim((string) (($w['firstName'] ?? '') . ' ' . ($w['lastName'] ?? '')));
+            $position = trim((string) ($w['position'] ?? ''));
+            responder(200, [
+                'ok' => true,
+                'found' => true,
+                'worker' => [
+                    'name' => $fullName !== '' ? $fullName : (string) ($w['name'] ?? 'Colaborador'),
+                    'position' => $position !== '' ? $position : 'Colaborador'
+                ]
+            ]);
+        }
+    }
+    responder(200, ['ok' => true, 'found' => false, 'worker' => null]);
 }
 
 // Aula Virtual pública: un participante (sin sesión, desde cualquier dispositivo) envía sus RESPUESTAS.
@@ -175,6 +244,11 @@ if ($accion === 'aula_registrar_resultado' && $metodo === 'POST') {
         $curso = null;
         foreach ((is_array($estado['trainingState']['virtualCourses'] ?? null) ? $estado['trainingState']['virtualCourses'] : []) as $c) {
             if (is_array($c) && !empty($c['isPublished']) && (string) ($c['id'] ?? '') === $cursoId) { $curso = $c; break; }
+        }
+        if ($curso === null) {
+            foreach (leerCursosGlobalesAula($tenantQuery) as $cg) {
+                if ((string) ($cg['id'] ?? '') === $cursoId) { $curso = $cg; break; }
+            }
         }
         if ($curso === null) { $error = [404, 'El curso no existe o no está publicado.']; return false; }
 

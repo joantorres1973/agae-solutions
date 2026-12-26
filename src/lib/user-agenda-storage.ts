@@ -5,22 +5,34 @@
 import { UserAgendaEvent } from '@/types/user-agenda';
 import { Task, AcpmAction } from '@/types';
 import { INITIAL_USER_AGENDA_EVENTS } from './user-agenda-mock';
+import { resolveCurrentTenantId } from './qr-reports-storage';
 
 export const AGENDA_STORAGE_KEY = 'agae_user_personal_agenda_v1';
 export const ALARM_DISMISSED_KEY = 'agae_agenda_alarms_dismissed_v1';
 export const ALARM_SNOOZED_KEY = 'agae_agenda_alarms_snoozed_v1';
 
+function getTenantAgendaKey(): string {
+  if (typeof window === 'undefined') return AGENDA_STORAGE_KEY;
+  try {
+    const tid = resolveCurrentTenantId();
+    return tid && tid !== 'default' ? `${AGENDA_STORAGE_KEY}_${tid}` : AGENDA_STORAGE_KEY;
+  } catch {
+    return AGENDA_STORAGE_KEY;
+  }
+}
+
 export function getUserAgendaEvents(): UserAgendaEvent[] {
   if (typeof window === 'undefined') return INITIAL_USER_AGENDA_EVENTS;
   try {
     const isCleanEnv = localStorage.getItem('agae_is_clean_client_env') !== 'false';
-    const raw = localStorage.getItem(AGENDA_STORAGE_KEY);
+    const key = getTenantAgendaKey();
+    const raw = localStorage.getItem(key);
     if (!raw) {
       if (isCleanEnv) {
-        localStorage.setItem(AGENDA_STORAGE_KEY, JSON.stringify([]));
+        localStorage.setItem(key, JSON.stringify([]));
         return [];
       }
-      localStorage.setItem(AGENDA_STORAGE_KEY, JSON.stringify(INITIAL_USER_AGENDA_EVENTS));
+      localStorage.setItem(key, JSON.stringify(INITIAL_USER_AGENDA_EVENTS));
       return INITIAL_USER_AGENDA_EVENTS;
     }
     const parsed = JSON.parse(raw);
@@ -37,7 +49,7 @@ export function getUserAgendaEvents(): UserAgendaEvent[] {
           evt.responsibleName?.includes('Marcela Rincón');
         const cleanOnly = parsed.filter(evt => !isMockEvent(evt));
         if (cleanOnly.length !== parsed.length) {
-          localStorage.setItem(AGENDA_STORAGE_KEY, JSON.stringify(cleanOnly));
+          localStorage.setItem(key, JSON.stringify(cleanOnly));
         }
         return cleanOnly;
       }
@@ -53,7 +65,7 @@ export function getUserAgendaEvents(): UserAgendaEvent[] {
 export function saveUserAgendaEvents(events: UserAgendaEvent[]): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(AGENDA_STORAGE_KEY, JSON.stringify(events));
+    localStorage.setItem(getTenantAgendaKey(), JSON.stringify(events));
     window.dispatchEvent(new CustomEvent('agae-agenda-events-updated', { detail: events }));
   } catch (e) {
     console.error('Error guardando agenda en localStorage:', e);

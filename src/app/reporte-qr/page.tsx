@@ -34,11 +34,22 @@ function QrReportFormContent() {
   const searchParams = useSearchParams();
 
   // Read query params from QR scan URL
+  const nitParam = (searchParams?.get('nit') || '').trim();
   const initialCompany = searchParams?.get('empresa') || 'Mi Empresa';
-  const initialSede = searchParams?.get('sede') || 'Sede Principal';
+  const sedesParam = (searchParams?.get('sedes') || '')
+    .split('|')
+    .map(s => s.trim())
+    .filter(Boolean);
+  const sedeParam = (searchParams?.get('sede') || '').trim();
+  const initialSede = sedeParam || sedesParam[0] || 'Sede Principal';
 
   const [companyName, setCompanyName] = useState<string>(initialCompany);
   const [siteName, setSiteName] = useState<string>(initialSede);
+  const [companySedes, setCompanySedes] = useState<string[]>(() => {
+    const base = [...sedesParam];
+    if (sedeParam && !base.includes(sedeParam)) base.unshift(sedeParam);
+    return base;
+  });
   const [locationDetail, setLocationDetail] = useState<string>('');
   const [reportType, setReportType] = useState<QrReportType>('CONDICION_INSEGURA');
   const [priority, setPriority] = useState<QrReportPriority>('ALTA');
@@ -60,15 +71,21 @@ function QrReportFormContent() {
   const [submittedReport, setSubmittedReport] = useState<SstQrReport | null>(null);
   const [syncStatus, setSyncStatus] = useState<'IDLE' | 'SYNCING' | 'SYNCED' | 'OFFLINE'>('IDLE');
 
-  // Available sedes list for quick selection
-  const availableSedes = [
-    'Sede Principal - Nave de Fabricación',
-    'Sede Fontibón - Centro Logístico',
-    'Centro de Distribución Calle 80',
-    'Sede Operativa Norte',
-    'Taller Central de Mantenimiento',
-    'Otra Sede / En Misión Operativa'
-  ];
+  // Lista dinámica de sedes reales de la empresa (sin sedes de ejemplo hardcodeadas)
+  const availableSedes = React.useMemo(() => {
+    const merged: string[] = [];
+    const pushUnique = (name: string) => {
+      const clean = name.trim();
+      if (clean && !merged.includes(clean)) merged.push(clean);
+    };
+    companySedes.forEach(pushUnique);
+    if (sedeParam) pushUnique(sedeParam);
+    if (merged.length === 0) {
+      pushUnique('Sede Principal');
+    }
+    pushUnique('Otra Sede / En Misión Operativa');
+    return merged;
+  }, [companySedes, sedeParam]);
 
   useEffect(() => {
     if (searchParams?.get('empresa')) {
@@ -77,6 +94,44 @@ function QrReportFormContent() {
     if (searchParams?.get('sede')) {
       setSiteName(searchParams.get('sede')!);
     }
+
+    const fromParam = (searchParams?.get('sedes') || '')
+      .split('|')
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (fromParam.length > 0) {
+      setCompanySedes(fromParam);
+      if (!searchParams?.get('sede')) {
+        setSiteName(fromParam[0]);
+      }
+    }
+
+    // Cargar sedes reales desde el servidor por NIT de la empresa
+    const nitClean = (searchParams?.get('nit') || '').trim();
+    if (!nitClean) return;
+
+    let cancelled = false;
+    fetch(`/api/reportes.php?accion=sedes&tenant=${encodeURIComponent(nitClean)}`, {
+      cache: 'no-store'
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (cancelled || !data?.ok) return;
+        if (data.companyName && !searchParams?.get('empresa')) {
+          setCompanyName(data.companyName);
+        }
+        if (Array.isArray(data.sedes) && data.sedes.length > 0) {
+          setCompanySedes(data.sedes);
+          if (!searchParams?.get('sede')) {
+            setSiteName(data.sedes[0]);
+          }
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [searchParams]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

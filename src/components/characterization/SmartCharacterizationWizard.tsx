@@ -76,7 +76,11 @@ import {
   verifyAccountAvailability
 } from '@/lib/auth';
 import { sendCredentialsByEmail } from '@/lib/auth-email-service';
-import { calculateQuotePricing } from '@/lib/pricing-calculator';
+import {
+  calculateQuotePricing,
+  fetchSoftwarePricingConfig,
+  SoftwarePricingConfig
+} from '@/lib/pricing-calculator';
 
 interface SmartCharacterizationWizardProps {
   onClose?: () => void;
@@ -229,6 +233,13 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
 
   // Asegurar que activeWizardStep esté en rango 1..3
   const currentStep = Math.min(3, Math.max(1, activeWizardStep || 1));
+
+  // Al entrar o cambiar de paso, iniciar siempre arriba de la página
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [currentStep]);
 
   // Sincronizar si cambia el draft externamente o se reinicia a ceros
   useEffect(() => {
@@ -465,6 +476,12 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
   // - Valor mínimo base inicia desde $250.000 + IVA por módulo para microempresa (1 a 10 trab.), escalando según tamaño (11-50: $380k, 51-200: $550k, >200: $750k).
   // - Entre más módulos contrate más económico (1 mod: 0%, 2 mod: 10%, 3 mod: 20%, 4+ mod: 30% OFF).
   // En todos los casos: Este valor es un estimado y puede variar si la organización cuenta con un riesgo adicional no identificado.
+  const [pricingOverrides, setPricingOverrides] = useState<SoftwarePricingConfig | null>(null);
+
+  useEffect(() => {
+    fetchSoftwarePricingConfig().then(setPricingOverrides);
+  }, []);
+
   const pricingEstimate = useMemo(() => {
     return calculateQuotePricing({
       workers: localChar.size.totalTrabajadores || 10,
@@ -472,9 +489,10 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
       serviceModality,
       selectedModules: selectedModulesToBuy,
       outsourcedSystems,
-      billingCycle: 'MENSUAL'
+      billingCycle: 'MENSUAL',
+      pricingOverrides
     });
-  }, [localChar.size.totalTrabajadores, localChar.sst.claseRiesgoArl, selectedModulesToBuy, serviceModality, outsourcedSystems]);
+  }, [localChar.size.totalTrabajadores, localChar.sst.claseRiesgoArl, selectedModulesToBuy, serviceModality, outsourcedSystems, pricingOverrides]);
 
   // Confirmar y aplicar automáticamente la caracterización a la plataforma
   const handleFinalizeAndActivate = async () => {
@@ -496,7 +514,11 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
       s.nombre?.includes('Fontibón') ||
       s.nombre?.includes('Guayabal');
     const sanitizedSites = (localChar.sites || []).filter(s => !isMockSite(s));
-    const effectiveSites = sanitizedSites.length > 0 ? sanitizedSites : [{
+    const effectiveSites = sanitizedSites.length > 0
+      ? sanitizedSites.map((s, idx) =>
+          idx === 0 && !(s.nombre || '').trim() ? { ...s, nombre: 'Sede Principal' } : s
+        )
+      : [{
       id: 'site-principal',
       nombre: 'Sede Principal',
       ubicacion: '',
@@ -1361,7 +1383,7 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
               <input
                 type="text"
                 placeholder="Ej. Sede Principal, Sede Central, Oficina Principal..."
-                value={localChar.sites?.[0]?.nombre || 'Sede Principal'}
+                value={localChar.sites?.[0]?.nombre ?? 'Sede Principal'}
                 onChange={e => {
                   const val = e.target.value;
                   handleUpdate(prev => {
@@ -3498,28 +3520,18 @@ export const SmartCharacterizationWizard: React.FC<SmartCharacterizationWizardPr
                 </button>
               )}
 
-              {/* Botón Configurar Plataforma de Inmediato */}
-              <button
-                type="button"
-                onClick={handleFinalizeAndActivate}
-                className="w-full sm:w-auto py-3.5 px-5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
-              >
-                <Zap className="w-4 h-4 text-emerald-300" />
-                <span>Configurar y Comenzar</span>
-              </button>
-
-              {/* Botón Demo Interactivo */}
-              <button
-                type="button"
-                onClick={() => {
-                  updateCharacterization(localChar);
-                  setPortalView('demo');
-                }}
+              {/* Botón Ver Demo -> WhatsApp con Administrador */}
+              <a
+                href={whatsappLink(
+                  `Hola AGAE SOLUTIONS, quiero solicitar una demo personalizada para ${localChar.identification.razonSocial || 'mi empresa'} (${localChar.size.totalTrabajadores || 1} trabajadores) y hablar con el administrador.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="w-full sm:w-auto py-3.5 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-semibold text-xs border border-white/10 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Ver Demo</span>
-              </button>
+              </a>
             </div>
           </div>
         </div>

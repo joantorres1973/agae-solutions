@@ -3,7 +3,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/lib/store';
 import { useAuth, saveProvisionedAccount, deleteProvisionedAccount, getProvisionedAccounts } from '@/lib/auth';
+import { authHeaders } from '@/lib/auth-token';
 import { ModuleType } from '@/types';
+import { SST_PROCESSES_CATALOG } from '@/types/sst-processes';
 import {
   Users,
   UserCheck,
@@ -137,6 +139,104 @@ export const UserAccessManagement: React.FC = () => {
   const { organization, characterization, showNotification, updateSstResponsible, sstResponsible } = useApp();
   const { user, updateUser } = useAuth();
 
+  const allSstToolIds = useMemo(
+    () => SST_PROCESSES_CATALOG.flatMap(p => p.tools.map(t => t.id)),
+    []
+  );
+  const allSidebarIds = useMemo(
+    () => [
+      { id: 'mi-gestion', label: 'Mi Agenda' },
+      { id: 'trabajadores', label: 'Trabajadores' },
+      { id: 'riesgos', label: 'Riesgos' },
+      { id: 'inspecciones', label: 'Inspecciones' },
+      { id: 'reportes', label: 'Reportes' },
+      { id: 'acpm', label: 'Acciones (ACPM)' },
+      { id: 'documentos', label: 'Listado Maestro' },
+      { id: 'activos', label: 'Activos' },
+      { id: 'capacitacion', label: 'Capacitación' },
+      { id: 'indicadores', label: 'Indicadores' },
+      { id: 'configuracion', label: 'Configuración' }
+    ],
+    []
+  );
+  const [serverRequests, setServerRequests] = useState<any[]>([]);
+  const [serverCompanyUsers, setServerCompanyUsers] = useState<any[]>([]);
+  const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+  const [reqName, setReqName] = useState('');
+  const [reqEmail, setReqEmail] = useState('');
+  const [reqCargo, setReqCargo] = useState('');
+  const [reqMotivo, setReqMotivo] = useState('');
+  const [reqSystems, setReqSystems] = useState<string[]>(['SST']);
+  const [reqSidebar, setReqSidebar] = useState<string[]>(['trabajadores', 'riesgos', 'inspecciones', 'reportes']);
+  const [reqSstTools, setReqSstTools] = useState<string[]>([]);
+  const [submittingReq, setSubmittingReq] = useState(false);
+
+  const loadMyUserRequests = async () => {
+    try {
+      const res = await fetch('/api/admin-master.php?accion=listar_mis_solicitudes_usuarios', {
+        headers: authHeaders()
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.ok) {
+          setServerRequests(Array.isArray(data.solicitudes) ? data.solicitudes : []);
+          setServerCompanyUsers(Array.isArray(data.usuariosEmpresa) ? data.usuariosEmpresa : []);
+        }
+      }
+    } catch {
+      // ignore offline
+    }
+  };
+
+  useEffect(() => {
+    if (user?.rol === 'cliente') {
+      loadMyUserRequests();
+    }
+  }, [user?.usuario, user?.nit]);
+
+  const handleSubmitUserRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reqName.trim() || !reqEmail.trim()) {
+      showNotification('Ingresa nombre completo y correo electrónico del usuario.', 'warning');
+      return;
+    }
+    setSubmittingReq(true);
+    try {
+      const res = await fetch('/api/admin-master.php?accion=solicitar_usuario_empresa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({
+          nombre: reqName.trim(),
+          email: reqEmail.trim(),
+          cargo: reqCargo.trim() || 'Usuario Operativo',
+          motivo: reqMotivo.trim(),
+          permisosSolicitados: {
+            mode: 'CUSTOM',
+            systems: reqSystems,
+            sidebar: reqSidebar,
+            sstTools: reqSstTools.length > 0 ? reqSstTools : null
+          }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        showNotification(data.mensaje || 'Solicitud enviada al Super-Administrador AGAE.', 'success');
+        setIsRequestModalOpen(false);
+        setReqName('');
+        setReqEmail('');
+        setReqCargo('');
+        setReqMotivo('');
+        loadMyUserRequests();
+      } else {
+        showNotification(data.error || 'No se pudo enviar la solicitud.', 'warning');
+      }
+    } catch {
+      showNotification('Error de conexión al enviar la solicitud.', 'warning');
+    } finally {
+      setSubmittingReq(false);
+    }
+  };
+
   // Cargar usuarios desde localStorage o inicializar con los datos de la empresa actual
   const buildDefaultCompanyUsers = () => {
     const cleanNit = (characterization.identification?.nit || organization.nit || '901000000').replace(/[^0-9]/g, '').slice(0, 9);
@@ -151,8 +251,8 @@ export const UserAccessManagement: React.FC = () => {
       name: currentName,
       email: currentEmail,
       username: currentUsername,
-      jobTitle: user?.cargo || 'Administrador Principal',
-      role: 'Administrador Principal / Líder de Gestión',
+      jobTitle: user?.cargo || 'Responsable del SG-SST',
+      role: 'Responsable del SG-SST / Administrador Principal',
       permissionLevel: 'TOTAL',
       customPermissionsLabel: 'Total (Lectura / Escritura / Aprobación Técnica)',
       allowedModules: organization.activeModules?.length ? organization.activeModules : ['SST', 'ENVIRONMENTAL', 'PESV', 'ISO_9001', 'ISO_14001', 'ISO_45001'],
@@ -162,24 +262,7 @@ export const UserAccessManagement: React.FC = () => {
       createdAt: new Date().toISOString().substring(0, 10)
     };
 
-    const managerName = characterization.identification?.representanteLegal || currentName || 'Gerente General';
-    const defaultManager: SystemUser = {
-      id: `usr-manager-${Date.now() + 1}`,
-      name: managerName,
-      email: `gerencia@${(organization.name || '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'empresa'}.com`,
-      username: `gerencia.${cleanNit || '01'}`,
-      jobTitle: 'Gerente General',
-      role: 'Gerente General / Representante Legal',
-      permissionLevel: 'TOTAL',
-      customPermissionsLabel: 'Total (Aprobación & Dirección General)',
-      allowedModules: organization.activeModules?.length ? organization.activeModules : ['SST', 'ENVIRONMENTAL', 'PESV', 'ISO_9001', 'ISO_14001', 'ISO_45001'],
-      status: 'ACTIVO',
-      isPrimaryAdmin: false,
-      temporaryPassword: `Agae${new Date().getFullYear()}*Gerencia`,
-      createdAt: new Date().toISOString().substring(0, 10)
-    };
-
-    return [defaultHseqLeader, defaultManager];
+    return [defaultHseqLeader];
   };
 
   const [users, setUsers] = useState<SystemUser[]>(() => {
@@ -196,11 +279,17 @@ export const UserAccessManagement: React.FC = () => {
               (user?.usuario && u.email?.toLowerCase() === (user.usuario || '').toLowerCase())
             );
             if (matchesCurrentCompany) {
-              const hasPrimary = parsed.some((u: SystemUser) => u.isPrimaryAdmin);
-              if (!hasPrimary) {
-                parsed[0].isPrimaryAdmin = true;
+              // Eliminar el usuario sintético de Gerente General que antes se autogeneraba
+              const filtered = parsed.filter(
+                (u: SystemUser) => !(u.id?.startsWith('usr-manager-') && u.username?.startsWith('gerencia.') && !u.isPrimaryAdmin)
+              );
+              if (filtered.length > 0) {
+                const hasPrimary = filtered.some((u: SystemUser) => u.isPrimaryAdmin);
+                if (!hasPrimary) {
+                  filtered[0].isPrimaryAdmin = true;
+                }
+                return filtered;
               }
-              return parsed;
             }
           }
         }
@@ -359,11 +448,24 @@ export const UserAccessManagement: React.FC = () => {
       formPermissionLevel === 'AUDITORIA' ? 'Auditoría & Hallazgos' : 'Solo Lectura'
     );
 
+    if (!editingUserId) {
+      showNotification(
+        'La creación directa de usuarios está deshabilitada. Usa "Solicitar Usuario Especial" para que el Administrador AGAE habilite los módulos y credenciales.',
+        'warning'
+      );
+      return;
+    }
+
     if (editingUserId) {
-      // Actualizar existente
+      // Actualizar existente (sin permitir elevar a acceso ilimitado TOTAL si no es Admin Principal)
       setUsers(prev => {
         const next = prev.map(u => {
           if (u.id === editingUserId) {
+            const safePermissionLevel = u.isPrimaryAdmin
+              ? formPermissionLevel
+              : formPermissionLevel === 'TOTAL'
+              ? (u.permissionLevel === 'TOTAL' ? 'EDICION' : u.permissionLevel)
+              : formPermissionLevel;
             return {
               ...u,
               name: formName.trim(),
@@ -371,11 +473,11 @@ export const UserAccessManagement: React.FC = () => {
               username: formUsername.trim().toLowerCase(),
               jobTitle: formJobTitle.trim() || 'Colaborador',
               role: finalRole,
-              permissionLevel: formPermissionLevel,
+              permissionLevel: safePermissionLevel,
               customPermissionsLabel: finalLabel,
               allowedModules: formModules,
               status: formStatus,
-              isPrimaryAdmin: formIsPrimaryAdmin ? true : (u.isPrimaryAdmin && !prev.some(other => other.id !== u.id && other.isPrimaryAdmin) ? true : false),
+              isPrimaryAdmin: u.isPrimaryAdmin,
               temporaryPassword: formPassword.trim() || u.temporaryPassword
             };
           }
@@ -735,25 +837,76 @@ export const UserAccessManagement: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
-              onClick={handleLoadSuggestedRoles}
-              className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-200"
-              title="Cargar perfiles estándar de apoyo (COPASST, Auditoría, Brigadas)"
+              type="button"
+              onClick={() => {
+                setReqSystems(organization.activeModules?.length ? organization.activeModules : ['SST']);
+                setReqSstTools(
+                  Array.isArray(organization.allowedSstTools)
+                    ? organization.allowedSstTools
+                    : allSstToolIds.slice(0, 4)
+                );
+                setIsRequestModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+              title="Solicitar al Super-Administrador AGAE la creación de un usuario con acceso a módulos específicos y envío de credenciales"
             >
-              <Users className="w-3.5 h-3.5 text-slate-600" />
-              <span>Cargar Roles Sugeridos</span>
-            </button>
-
-            <button
-              onClick={handleOpenCreateModal}
-              className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>+ Nuevo Usuario / Asignar Perfil</span>
+              <ShieldCheck className="w-4 h-4" />
+              <span>Solicitar Usuario Especial</span>
             </button>
           </div>
         </div>
+
+        {(serverRequests.length > 0 || serverCompanyUsers.length > 1) && (
+          <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-black text-indigo-950 uppercase">
+                Solicitudes de Usuarios Especiales al Administrador AGAE ({serverRequests.length})
+              </span>
+              <button
+                type="button"
+                onClick={loadMyUserRequests}
+                className="text-[10px] font-bold text-indigo-700 hover:underline cursor-pointer"
+              >
+                Actualizar estado
+              </button>
+            </div>
+            {serverRequests.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {serverRequests.map(sol => (
+                  <div
+                    key={sol.id}
+                    className="p-2.5 rounded-lg bg-white border border-indigo-100 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">{sol.nombre}</div>
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {sol.email} • {sol.cargo}
+                      </div>
+                      {sol.usuarioCreado && (
+                        <div className="text-[10px] font-mono text-emerald-700">
+                          Usuario: {sol.usuarioCreado}
+                        </div>
+                      )}
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        sol.estado === 'APROBADA'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : sol.estado === 'RECHAZADA'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {sol.estado}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Métricas Rápidas */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
@@ -761,7 +914,7 @@ export const UserAccessManagement: React.FC = () => {
             <span className="text-[10px] font-bold text-slate-500 block uppercase tracking-wider">Total Usuarios</span>
             <div className="flex items-baseline gap-1.5 mt-0.5">
               <span className="text-lg font-black text-slate-900">{users.length}</span>
-              <span className="text-[10px] text-emerald-700 font-semibold">Ilimitados en Plan</span>
+              <span className="text-[10px] text-indigo-700 font-semibold">Gestionados por AGAE</span>
             </div>
           </div>
 
@@ -977,16 +1130,6 @@ export const UserAccessManagement: React.FC = () => {
                       {/* Acciones */}
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {!u.isPrimaryAdmin && (
-                            <button
-                              onClick={() => handleSetAsPrimaryAdmin(u)}
-                              className="px-2 py-1 rounded-md text-[10px] font-bold text-slate-700 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 border border-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
-                              title="Designar como Administrador Principal de la Plataforma (Líder HSEQ)"
-                            >
-                              <ShieldCheck className="w-3 h-3 text-slate-500" />
-                              <span>Hacer Admin</span>
-                            </button>
-                          )}
                           <button
                             onClick={() => {
                               setCredentialsUser(u);
@@ -1492,6 +1635,176 @@ export const UserAccessManagement: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal: Solicitar Usuario Especial al Super-Administrador */}
+      {isRequestModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitUserRequest}
+            className="bg-white rounded-2xl border border-slate-200 max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Solicitar Usuario con Permisos Especiales
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  El Super-Administrador AGAE creará este acceso con los módulos exactos que autorices.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRequestModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Nombre completo *</label>
+                <input
+                  type="text"
+                  required
+                  value={reqName}
+                  onChange={e => setReqName(e.target.value)}
+                  placeholder="Ej. Laura Gómez"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Correo electrónico *</label>
+                <input
+                  type="email"
+                  required
+                  value={reqEmail}
+                  onChange={e => setReqEmail(e.target.value)}
+                  placeholder="laura@empresa.com"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Cargo / Rol</label>
+                <input
+                  type="text"
+                  value={reqCargo}
+                  onChange={e => setReqCargo(e.target.value)}
+                  placeholder="Ej. Coordinador COPASST / Inspector"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Observación / Alcance</label>
+                <input
+                  type="text"
+                  value={reqMotivo}
+                  onChange={e => setReqMotivo(e.target.value)}
+                  placeholder="Ej. Solo inspecciones y COPASST"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-slate-200">
+              <div className="text-[11px] font-bold text-slate-800">Módulos del menú lateral solicitados:</div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {allSidebarIds.map(m => {
+                  const active = reqSidebar.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        setReqSidebar(prev => (prev.includes(m.id) ? prev.filter(x => x !== m.id) : [...prev, m.id]))
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border text-left cursor-pointer ${
+                        active
+                          ? 'bg-indigo-50 border-indigo-400 text-indigo-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}{m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-slate-200">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-800">
+                  Submódulos SG-SST por Pestaña ({reqSstTools.length}/{allSstToolIds.length}):
+                </span>
+                <div className="flex gap-2 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setReqSstTools(allSstToolIds)}
+                    className="font-bold text-indigo-700 cursor-pointer"
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReqSstTools([])}
+                    className="font-bold text-rose-600 cursor-pointer"
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {SST_PROCESSES_CATALOG.map(proc => (
+                  <div key={proc.id} className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                    <div className="text-[10px] font-black text-slate-800">{proc.title}</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                      {proc.tools.map(tool => {
+                        const active = reqSstTools.includes(tool.id);
+                        const cleanName = tool.name.replace(/\s*\([^)]*\)\s*$/, '').trim();
+                        return (
+                          <button
+                            key={tool.id}
+                            type="button"
+                            onClick={() =>
+                              setReqSstTools(prev =>
+                                prev.includes(tool.id) ? prev.filter(x => x !== tool.id) : [...prev, tool.id]
+                              )
+                            }
+                            className={`px-2 py-1 rounded text-[10px] font-bold border text-left cursor-pointer ${
+                              active
+                                ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
+                                : 'bg-white border-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}{cleanName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setIsRequestModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={submittingReq}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {submittingReq ? 'Enviando...' : 'Enviar Solicitud al Admin AGAE'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

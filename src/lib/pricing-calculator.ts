@@ -10,6 +10,57 @@ export interface ExtraOutsourcingItem {
   costCop: number;
 }
 
+export interface SoftwarePricingConfig {
+  microMensual: number;
+  microAnual: number;
+  pymeMensual: number;
+  pymeAnual: number;
+  empresarialMensual: number;
+  empresarialAnual: number;
+  granEmpresaMensual: number;
+  integralMicroMensual: number;
+  integralMicroAnual: number;
+  integralPymeMensual: number;
+  integralPymeAnual: number;
+  annualDiscountPercent: number;
+  updatedAt?: string | null;
+}
+
+export const DEFAULT_SOFTWARE_PRICING: SoftwarePricingConfig = {
+  microMensual: 278900,
+  microAnual: 3010200,
+  pymeMensual: 398900,
+  pymeAnual: 4308120,
+  empresarialMensual: 598900,
+  empresarialAnual: 6468120,
+  granEmpresaMensual: 750000,
+  integralMicroMensual: 1100000,
+  integralMicroAnual: 11880000,
+  integralPymeMensual: 2200000,
+  integralPymeAnual: 23760000,
+  annualDiscountPercent: 10,
+  updatedAt: null
+};
+
+export async function fetchSoftwarePricingConfig(): Promise<SoftwarePricingConfig> {
+  if (typeof window === 'undefined') return DEFAULT_SOFTWARE_PRICING;
+  try {
+    const res = await fetch('/api/precios-admin.php', { cache: 'no-store' });
+    if (!res.ok) return DEFAULT_SOFTWARE_PRICING;
+    const data = await res.json();
+    if (data?.ok && data.precios) {
+      return { ...DEFAULT_SOFTWARE_PRICING, ...data.precios };
+    }
+  } catch {
+    // Fallback silencioso a valores por defecto
+  }
+  return DEFAULT_SOFTWARE_PRICING;
+}
+
+export function formatCopDot(amount: number): string {
+  return '$' + Math.round(Number(amount) || 0).toLocaleString('es-CO');
+}
+
 export interface QuotePricingParams {
   workers: number;
   riskClass: number; // 1 to 5
@@ -17,6 +68,7 @@ export interface QuotePricingParams {
   selectedModules: ModuleType[];
   outsourcedSystems?: ServiceOptionId[];
   billingCycle?: 'MENSUAL' | 'ANUAL';
+  pricingOverrides?: Partial<SoftwarePricingConfig> | null;
 }
 
 export interface QuotePricingBreakdown {
@@ -84,20 +136,41 @@ export interface QuotePricingBreakdown {
 }
 
 /**
- * Determina la tarifa base por módulo según número de trabajadores (Dec. 1072 / Res. 0312).
+ * Determina la tarifa base por módulo según número de trabajadores y clase de riesgo ARL (Dec. 1072 / Res. 0312).
+ * Empresas de Riesgo IV o V cobran tarifa de 60 estándares (Empresarial, máx 100 trabajadores) sin importar si tienen 5 o 20+ trabajadores.
  */
-export function getSoftwareBasePerModule(workers: number): { basePrice: number; sizeCategory: string } {
+export function getSoftwareBasePerModule(
+  workers: number,
+  riskClass = 1,
+  overrides?: Partial<SoftwarePricingConfig> | null
+): { basePrice: number; sizeCategory: string } {
   const w = Math.max(1, workers || 1);
+  const r = Math.min(5, Math.max(1, riskClass || 1));
   if (w > 200) {
-    return { basePrice: 750000, sizeCategory: 'Gran Empresa (> 200 trabajadores)' };
+    return {
+      basePrice: overrides?.granEmpresaMensual && overrides.granEmpresaMensual > 0 ? overrides.granEmpresaMensual : 750000,
+      sizeCategory: 'Gran Empresa (> 200 trabajadores)'
+    };
   }
-  if (w > 50) {
-    return { basePrice: 550000, sizeCategory: 'Mediana Empresa (51 a 200 trabajadores)' };
+  if (r >= 4 || w > 50) {
+    return {
+      basePrice: overrides?.empresarialMensual && overrides.empresarialMensual > 0 ? overrides.empresarialMensual : 550000,
+      sizeCategory:
+        r >= 4
+          ? `Riesgo ${r === 4 ? 'IV' : 'V'} · 60 Estándares (hasta 100 trabajadores)`
+          : 'Empresarial (51 a 100 trabajadores · 60 Estándares)'
+    };
   }
   if (w > 10) {
-    return { basePrice: 380000, sizeCategory: 'Pequeña Empresa (11 a 50 trabajadores)' };
+    return {
+      basePrice: overrides?.pymeMensual && overrides.pymeMensual > 0 ? overrides.pymeMensual : 380000,
+      sizeCategory: 'Pequeña / Pyme (11 a 50 trabajadores · 21 Estándares)'
+    };
   }
-  return { basePrice: 250000, sizeCategory: 'Microempresa (1 a 10 trabajadores)' };
+  return {
+    basePrice: overrides?.microMensual && overrides.microMensual > 0 ? overrides.microMensual : 250000,
+    sizeCategory: 'Microempresa (1 a 10 trabajadores · 7 Estándares)'
+  };
 }
 
 /**
@@ -184,14 +257,15 @@ export function calculateQuotePricing(params: QuotePricingParams): QuotePricingB
     serviceModality = 'SOLO_SOFTWARE',
     selectedModules = ['SST'],
     outsourcedSystems = ['SST'],
-    billingCycle = 'MENSUAL'
+    billingCycle = 'MENSUAL',
+    pricingOverrides = null
   } = params;
 
   const w = Math.max(1, workers || 10);
   const r = Math.min(5, Math.max(1, riskClass || 1));
 
-  // 1. Tarifa base según tamaño de empresa
-  const { basePrice: softwareBasePerModule, sizeCategory } = getSoftwareBasePerModule(w);
+  // 1. Tarifa base según tamaño de empresa y clase de riesgo (Riesgo IV/V -> 60 estándares)
+  const { basePrice: softwareBasePerModule, sizeCategory } = getSoftwareBasePerModule(w, r, pricingOverrides);
 
   // Huella de carbono regla comercial
   const huella = huellaCarbonoEnPlan(selectedModules);

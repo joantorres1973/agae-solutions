@@ -19,6 +19,7 @@ export interface UserModulePermissions {
   mode: 'INHERIT' | 'CUSTOM';
   systems: string[];
   sidebar: string[];
+  sstTools?: string[] | null;
 }
 
 export interface PortalUser {

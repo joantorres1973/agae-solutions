@@ -116,6 +116,52 @@ $accion = $_GET['accion'] ?? 'listar';
 $metodo = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $tenantQuery = normalizarTenant((string) ($_GET['tenant'] ?? ($_SERVER['HTTP_X_TENANT_ID'] ?? 'default')));
 $empresaQuery = normalizarTenant((string) ($_GET['empresa'] ?? ''));
+
+// 0. Obtener sedes públicas de la empresa para el formulario móvil /reporte-qr
+if ($accion === 'sedes' && $metodo === 'GET') {
+    if (!defined('AGAE_TENANT_LIB')) {
+        define('AGAE_TENANT_LIB', true);
+    }
+    require_once __DIR__ . '/lib-estado-tenants.php';
+
+    $nitDigits = preg_replace('/[^0-9]/', '', $tenantQuery) ?? '';
+    $candidatos = array_values(array_unique(array_filter([$tenantQuery, $nitDigits])));
+    $estado = null;
+    foreach ($candidatos as $cand) {
+        $leido = leerEstadoTenant($cand);
+        if (is_array($leido) && !empty($leido)) {
+            $estado = $leido;
+            break;
+        }
+    }
+
+    $sedes = [];
+    $companyName = '';
+    if (is_array($estado)) {
+        $org = is_array($estado['organization'] ?? null) ? $estado['organization'] : [];
+        $char = is_array($estado['characterization'] ?? null) ? $estado['characterization'] : [];
+        $companyName = trim((string) ($org['name'] ?? ($char['identification']['razonSocial'] ?? '')));
+
+        $rawSites = is_array($org['sites'] ?? null)
+            ? $org['sites']
+            : (is_array($char['sites'] ?? null) ? $char['sites'] : []);
+        foreach ($rawSites as $site) {
+            if (is_array($site)) {
+                $n = trim((string) ($site['name'] ?? ($site['nombre'] ?? '')));
+                if ($n !== '' && !in_array($n, $sedes, true)) {
+                    $sedes[] = $n;
+                }
+            }
+        }
+    }
+
+    responder(200, [
+        'ok' => true,
+        'companyName' => $companyName,
+        'sedes' => $sedes
+    ]);
+}
+
 $reports = leerReportes($archivoPrincipal, $archivoFallback);
 
 // 1. Listar reportes: solo la empresa dueña (o el Super-Admin). Antes, con tenant=default se veían

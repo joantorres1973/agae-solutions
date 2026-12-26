@@ -8,6 +8,7 @@ import { useMasterWorkerDefaults } from '@/components/workers/MasterWorkerDropdo
 import { buildCclOfficialPdf, CclOfficialDocType } from '@/lib/ccl-pdf-generator';
 import { CopasstTouchSignatureModal } from '@/components/sst/copasst/CopasstTouchSignatureModal';
 import { CclHybridDocumentModal } from '@/components/sst/ccl/CclHybridDocumentModal';
+import { CommitteeDocumentsWorkspace } from '@/components/sst/common/CommitteeDocumentsWorkspace';
 import {
   CCL_HYBRID_DOC_TEMPLATES,
   buildCclRealDraftSections,
@@ -380,7 +381,11 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
           voterAuditLog: data.voterAuditLog
         });
         if (showToast) {
-          const totalVotes = (data.voterAuditLog || []).length;
+          const syncedCandidateVotes = Object.values(data.voteCounts || {}).reduce<number>(
+            (sum, v) => sum + Number(v || 0),
+            0
+          );
+          const totalVotes = syncedCandidateVotes + Number(data.blankVotes || 0);
           showNotification(
             added > 0
               ? `Se sincronizaron ${added} nueva(s) postulación(es) y ${totalVotes} voto(s) del CCL.`
@@ -721,7 +726,10 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
 
   const activeWorkersCount = workers.filter(w => w.status === 'ACTIVO').length;
   const eligibleVotersCount = cclState.election.totalEligibleVoters || activeWorkersCount;
-  const submittedVotesCount = Math.max(cclState.election.votesSubmitted || 0, (cclState.election.voterAuditLog || []).length);
+  const candidateVotesTotal = validCclCandidates.reduce((sum, c) => sum + (c.votesCount || 0), 0);
+  const blankVotesCount = Math.max(0, Number(cclState.election.blankVotes || 0));
+  const nullVotesCount = Math.max(0, Number(cclState.election.nullVotes || 0));
+  const submittedVotesCount = candidateVotesTotal + blankVotesCount + nullVotesCount;
   const pendingVotesCount = Math.max(0, eligibleVotersCount - submittedVotesCount);
   const participationPercent = eligibleVotersCount > 0 ? Math.min(100, Math.round((submittedVotesCount / eligibleVotersCount) * 100)) : 0;
 
@@ -1456,7 +1464,33 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
                           </tr>
                         ))
                       )}
+                      {blankVotesCount > 0 && (
+                        <tr className="bg-slate-50/70">
+                          <td className="p-3 font-bold text-slate-700">Voto en Blanco</td>
+                          <td className="p-3 text-slate-500">—</td>
+                          <td className="p-3 text-slate-500">Urna electoral</td>
+                          <td className="p-3 text-center font-mono font-black text-slate-900">{blankVotesCount}</td>
+                          <td className="p-3 text-right">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              Válido
+                            </span>
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
+                    {submittedVotesCount > 0 && (
+                      <tfoot className="bg-slate-50 border-t border-slate-200">
+                        <tr>
+                          <td colSpan={3} className="p-2.5 text-right font-bold text-slate-600">
+                            Total votos emitidos
+                          </td>
+                          <td className="p-2.5 text-center font-mono font-black text-emerald-700">
+                            {submittedVotesCount}
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
               </div>
@@ -2355,181 +2389,51 @@ export const CclModule: React.FC<CclModuleProps> = ({ initialTab = 'DASHBOARD' }
       {/* ============================================================== */}
       {activeTab === 'REPORTS' && (
         <div className="space-y-5">
-          {(() => {
-            const periodDocs = (cclState.hybridDocuments || []).filter(
-              d => !d.periodStart || d.periodStart === cclState.periodStart
-            );
-            const categoryLabel = (cat: string) => {
-              if (cat === 'ELECCION_CONFORMACION') return 'Elección y Conformación';
-              if (cat === 'ACTAS_FUNCIONAMIENTO') return 'Actas y Funcionamiento';
-              if (cat === 'CASOS_RESERVA') return 'Casos y Reserva Legal';
-              return 'Informes y Entrega';
-            };
-            return (
-              <>
-                {/* BLOQUE 1: DOCUMENTOS YA GENERADOS Y GUARDADOS EN EL EXPEDIENTE */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div>
-                      <h2 className="text-sm font-black text-slate-900">
-                        Documentos Guardados en el Expediente — CCL ({cclState.periodStart} – {cclState.periodEnd})
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Borradores, documentos aprobados y firmados con control de versión, edición en línea y exportación a Word/PDF.
-                      </p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black">
-                      {periodDocs.length} documento{periodDocs.length === 1 ? '' : 's'}
-                    </span>
-                  </div>
-
-                  {periodDocs.length === 0 ? (
-                    <div className="p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-center text-xs text-slate-500">
-                      Aún no hay documentos generados en el expediente de este período. Selecciona una plantilla en el catálogo inferior para construir el primero.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-                      {periodDocs.map(d => (
-                        <div key={d.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-900 truncate">{d.title}</div>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-200 font-bold text-slate-800">{d.code} • {d.version}</span>
-                              <span className={`px-1.5 py-0.5 rounded font-bold ${d.status === 'FIRMADO'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : d.status === 'APROBADO'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : 'bg-amber-100 text-amber-800'
-                                }`}>
-                                {d.status}
-                              </span>
-                              {d.signatures.length > 0 && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
-                                  {d.signatures.length} firma{d.signatures.length === 1 ? '' : 's'}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setHybridModalDoc(d)}
-                              className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-slate-700 cursor-pointer"
-                              title="Editar / Firmar"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => exportCclStructuredWord({ doc: d, organization })}
-                              className="px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 font-bold text-[10px] cursor-pointer"
-                              title="Exportar Word"
-                            >
-                              Word
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const res = buildCclStructuredPdf({ doc: d, organization });
-                                setCclPdfPreview({ uri: res.dataUri, fileName: res.fileName });
-                              }}
-                              className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                              title="Vista previa PDF"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const res = buildCclStructuredPdf({ doc: d, organization });
-                                res.pdf.save(res.fileName);
-                              }}
-                              className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer"
-                              title="Descargar PDF"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm(`¿Eliminar el documento "${d.title}" (${d.code} • ${d.version}) del expediente?`)) {
-                                  deleteCclHybridDocument(d.id);
-                                  showNotification(`Documento "${d.title}" eliminado del expediente.`, 'info');
-                                }
-                              }}
-                              className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                              title="Eliminar documento"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* BLOQUE 2: CATÁLOGO ÚNICO DE PLANTILLAS DISPONIBLES (SIN DUPLICADOS) */}
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div>
-                      <h2 className="text-sm font-black text-slate-900">
-                        Catálogo Único de Plantillas Institucionales — CCL (Resolución 3461 de 2025)
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Construye borradores precargados con datos reales de la plataforma, edítalos, guárdalos, fírmalos y expórtalos a Word o PDF.
-                      </p>
-                    </div>
-                    {cclState.meetings.length > 0 && (
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="font-bold text-slate-600">Reunión base:</span>
-                        <select
-                          value={selectedMeetingIdForDoc || cclState.meetings[0]?.id || ''}
-                          onChange={e => setSelectedMeetingIdForDoc(e.target.value)}
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-semibold"
-                        >
-                          {cclState.meetings.map(m => (
-                            <option key={m.id} value={m.id}>
-                              {m.actaCode} ({m.date})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-                    {CCL_HYBRID_DOC_TEMPLATES.map(tpl => {
-                      const missingMeeting = tpl.requiresMeeting && cclState.meetings.length === 0;
-                      return (
-                        <div key={tpl.docType} className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col justify-between gap-2.5">
-                          <div>
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10px] font-mono font-bold text-emerald-700">{tpl.code}</span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                                {categoryLabel(tpl.category)}
-                              </span>
-                            </div>
-                            <div className="font-bold text-slate-900 mt-1">{tpl.title}</div>
-                            <div className="text-[10px] text-slate-500 mt-1">{tpl.normativeBasis}</div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={missingMeeting}
-                            onClick={() => openTemplateBuilder(tpl.docType, tpl.code, tpl.title)}
-                            className="w-full py-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>{missingMeeting ? 'Requiere registrar reunión' : 'Construir / Abrir Documento'}</span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            );
-          })()}
+            <CommitteeDocumentsWorkspace
+              committeeTitle="Expediente Documental CCL"
+              templatesPanelTitle="Plantillas del CCL"
+              periodStart={cclState.periodStart}
+              periodEnd={cclState.periodEnd}
+              documents={cclState.hybridDocuments || []}
+              templates={CCL_HYBRID_DOC_TEMPLATES}
+              meetings={cclState.meetings || []}
+              selectedMeetingId={selectedMeetingIdForDoc || cclState.meetings[0]?.id || ''}
+              onSelectMeetingId={id => setSelectedMeetingIdForDoc(id)}
+              onOpenTemplate={openTemplateBuilder}
+              onEditDocument={doc => setHybridModalDoc(doc)}
+              onExportWord={doc => exportCclStructuredWord({ doc, organization })}
+              onPreviewPdf={doc => {
+                const res = buildCclStructuredPdf({ doc, organization });
+                setCclPdfPreview({ uri: res.dataUri, fileName: res.fileName });
+              }}
+              onDownloadPdf={doc => {
+                const res = buildCclStructuredPdf({ doc, organization });
+                res.pdf.save(res.fileName);
+              }}
+              onDeleteDocument={doc => {
+                if (
+                  window.confirm(
+                    `¿Eliminar el documento "${doc.title}" (${doc.code} • ${doc.version}) del expediente?`
+                  )
+                ) {
+                  deleteCclHybridDocument(doc.id);
+                  showNotification(`Documento "${doc.title}" eliminado del expediente.`, 'info');
+                }
+              }}
+              onDownloadDossier={docsToDownload => {
+                if (docsToDownload.length === 0) {
+                  showNotification('No hay documentos generados en este período para descargar.', 'warning');
+                  return;
+                }
+                docsToDownload.forEach(doc => {
+                  const res = buildCclStructuredPdf({ doc, organization });
+                  res.pdf.save(res.fileName);
+                });
+                showNotification(`Descargando ${docsToDownload.length} documento(s) del expediente CCL.`, 'success');
+              }}
+              meetingActDocType="MEETING_ACT"
+              commitmentDocType="COMMITMENTS_RECORD"
+            />
 
           {/* BLOQUE 3: RESUMEN ESTADÍSTICO AGREGADO (SIN DUPLICAR FORMATOS) */}
           <div className="glass-card p-5 rounded-xl border border-slate-200 bg-white space-y-4">

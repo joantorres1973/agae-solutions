@@ -42,10 +42,12 @@ import { Site, Process } from '@/types';
 import { ApplicabilityProfileView } from '@/components/characterization/ApplicabilityProfileView';
 import { CompanyDocumentLogo } from '@/components/common/CompanyDocumentLogo';
 import { UserAccessManagement } from './UserAccessManagement';
+import { getPlanLimits } from '@/lib/plan-rules';
 
 export const ConfigurationModule: React.FC = () => {
   const {
     organization,
+    characterization,
     updateOrganization,
     addOrganizationArea,
     deleteOrganizationArea,
@@ -416,16 +418,36 @@ export const ConfigurationModule: React.FC = () => {
     resetOrganizationProcesses(suggested);
   };
 
+  const planLimits = getPlanLimits(characterization?.calculatedSstStandards, organization.riskLevelArl);
+
   const handleSaveCompany = (e: React.FormEvent) => {
     e.preventDefault();
+    const chosenRisk = Number(riskLevel) as 1 | 2 | 3 | 4 | 5;
+    if (!planLimits.allowedRiskClasses.includes(chosenRisk)) {
+      showNotification(
+        `Tu ${planLimits.planLabel} solo permite Clases de Riesgo ARL I, II y III. Para Riesgo IV o V se requiere Plan Empresarial (60 Estándares).`,
+        'warning'
+      );
+      return;
+    }
+    const direct = Math.max(0, Number(employeeCount) || 0);
+    const contractors = Math.max(0, Number(contractorCount) || 0);
+    const totalHeadcount = direct + contractors;
+    if (totalHeadcount > planLimits.maxWorkers) {
+      showNotification(
+        `Tu ${planLimits.planLabel} permite un máximo de ${planLimits.maxWorkers} trabajadores en total (directos + contratistas). Ingresaste ${totalHeadcount}.`,
+        'warning'
+      );
+      return;
+    }
     updateOrganization({
       name,
       nit,
       ciiu,
       economicActivity,
-      riskLevelArl: Number(riskLevel) as 1 | 2 | 3 | 4 | 5,
-      employeeCount: Number(employeeCount),
-      contractorCount: Number(contractorCount)
+      riskLevelArl: chosenRisk,
+      employeeCount: direct,
+      contractorCount: contractors
     });
     showNotification('Configuración de la empresa actualizada con éxito', 'success');
   };
@@ -587,8 +609,12 @@ export const ConfigurationModule: React.FC = () => {
                   <option value={1}>Clase I (Riesgo Mínimo)</option>
                   <option value={2}>Clase II (Riesgo Bajo)</option>
                   <option value={3}>Clase III (Riesgo Medio)</option>
-                  <option value={4}>Clase IV (Riesgo Alto)</option>
-                  <option value={5}>Clase V (Riesgo Máximo)</option>
+                  <option value={4} disabled={!planLimits.allowsHighRisk}>
+                    Clase IV (Riesgo Alto){!planLimits.allowsHighRisk ? ' — Requiere Plan 60 Est.' : ''}
+                  </option>
+                  <option value={5} disabled={!planLimits.allowsHighRisk}>
+                    Clase V (Riesgo Máximo){!planLimits.allowsHighRisk ? ' — Requiere Plan 60 Est.' : ''}
+                  </option>
                 </select>
               </div>
 
@@ -606,6 +632,8 @@ export const ConfigurationModule: React.FC = () => {
                 <label className="font-bold text-slate-700 block mb-1">Trabajadores Directos</label>
                 <input
                   type="number"
+                  min={0}
+                  max={planLimits.maxWorkers}
                   value={employeeCount}
                   onChange={e => setEmployeeCount(Number(e.target.value))}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-bold"
@@ -616,10 +644,27 @@ export const ConfigurationModule: React.FC = () => {
                 <label className="font-bold text-slate-700 block mb-1">Contratistas / Temporales</label>
                 <input
                   type="number"
+                  min={0}
+                  max={planLimits.maxWorkers}
                   value={contractorCount}
                   onChange={e => setContractorCount(Number(e.target.value))}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 font-bold"
                 />
+              </div>
+
+              <div className="md:col-span-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-xs text-emerald-900">
+                <Shield size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-black">{planLimits.planLabel}:</span>{' '}
+                  Capacidad autorizada de{' '}
+                  <span className="font-bold">
+                    {planLimits.standardsCount === 21 ? '11 a 50 trabajadores' : `hasta ${planLimits.maxWorkers} trabajadores`}
+                  </span>{' '}
+                  (directos + contratistas) y{' '}
+                  <span className="font-bold">
+                    {planLimits.allowsHighRisk ? 'Cualquier Riesgo ARL (I a V)' : 'Riesgo ARL I, II y III'}
+                  </span>.
+                </div>
               </div>
             </div>
 

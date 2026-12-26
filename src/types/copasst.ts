@@ -307,6 +307,9 @@ export interface CopasstDocumentSignature {
   position?: string;
   role: string;
   signatureDataUrl: string;
+  signatureMethod?: 'MANUSCRITA_PANTALLA' | 'FIRMA_FISICA';
+  physicalFileName?: string;
+  physicalFileDataUrl?: string;
   signedAt: string;
   signatureToken?: string;
 }
@@ -328,6 +331,9 @@ export interface CopasstHybridDocSignature {
   position?: string;
   role: string;
   signatureDataUrl: string;
+  signatureMethod?: 'MANUSCRITA_PANTALLA' | 'FIRMA_FISICA';
+  physicalFileName?: string;
+  physicalFileDataUrl?: string;
   signedAt: string;
   consentAccepted: boolean;
   consentText: string;
@@ -370,6 +376,11 @@ export interface CopasstHybridDocument {
     };
   }>;
   signatures: CopasstHybridDocSignature[];
+  administrativeApproval?: {
+    approved: boolean;
+    approvedAt: string;
+    note?: string;
+  };
   previousVersions?: Array<{
     version: string;
     updatedAt: string;

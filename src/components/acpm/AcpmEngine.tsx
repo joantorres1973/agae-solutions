@@ -442,7 +442,9 @@ export const AcpmEngine: React.FC = () => {
         setSelectedAcpmId(match.id);
         setActiveTabSub('ACTIONS');
         setFilterModule('ALL');
+        setFilterStage('ALL');
         setFilterStatus('ALL');
+        setAcpmSearch('');
         try {
           sessionStorage.removeItem('agae_target_acpm_code');
         } catch { }

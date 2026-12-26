@@ -13,16 +13,6 @@ export const CORE_STATE_STORAGE_KEY = 'agae_solutions_core_state_v1';
 
 function isCleanClientSession(): boolean {
   if (typeof window === 'undefined') return true;
-  try {
-    const devSessionStr = sessionStorage.getItem('agae360-dev-session') || localStorage.getItem('agae360-dev-session');
-    if (devSessionStr) {
-      const devUser = JSON.parse(devSessionStr);
-      if (isStarkingAccount(devUser?.usuario) || isStarkingAccount(devUser?.empresa)) {
-        return false;
-      }
-      return true;
-    }
-  } catch {}
   return localStorage.getItem('agae_is_clean_client_env') !== 'false';
 }
 

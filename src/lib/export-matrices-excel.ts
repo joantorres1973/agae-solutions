@@ -963,7 +963,7 @@ export async function exportAnnualWorkPlanExcel(params: {
       const occ = act.monthlyOccurrences.find(o => o.month === m);
       const colIdx = 9 + m; // 10 (J) .. 21 (U)
       if (!occ) {
-        rowData[colIdx] = '';
+        rowData[colIdx] = null;
       } else if (occ.status === 'CUMPLIDA_VERIFICADA' || occ.status === 'EJECUTADA_PENDIENTE_VERIFICACION') {
         rowData[colIdx] = 'OK';
       } else if (occ.status === 'VENCIDA') {
@@ -977,9 +977,9 @@ export async function exportAnnualWorkPlanExcel(params: {
       }
     }
 
-    // Col 22 (V): Total meses programados con fórmula COUNTA(J{r}:U{r})
+    // Col 22 (V): Total meses programados (solo celdas con programación real, sin contar celdas vacías)
     rowData[22] = {
-      formula: `COUNTA(J${r}:U${r})`,
+      formula: `COUNTIF(J${r}:U${r},"?*")`,
       result: progCount
     };
     // Col 23 (W): Total meses cumplidos con fórmula COUNTIF(J{r}:U{r},"OK")
@@ -2235,5 +2235,766 @@ export async function exportVulnerabilityMatrixToExcel(params: {
   await downloadWorkbookInBrowser(
     workbook,
     `Matriz_Vulnerabilidad_Diamante_Riesgo_${safeOrg}_${new Date().toISOString().substring(0, 10)}.xlsx`
+  );
+}
+
+// ============================================================================
+// 10. BATERÍA DE INDICADORES DEL SG-SST (RESUMEN + FICHA POR INDICADOR)
+// ============================================================================
+
+export interface ExcelIndicatorHistoryRow {
+  period: string;
+  periodLabel?: string;
+  value: number | null;
+  calcStateLabel?: string;
+  status?: string;
+  numeratorValue?: number | null;
+  denominatorValue?: number | null;
+  observations?: string;
+}
+
+export interface ExcelIndicatorInput {
+  id: string;
+  code: string;
+  name: string;
+  normativeReference: string;
+  category: 'ESTRUCTURA' | 'PROCESO' | 'RESULTADO';
+  periodicity: string;
+  lastPeriodKey: string;
+  lastPeriodLabel: string;
+  calculatedValue: number | null;
+  calcStateLabel: string;
+  calcStateReason?: string;
+  unitLabel: string;
+  targetText: string;
+  targetGoal: number;
+  targetOperator: '<=' | '>=' | '=';
+  status: string;
+  statusLabel: string;
+  formula: string;
+  definition: string;
+  interpretation: string;
+  numeratorLabel?: string;
+  numeratorValue?: number | null;
+  denominatorLabel?: string;
+  denominatorValue?: number | null;
+  constantMultiplier?: number;
+  responsibleRole: string;
+  measurementsHistory?: ExcelIndicatorHistoryRow[];
+  analysisText?: string;
+  actionRequired?: string;
+  analysisResponsible?: string;
+}
+
+function sanitizeExcelSheetName(raw: string, usedNames: Set<string>): string {
+  const cleaned = (raw || 'Indicador')
+    .replace(/[\[\]\*\/\\\?\:]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+  let candidate = cleaned.slice(0, 31) || 'Indicador';
+  let idx = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    const suffix = `_${idx++}`;
+    candidate = `${cleaned.slice(0, Math.max(1, 31 - suffix.length))}${suffix}`;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+function quoteSheetName(name: string): string {
+  return `'${name.replace(/'/g, "''")}'`;
+}
+
+function buildExpectedPeriodsForYear(
+  year: string,
+  periodicity: string,
+  existing: ExcelIndicatorHistoryRow[]
+): ExcelIndicatorHistoryRow[] {
+  const byPeriod = new Map<string, ExcelIndicatorHistoryRow>();
+  existing.forEach(item => {
+    if (item.period) byPeriod.set(item.period, item);
+  });
+
+  const norm = (periodicity || 'ANUAL').toUpperCase();
+  const slots: Array<{ period: string; label: string }> = [];
+
+  if (norm === 'MENSUAL') {
+    const mNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    for (let m = 1; m <= 12; m++) {
+      const mm = String(m).padStart(2, '0');
+      slots.push({ period: `${year}-${mm}`, label: `${mNames[m - 1]} ${year}` });
+    }
+  } else if (norm === 'BIMESTRAL') {
+    for (let b = 1; b <= 6; b++) {
+      slots.push({ period: `${year}-B${b}`, label: `Bimestre ${b} ${year}` });
+    }
+  } else if (norm === 'TRIMESTRAL') {
+    for (let q = 1; q <= 4; q++) {
+      slots.push({ period: `${year}-Q${q}`, label: `Trimestre ${q} (${year}-Q${q})` });
+    }
+  } else if (norm === 'SEMESTRAL') {
+    slots.push({ period: `${year}-S1`, label: `Semestre 1 ${year}` });
+    slots.push({ period: `${year}-S2`, label: `Semestre 2 ${year}` });
+  } else {
+    slots.push({ period: year, label: `Vigencia ${year}` });
+  }
+
+  const result: ExcelIndicatorHistoryRow[] = slots.map(slot => {
+    const match = byPeriod.get(slot.period);
+    if (match) {
+      byPeriod.delete(slot.period);
+      return match;
+    }
+    return {
+      period: slot.period,
+      periodLabel: slot.label,
+      value: null,
+      calcStateLabel: 'Pendiente',
+      status: 'SIN_DATOS',
+      numeratorValue: null,
+      denominatorValue: null,
+      observations: ''
+    };
+  });
+
+  // Incluir cualquier período adicional registrado fuera del esquema estándar
+  byPeriod.forEach(extra => {
+    result.push(extra);
+  });
+
+  return result;
+}
+
+export async function exportIndicatorsBatteryExcel(params: {
+  indicators: ExcelIndicatorInput[];
+  selectedYear: string;
+  selectedEvaluationPeriod: string;
+  organization?: Organization;
+  sstResponsible?: SstResponsibleProfile;
+}): Promise<void> {
+  const { indicators, selectedYear, selectedEvaluationPeriod, organization, sstResponsible } = params;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'AGAE SOLUTIONS - SG-SST';
+  workbook.created = new Date();
+
+  const usedSheetNames = new Set<string>(['resumen general']);
+  const wsSummary = workbook.addWorksheet('Resumen General', {
+    views: [{ state: 'frozen', ySplit: 8 }]
+  });
+
+  const summaryCols = [
+    { header: 'Código', width: 15, align: 'center' },
+    { header: 'Indicador', width: 34, align: 'left' },
+    { header: 'Categoría', width: 14, align: 'center' },
+    { header: 'Norma Aplicable', width: 26, align: 'left' },
+    { header: 'Periodicidad', width: 14, align: 'center' },
+    { header: 'Meta', width: 15, align: 'center' },
+    { header: 'Período Evaluado', width: 20, align: 'center' },
+    { header: 'Numerador', width: 13, align: 'right' },
+    { header: 'Denominador', width: 13, align: 'right' },
+    { header: 'Resultado [Fórmula]', width: 16, align: 'right' },
+    { header: 'Unidad', width: 20, align: 'left' },
+    { header: '% Cumplimiento [Fórmula]', width: 18, align: 'center' },
+    { header: 'Estado [Fórmula]', width: 16, align: 'center' },
+    { header: 'Responsable', width: 24, align: 'left' }
+  ];
+  const totalSummaryCols = summaryCols.length;
+
+  applyInstitutionalExcelHeader(wsSummary, {
+    totalCols: totalSummaryCols,
+    documentTitle: `BATERÍA OFICIAL DE INDICADORES DEL SG-SST — VIGENCIA ${selectedYear} (${selectedEvaluationPeriod})`,
+    documentCode: 'MT-SGSST-IND-001',
+    version: '01',
+    legalBasis: 'Resolución 0312 de 2019 Art. 30 y Decreto 1072 de 2015 Arts. 2.2.4.6.19 - 2.2.4.6.22',
+    organization,
+    primaryColorArgb: 'FF0F172A',
+    accentColorArgb: 'FF0F766E'
+  });
+
+  const startSummaryRow = 9;
+  const lastSummaryRow = Math.max(startSummaryRow, startSummaryRow + indicators.length - 1);
+
+  // Tarjetas KPI con fórmulas dinámicas vinculadas a la tabla resumen
+  wsSummary.getRow(6).height = 20;
+  wsSummary.getRow(7).height = 24;
+  const kpiCards = [
+    {
+      start: 'A',
+      end: 'C',
+      label: 'TOTAL INDICADORES ACTIVOS',
+      formula: `COUNTA(A${startSummaryRow}:A${lastSummaryRow})`,
+      result: indicators.length,
+      bg: 'FFDBEAFE',
+      fg: 'FF1E3A8A',
+      numFmt: '0'
+    },
+    {
+      start: 'D',
+      end: 'F',
+      label: 'INDICADORES EN META',
+      formula: `COUNTIF(M${startSummaryRow}:M${lastSummaryRow},"EN META")`,
+      result: indicators.filter(i => i.status === 'EN_META').length,
+      bg: 'FFDCFCE7',
+      fg: 'FF166534',
+      numFmt: '0'
+    },
+    {
+      start: 'G',
+      end: 'J',
+      label: 'EN ALERTA / CRÍTICO',
+      formula: `COUNTIF(M${startSummaryRow}:M${lastSummaryRow},"EN ALERTA")`,
+      result: indicators.filter(i => i.status === 'EN_ALERTA' || i.status === 'CRITICO').length,
+      bg: 'FFFEF3C7',
+      fg: 'FF92400E',
+      numFmt: '0'
+    },
+    {
+      start: 'K',
+      end: 'N',
+      label: '% CUMPLIMIENTO GLOBAL',
+      formula: `IF(COUNTA(A${startSummaryRow}:A${lastSummaryRow})=0,0,COUNTIF(M${startSummaryRow}:M${lastSummaryRow},"EN META")/COUNTA(A${startSummaryRow}:A${lastSummaryRow}))`,
+      result:
+        indicators.length > 0
+          ? indicators.filter(i => i.status === 'EN_META').length / indicators.length
+          : 0,
+      bg: 'FF0F172A',
+      fg: 'FFFFFFFF',
+      numFmt: '0.0%'
+    }
+  ];
+
+  kpiCards.forEach(card => {
+    wsSummary.mergeCells(`${card.start}6:${card.end}6`);
+    wsSummary.mergeCells(`${card.start}7:${card.end}7`);
+    const lCell = wsSummary.getCell(`${card.start}6`);
+    lCell.value = card.label;
+    lCell.font = { name: 'Calibri', size: 8.5, bold: true, color: { argb: card.fg } };
+    lCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: card.bg } };
+    lCell.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const vCell = wsSummary.getCell(`${card.start}7`);
+    vCell.value = { formula: card.formula, result: card.result };
+    vCell.numFmt = card.numFmt;
+    vCell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: card.fg } };
+    vCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: card.bg } };
+    vCell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+
+  // Encabezados tabla Resumen General (Fila 8)
+  wsSummary.getRow(8).height = 28;
+  summaryCols.forEach((col, i) => {
+    const colIdx = i + 1;
+    wsSummary.getColumn(colIdx).width = col.width;
+    const cell = wsSummary.getCell(8, colIdx);
+    cell.value = col.header;
+    cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FF334155' } },
+      bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+      left: { style: 'thin', color: { argb: 'FF334155' } },
+      right: { style: 'thin', color: { argb: 'FF334155' } }
+    };
+  });
+  wsSummary.autoFilter = {
+    from: { row: 8, column: 1 },
+    to: { row: lastSummaryRow, column: totalSummaryCols }
+  };
+
+  // Crear una pestaña por indicador y vincular sus resultados al Resumen General
+  indicators.forEach((ind, idx) => {
+    const sheetName = sanitizeExcelSheetName(ind.code || ind.name, usedSheetNames);
+    const wsInd = workbook.addWorksheet(sheetName, {
+      views: [{ state: 'frozen', ySplit: 16 }]
+    });
+
+    const indColsWidth = [22, 16, 16, 16, 17, 13, 18, 17, 36];
+    indColsWidth.forEach((w, cIdx) => {
+      wsInd.getColumn(cIdx + 1).width = w;
+    });
+
+    applyInstitutionalExcelHeader(wsInd, {
+      totalCols: 9,
+      documentTitle: `FICHA TÉCNICA, SEGUIMIENTO Y ANÁLISIS — ${ind.name}`,
+      documentCode: ind.code,
+      version: '01',
+      legalBasis: ind.normativeReference,
+      organization,
+      primaryColorArgb: 'FF0F172A',
+      accentColorArgb: 'FF0F766E'
+    });
+
+    // Sección 1: Ficha Técnica Completa (Filas 6 a 13)
+    wsInd.mergeCells('A6:I6');
+    const sec1 = wsInd.getCell('A6');
+    sec1.value = '1. FICHA TÉCNICA DEL INDICADOR';
+    sec1.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    sec1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+    sec1.alignment = { horizontal: 'left', vertical: 'middle' };
+    wsInd.getRow(6).height = 22;
+
+    const styleMetaLabel = (cell: ExcelJS.Cell) => {
+      cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF0F172A' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+      };
+    };
+    const styleMetaValue = (cell: ExcelJS.Cell, bold = false) => {
+      cell.font = { name: 'Calibri', size: 9.5, bold, color: { argb: 'FF1E293B' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+      cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+      };
+    };
+
+    // Fila 7
+    wsInd.getRow(7).height = 20;
+    wsInd.getCell('A7').value = 'Código';
+    styleMetaLabel(wsInd.getCell('A7'));
+    wsInd.mergeCells('B7:C7');
+    wsInd.getCell('B7').value = ind.code;
+    styleMetaValue(wsInd.getCell('B7'), true);
+    wsInd.getCell('D7').value = 'Norma Aplicable';
+    styleMetaLabel(wsInd.getCell('D7'));
+    wsInd.mergeCells('E7:I7');
+    wsInd.getCell('E7').value = ind.normativeReference;
+    styleMetaValue(wsInd.getCell('E7'));
+
+    // Fila 8
+    wsInd.getRow(8).height = 22;
+    wsInd.getCell('A8').value = 'Nombre del Indicador';
+    styleMetaLabel(wsInd.getCell('A8'));
+    wsInd.mergeCells('B8:F8');
+    wsInd.getCell('B8').value = ind.name;
+    styleMetaValue(wsInd.getCell('B8'), true);
+    wsInd.getCell('G8').value = 'Categoría';
+    styleMetaLabel(wsInd.getCell('G8'));
+    wsInd.mergeCells('H8:I8');
+    wsInd.getCell('H8').value = ind.category;
+    styleMetaValue(wsInd.getCell('H8'), true);
+
+    // Fila 9
+    wsInd.getRow(9).height = 30;
+    wsInd.getCell('A9').value = 'Objetivo / Definición';
+    styleMetaLabel(wsInd.getCell('A9'));
+    wsInd.mergeCells('B9:I9');
+    wsInd.getCell('B9').value = ind.definition;
+    styleMetaValue(wsInd.getCell('B9'));
+
+    // Fila 10
+    wsInd.getRow(10).height = 28;
+    wsInd.getCell('A10').value = 'Fórmula Matemática';
+    styleMetaLabel(wsInd.getCell('A10'));
+    wsInd.mergeCells('B10:I10');
+    wsInd.getCell('B10').value = ind.formula;
+    styleMetaValue(wsInd.getCell('B10'));
+
+    // Fila 11
+    wsInd.getRow(11).height = 26;
+    wsInd.getCell('A11').value = 'Numerador';
+    styleMetaLabel(wsInd.getCell('A11'));
+    wsInd.mergeCells('B11:E11');
+    wsInd.getCell('B11').value = ind.numeratorLabel || 'Numerador del período';
+    styleMetaValue(wsInd.getCell('B11'));
+    wsInd.getCell('F11').value = 'Denominador';
+    styleMetaLabel(wsInd.getCell('F11'));
+    wsInd.mergeCells('G11:I11');
+    wsInd.getCell('G11').value = ind.denominatorLabel || 'Denominador del período';
+    styleMetaValue(wsInd.getCell('G11'));
+
+    // Fila 12: B12 = Constante numérica, D12 = Periodicidad, H12 = Unidad
+    wsInd.getRow(12).height = 20;
+    wsInd.getCell('A12').value = 'Constante';
+    styleMetaLabel(wsInd.getCell('A12'));
+    wsInd.getCell('B12').value = ind.constantMultiplier || 100;
+    styleMetaValue(wsInd.getCell('B12'), true);
+    wsInd.getCell('B12').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsInd.getCell('C12').value = 'Periodicidad';
+    styleMetaLabel(wsInd.getCell('C12'));
+    wsInd.mergeCells('D12:E12');
+    wsInd.getCell('D12').value = ind.periodicity;
+    styleMetaValue(wsInd.getCell('D12'), true);
+    wsInd.getCell('F12').value = 'Unidad';
+    styleMetaLabel(wsInd.getCell('F12'));
+    wsInd.mergeCells('G12:I12');
+    wsInd.getCell('G12').value = ind.unitLabel;
+    styleMetaValue(wsInd.getCell('G12'));
+
+    // Fila 13: B13 = Meta Numérica, D13 = Operador, F13 = Meta Textual, H13:I13 = Responsable
+    wsInd.getRow(13).height = 22;
+    wsInd.getCell('A13').value = 'Meta Numérica';
+    styleMetaLabel(wsInd.getCell('A13'));
+    wsInd.getCell('B13').value = Number(ind.targetGoal);
+    styleMetaValue(wsInd.getCell('B13'), true);
+    wsInd.getCell('B13').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsInd.getCell('C13').value = 'Operador';
+    styleMetaLabel(wsInd.getCell('C13'));
+    wsInd.getCell('D13').value = ind.targetOperator;
+    styleMetaValue(wsInd.getCell('D13'), true);
+    wsInd.getCell('D13').alignment = { horizontal: 'center', vertical: 'middle' };
+    wsInd.getCell('E13').value = 'Meta';
+    styleMetaLabel(wsInd.getCell('E13'));
+    wsInd.getCell('F13').value = ind.targetText;
+    styleMetaValue(wsInd.getCell('F13'), true);
+    wsInd.getCell('G13').value = 'Responsable';
+    styleMetaLabel(wsInd.getCell('G13'));
+    wsInd.mergeCells('H13:I13');
+    wsInd.getCell('H13').value = sanitizeExcelResponsibleName(
+      ind.responsibleRole,
+      sstResponsible?.fullName || 'Responsable del SG-SST'
+    );
+    styleMetaValue(wsInd.getCell('H13'));
+
+    // Sección 2: Seguimiento por Período (Fila 15 Banner, Fila 16 Headers, Filas 17+ Datos)
+    wsInd.mergeCells('A15:I15');
+    const sec2 = wsInd.getCell('A15');
+    sec2.value = `2. SEGUIMIENTO POR PERÍODO (${ind.periodicity}) — INGRESE NUMERADOR Y DENOMINADOR PARA CÁLCULO AUTOMÁTICO`;
+    sec2.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    sec2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+    sec2.alignment = { horizontal: 'left', vertical: 'middle' };
+    wsInd.getRow(15).height = 22;
+
+    const periodHeaders = [
+      'Período',
+      'Estado Registro',
+      'Numerador (Dato)',
+      'Denominador (Dato)',
+      'Resultado [Fórmula]',
+      'Meta [Ref]',
+      '% Cumplimiento [Fórmula]',
+      'Estado [Fórmula]',
+      'Observaciones / Evidencia del Período'
+    ];
+    wsInd.getRow(16).height = 26;
+    periodHeaders.forEach((h, cIdx) => {
+      const cell = wsInd.getCell(16, cIdx + 1);
+      cell.value = h;
+      cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FF334155' } },
+        bottom: { style: 'medium', color: { argb: 'FF0F172A' } },
+        left: { style: 'thin', color: { argb: 'FF334155' } },
+        right: { style: 'thin', color: { argb: 'FF334155' } }
+      };
+    });
+
+    const periodRows = buildExpectedPeriodsForYear(
+      selectedYear,
+      ind.periodicity,
+      ind.measurementsHistory || []
+    );
+    const firstPeriodRow = 17;
+    const lastPeriodRow = firstPeriodRow + periodRows.length - 1;
+    let evaluatedPeriodRow = firstPeriodRow;
+
+    const buildComplianceFormula = (rowNum: number) => {
+      if (ind.targetOperator === '<=') {
+        return `IF(E${rowNum}="","",IF($B$13=0,IF(E${rowNum}<=0,1,0),MIN(1,ROUND($B$13/MAX(E${rowNum},0.0001),4))))`;
+      }
+      if (ind.targetOperator === '>=') {
+        return `IF(E${rowNum}="","",IF($B$13=0,1,MIN(1.5,ROUND(E${rowNum}/$B$13,4))))`;
+      }
+      return `IF(E${rowNum}="","",IF(E${rowNum}=$B$13,1,0))`;
+    };
+
+    const buildStatusFormula = (rowNum: number) => {
+      const op = ind.targetOperator === '=' ? '=' : ind.targetOperator;
+      return `IF(E${rowNum}="","SIN DATOS",IF(E${rowNum}${op}$B$13,"EN META","EN ALERTA"))`;
+    };
+
+    periodRows.forEach((pr, pIdx) => {
+      const r = firstPeriodRow + pIdx;
+      const row = wsInd.getRow(r);
+      row.height = 22;
+
+      if (pr.period === ind.lastPeriodKey) {
+        evaluatedPeriodRow = r;
+      }
+
+      const hasNum = pr.numeratorValue !== null && pr.numeratorValue !== undefined;
+      const hasDen = pr.denominatorValue !== null && pr.denominatorValue !== undefined;
+      const calcVal =
+        hasNum && hasDen && Number(pr.denominatorValue) > 0
+          ? Number(((Number(pr.numeratorValue) / Number(pr.denominatorValue)) * (ind.constantMultiplier || 100)).toFixed(2))
+          : pr.value;
+
+      const rowStatusText =
+        calcVal === null || calcVal === undefined
+          ? 'SIN DATOS'
+          : (ind.targetOperator === '<=' && calcVal <= ind.targetGoal) ||
+            (ind.targetOperator === '>=' && calcVal >= ind.targetGoal) ||
+            (ind.targetOperator === '=' && calcVal === ind.targetGoal)
+          ? 'EN META'
+          : 'EN ALERTA';
+
+      const pctVal =
+        calcVal === null || calcVal === undefined
+          ? null
+          : ind.targetOperator === '<='
+          ? ind.targetGoal === 0
+            ? calcVal <= 0
+              ? 1
+              : 0
+            : Math.min(1, Number((ind.targetGoal / Math.max(calcVal, 0.0001)).toFixed(4)))
+          : ind.targetOperator === '>='
+          ? ind.targetGoal === 0
+            ? 1
+            : Math.min(1.5, Number((calcVal / ind.targetGoal).toFixed(4)))
+          : calcVal === ind.targetGoal
+          ? 1
+          : 0;
+
+      row.getCell(1).value = pr.periodLabel || pr.period;
+      row.getCell(2).value = pr.calcStateLabel || (hasNum && hasDen ? 'Calculado' : 'Pendiente');
+      row.getCell(3).value = hasNum ? Number(pr.numeratorValue) : null;
+      row.getCell(4).value = hasDen ? Number(pr.denominatorValue) : null;
+      row.getCell(5).value = {
+        formula: `IF(OR(C${r}="",D${r}="",D${r}=0),"",ROUND((C${r}/D${r})*$B$12,2))`,
+        result: calcVal !== null && calcVal !== undefined ? calcVal : undefined
+      };
+      row.getCell(6).value = {
+        formula: '$B$13',
+        result: Number(ind.targetGoal)
+      };
+      row.getCell(7).value = {
+        formula: buildComplianceFormula(r),
+        result: pctVal !== null ? pctVal : undefined
+      };
+      row.getCell(7).numFmt = '0.0%';
+      row.getCell(8).value = {
+        formula: buildStatusFormula(r),
+        result: rowStatusText
+      };
+      row.getCell(9).value = pr.observations || '';
+
+      for (let c = 1; c <= 9; c++) {
+        const cell = row.getCell(c);
+        const isEditableInput = c === 3 || c === 4;
+        cell.font = {
+          name: 'Calibri',
+          size: 9,
+          bold: c === 1 || c === 5 || c === 8,
+          color: { argb: 'FF0F172A' }
+        };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: {
+            argb: isEditableInput
+              ? 'FFFFFBEB'
+              : pIdx % 2 === 0
+              ? 'FFFFFFFF'
+              : 'FFF8FAFC'
+          }
+        };
+        cell.alignment = {
+          horizontal: c >= 3 && c <= 8 ? 'center' : 'left',
+          vertical: 'middle',
+          wrapText: c === 9
+        };
+        cell.border = {
+          top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+        };
+      }
+
+      const stCell = row.getCell(8);
+      if (rowStatusText === 'EN META') {
+        stCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+        stCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF166534' } };
+      } else if (rowStatusText === 'EN ALERTA') {
+        stCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+        stCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF92400E' } };
+      } else {
+        stCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        stCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF64748B' } };
+      }
+    });
+
+    wsInd.autoFilter = {
+      from: { row: 16, column: 1 },
+      to: { row: lastPeriodRow, column: 9 }
+    };
+
+    // Fila resumen en hoja del indicador
+    const sumIndRow = lastPeriodRow + 1;
+    wsInd.getRow(sumIndRow).height = 24;
+    wsInd.mergeCells(`A${sumIndRow}:B${sumIndRow}`);
+    wsInd.getCell(`A${sumIndRow}`).value = 'CONSOLIDADO / PROMEDIO ANUAL [FÓRMULAS]';
+    wsInd.getCell(`C${sumIndRow}`).value = { formula: `SUM(C${firstPeriodRow}:C${lastPeriodRow})` };
+    wsInd.getCell(`D${sumIndRow}`).value = { formula: `AVERAGE(D${firstPeriodRow}:D${lastPeriodRow})` };
+    wsInd.getCell(`E${sumIndRow}`).value = { formula: `IFERROR(AVERAGE(E${firstPeriodRow}:E${lastPeriodRow}),"")` };
+    wsInd.getCell(`F${sumIndRow}`).value = { formula: '$B$13' };
+    wsInd.getCell(`G${sumIndRow}`).value = { formula: `IFERROR(AVERAGE(G${firstPeriodRow}:G${lastPeriodRow}),"")` };
+    wsInd.getCell(`G${sumIndRow}`).numFmt = '0.0%';
+    wsInd.getCell(`H${sumIndRow}`).value = {
+      formula: `COUNTIF(H${firstPeriodRow}:H${lastPeriodRow},"EN META")&" en meta / "&COUNT(E${firstPeriodRow}:E${lastPeriodRow})&" calc."`
+    };
+    wsInd.getCell(`I${sumIndRow}`).value = 'Las celdas amarillas (Numerador y Denominador) son editables y actualizan todo el libro.';
+    for (let c = 1; c <= 9; c++) {
+      const cell = wsInd.getCell(sumIndRow, c);
+      cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+      cell.alignment = { horizontal: c >= 3 && c <= 8 ? 'center' : 'left', vertical: 'middle', wrapText: true };
+    }
+
+    // Sección 3: Análisis, Interpretación y Acciones de Mejora
+    const anStart = sumIndRow + 2;
+    wsInd.mergeCells(`A${anStart}:I${anStart}`);
+    const sec3 = wsInd.getCell(`A${anStart}`);
+    sec3.value = '3. ANÁLISIS DE RESULTADOS, OBSERVACIONES Y ACCIONES DE MEJORA';
+    sec3.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+    sec3.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+    sec3.alignment = { horizontal: 'left', vertical: 'middle' };
+    wsInd.getRow(anStart).height = 22;
+
+    const analysisRowsData: Array<[string, string]> = [
+      ['Interpretación de Resultados', ind.interpretation || ind.calcStateReason || ''],
+      [
+        'Análisis Cualitativo / Observaciones',
+        ind.analysisText || 'Espacio para análisis de tendencias, desviaciones y causas del período.'
+      ],
+      [
+        'Acciones de Mejora / ACPM Asociadas',
+        ind.actionRequired || 'Registrar acciones correctivas, preventivas o de mejora cuando el indicador esté en alerta.'
+      ],
+      [
+        'Responsable del Análisis',
+        sanitizeExcelResponsibleName(
+          ind.analysisResponsible || ind.responsibleRole,
+          sstResponsible?.fullName || 'Responsable del SG-SST'
+        )
+      ]
+    ];
+
+    analysisRowsData.forEach(([lbl, val], aIdx) => {
+      const ar = anStart + 1 + aIdx;
+      wsInd.getRow(ar).height = aIdx < 3 ? 32 : 22;
+      wsInd.mergeCells(`A${ar}:B${ar}`);
+      wsInd.mergeCells(`C${ar}:I${ar}`);
+      wsInd.getCell(`A${ar}`).value = lbl;
+      styleMetaLabel(wsInd.getCell(`A${ar}`));
+      wsInd.getCell(`C${ar}`).value = val;
+      styleMetaValue(wsInd.getCell(`C${ar}`));
+    });
+
+    appendExcelSignatureBlock(
+      wsInd,
+      anStart + analysisRowsData.length + 2,
+      9,
+      buildStandardParties(organization, sstResponsible)
+    );
+
+    // Vincular fila del indicador en Resumen General con su pestaña propia
+    const sumRowIdx = startSummaryRow + idx;
+    const sumRow = wsSummary.getRow(sumRowIdx);
+    sumRow.height = 24;
+    const qSheet = quoteSheetName(sheetName);
+
+    const summaryRowStatus =
+      ind.status === 'EN_META'
+        ? 'EN META'
+        : ind.status === 'EN_ALERTA' || ind.status === 'CRITICO'
+        ? 'EN ALERTA'
+        : 'SIN DATOS';
+
+    sumRow.getCell(1).value = ind.code;
+    sumRow.getCell(2).value = ind.name;
+    sumRow.getCell(3).value = ind.category;
+    sumRow.getCell(4).value = ind.normativeReference;
+    sumRow.getCell(5).value = ind.periodicity;
+    sumRow.getCell(6).value = {
+      formula: `${qSheet}!D13&" "&${qSheet}!B13`,
+      result: ind.targetText
+    };
+    sumRow.getCell(7).value = {
+      formula: `${qSheet}!A${evaluatedPeriodRow}`,
+      result: ind.lastPeriodLabel
+    };
+    sumRow.getCell(8).value = {
+      formula: `${qSheet}!C${evaluatedPeriodRow}`,
+      result: ind.numeratorValue !== null && ind.numeratorValue !== undefined ? ind.numeratorValue : undefined
+    };
+    sumRow.getCell(9).value = {
+      formula: `${qSheet}!D${evaluatedPeriodRow}`,
+      result: ind.denominatorValue !== null && ind.denominatorValue !== undefined ? ind.denominatorValue : undefined
+    };
+    sumRow.getCell(10).value = {
+      formula: `${qSheet}!E${evaluatedPeriodRow}`,
+      result: ind.calculatedValue !== null && ind.calculatedValue !== undefined ? ind.calculatedValue : undefined
+    };
+    sumRow.getCell(11).value = ind.unitLabel;
+    sumRow.getCell(12).value = {
+      formula: `${qSheet}!G${evaluatedPeriodRow}`
+    };
+    sumRow.getCell(12).numFmt = '0.0%';
+    sumRow.getCell(13).value = {
+      formula: `${qSheet}!H${evaluatedPeriodRow}`,
+      result: summaryRowStatus
+    };
+    sumRow.getCell(14).value = sanitizeExcelResponsibleName(
+      ind.responsibleRole,
+      sstResponsible?.fullName || 'Responsable del SG-SST'
+    );
+
+    for (let c = 1; c <= totalSummaryCols; c++) {
+      const cell = sumRow.getCell(c);
+      cell.font = { name: 'Calibri', size: 9, bold: c === 1 || c === 10 || c === 13, color: { argb: 'FF0F172A' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: idx % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC' }
+      };
+      cell.alignment = {
+        horizontal: c === 2 || c === 4 || c === 11 || c === 14 ? 'left' : 'center',
+        vertical: 'middle',
+        wrapText: true
+      };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+        right: { style: 'thin', color: { argb: 'FFE2E8F0' } }
+      };
+    }
+
+    const sumStatusCell = sumRow.getCell(13);
+    if (summaryRowStatus === 'EN META') {
+      sumStatusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+      sumStatusCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF166534' } };
+    } else if (summaryRowStatus === 'EN ALERTA') {
+      sumStatusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+      sumStatusCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF92400E' } };
+    } else {
+      sumStatusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      sumStatusCell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF64748B' } };
+    }
+  });
+
+  appendExcelSignatureBlock(
+    wsSummary,
+    lastSummaryRow + 2,
+    totalSummaryCols,
+    buildStandardParties(organization, sstResponsible)
+  );
+
+  const safeOrg = (organization?.name || 'Empresa').replace(/[^a-zA-Z0-9]/g, '_');
+  await downloadWorkbookInBrowser(
+    workbook,
+    `Indicadores_SGSST_${safeOrg}_${selectedYear}_${selectedEvaluationPeriod}.xlsx`
   );
 }

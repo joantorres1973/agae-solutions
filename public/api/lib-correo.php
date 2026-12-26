@@ -84,6 +84,43 @@ function construirCuerpoMimeCorreo(string $textoPlano, string $html, array $adju
         ];
     }
 
+    $inlineAdjuntos = [];
+    $fileAdjuntos = [];
+    foreach ($adjuntosValidos as $adj) {
+        if (!empty($adj['cid'])) {
+            $inlineAdjuntos[] = $adj;
+        } else {
+            $fileAdjuntos[] = $adj;
+        }
+    }
+
+    if (!empty($inlineAdjuntos) && empty($fileAdjuntos)) {
+        $relBoundary = 'AGAE_REL_' . md5((string) microtime(true) . '_rel');
+        $cuerpo = "--$relBoundary\r\n"
+            . "Content-Type: multipart/alternative; boundary=\"$altBoundary\"\r\n\r\n"
+            . $bloqueAlt . "\r\n\r\n";
+
+        foreach ($inlineAdjuntos as $adj) {
+            $nombreAdj = preg_replace('/[^a-zA-Z0-9._-]/', '_', (string) $adj['nombre']) ?: 'imagen.jpg';
+            $tipoMime = !empty($adj['tipo']) ? (string) $adj['tipo'] : 'image/jpeg';
+            $cid = preg_replace('/[^a-zA-Z0-9._@-]/', '', (string) $adj['cid']) ?: 'agae_img';
+            $b64Limpio = preg_replace('/\s+/', '', (string) $adj['contenidoBase64']) ?? '';
+
+            $cuerpo .= "--$relBoundary\r\n"
+                . "Content-Type: {$tipoMime}; name=\"{$nombreAdj}\"\r\n"
+                . "Content-Disposition: inline; filename=\"{$nombreAdj}\"\r\n"
+                . "Content-ID: <{$cid}>\r\n"
+                . "Content-Transfer-Encoding: base64\r\n\r\n"
+                . rtrim(chunk_split($b64Limpio, 76, "\r\n")) . "\r\n\r\n";
+        }
+        $cuerpo .= "--$relBoundary--";
+
+        return [
+            'contentType' => "multipart/related; boundary=\"$relBoundary\"",
+            'body' => $cuerpo
+        ];
+    }
+
     $mixedBoundary = 'AGAE_MIXED_' . md5((string) microtime(true) . '_mix');
     $cuerpo = "--$mixedBoundary\r\n"
         . "Content-Type: multipart/alternative; boundary=\"$altBoundary\"\r\n\r\n"
@@ -93,10 +130,14 @@ function construirCuerpoMimeCorreo(string $textoPlano, string $html, array $adju
         $nombreAdj = preg_replace('/[^a-zA-Z0-9._-]/', '_', (string) $adj['nombre']) ?: 'Ticket_SST.pdf';
         $tipoMime = !empty($adj['tipo']) ? (string) $adj['tipo'] : 'application/pdf';
         $b64Limpio = preg_replace('/\s+/', '', (string) $adj['contenidoBase64']) ?? '';
+        $isCid = !empty($adj['cid']);
+        $cidLine = $isCid ? ('Content-ID: <' . preg_replace('/[^a-zA-Z0-9._@-]/', '', (string) $adj['cid']) . ">\r\n") : '';
+        $disp = $isCid ? 'inline' : 'attachment';
 
         $cuerpo .= "--$mixedBoundary\r\n"
             . "Content-Type: {$tipoMime}; name=\"{$nombreAdj}\"\r\n"
-            . "Content-Disposition: attachment; filename=\"{$nombreAdj}\"\r\n"
+            . "Content-Disposition: {$disp}; filename=\"{$nombreAdj}\"\r\n"
+            . $cidLine
             . "Content-Transfer-Encoding: base64\r\n\r\n"
             . rtrim(chunk_split($b64Limpio, 76, "\r\n")) . "\r\n\r\n";
     }
@@ -242,6 +283,10 @@ function enviarCorreoNativo(string $de, string $deNombre, string $para, string $
     $cabeceras[] = 'X-Mailer: AGAE-Solutions-Security/1.0';
 
     $subjectEncoded = codificarCabeceraMimeUnaLinea($asunto);
+    $extraParams = filter_var($de, FILTER_VALIDATE_EMAIL) ? "-f{$de}" : '';
+    if ($extraParams !== '') {
+        return (bool) @mail($para, $subjectEncoded, $mimeArmado['body'], implode("\r\n", $cabeceras), $extraParams);
+    }
     return (bool) @mail($para, $subjectEncoded, $mimeArmado['body'], implode("\r\n", $cabeceras));
 }
 

@@ -39,7 +39,7 @@ export const DocumentEndSignatures: React.FC<DocumentEndSignaturesProps> = ({
             Firmas del Documento
           </h4>
           <p className="text-[11px] text-slate-500">
-            Firme en tablero digital en pantalla o descargue el documento para firma manuscrita y carga de soporte.
+            Firme de forma manuscrita en pantalla o descargue el documento para firma física y carga de evidencia.
           </p>
         </div>
 
@@ -71,7 +71,7 @@ export const DocumentEndSignatures: React.FC<DocumentEndSignaturesProps> = ({
                   <div className="flex items-center gap-1 font-bold">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     <span>
-                      {saved.method === 'DIGITAL_PAD' ? 'Firmado en tablero' : `Físico: ${saved.physicalFileName || 'Cargado'}`}
+                      {saved.method === 'DIGITAL_PAD' ? 'Firma manuscrita en pantalla' : `Firma física: ${saved.physicalFileName || 'Evidencia cargada'}`}
                     </span>
                   </div>
                   {saved.signatureDataUrl && (
@@ -81,13 +81,20 @@ export const DocumentEndSignatures: React.FC<DocumentEndSignaturesProps> = ({
                       className="h-10 bg-white rounded border border-emerald-100 p-0.5 object-contain"
                     />
                   )}
-                  <div className="text-[9px] text-emerald-700 font-mono">
-                    {saved.signedAt?.slice(0, 10)}
+                  <div className="text-[9px] text-emerald-800 font-mono space-y-0.5">
+                    <div>
+                      {saved.signerName}
+                      {saved.signerIdNumber ? ` • C.C. ${saved.signerIdNumber}` : ''}
+                    </div>
+                    <div>
+                      {saved.signedAt}
+                      {saved.docVersion ? ` • ${saved.docVersion}` : ''}
+                    </div>
                   </div>
                 </div>
               ) : (
                 <UniversalSignTrigger
-                  label="Firmar (Tablero / Físico)"
+                  label="Firmar (Manuscrita / Física)"
                   title={`${signer.roleTitle} — ${documentTitle}`}
                   signerName={signer.name}
                   signerRole={signer.subtitle || signer.roleTitle}

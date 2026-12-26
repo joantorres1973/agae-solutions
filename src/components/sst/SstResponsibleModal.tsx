@@ -2,7 +2,11 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '@/lib/store';
-import { UniversalSignatureModal } from '@/components/common/UniversalSignatureModal';
+import {
+  UniversalSignatureModal,
+  getUniversalSignature,
+  StoredSignatureEvidence
+} from '@/components/common/UniversalSignatureModal';
 import {
   UserCheck,
   FileText,
@@ -105,7 +109,14 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
     sanitizeProfileForForm(sstResponsible, isCleanClientEnvironment)
   );
   const [isSigning, setIsSigning] = useState(false);
-  const [isLetterSignModalOpen, setIsLetterSignModalOpen] = useState(false);
+  const [signingRoleModal, setSigningRoleModal] = useState<'MANAGER' | 'RESPONSIBLE' | null>(null);
+  const cleanNitKey = (organization?.nit || 'default').replace(/[^0-9a-zA-Z]/g, '') || 'default';
+  const versionStorageKey = `agae_sst_resp_letter_ver_${cleanNitKey}`;
+  const [letterVersion, setLetterVersion] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'V001';
+    return localStorage.getItem(`agae_sst_resp_letter_ver_${cleanNitKey}`) || 'V001';
+  });
+  const [sigRefreshTick, setSigRefreshTick] = useState(0);
   const [uploadingDocType, setUploadingDocType] = useState<'HV' | 'LICENCIA' | 'CURSO50' | null>(null);
   const [showSavedConfirmation, setShowSavedConfirmation] = useState(false);
 
@@ -150,6 +161,30 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
     showNotification(`Datos de ${w.firstName} ${w.lastName} vinculados desde la Base Maestra`, 'success');
   };
 
+  const managerSigKey = `responsible_mgr_${cleanNitKey}_${letterVersion}`;
+  const responsibleSigKey = `responsible_sst_${cleanNitKey}_${letterVersion}`;
+  const managerSigEvidence: StoredSignatureEvidence | null = React.useMemo(
+    () => getUniversalSignature(managerSigKey),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [managerSigKey, sigRefreshTick, formData.signedByManager]
+  );
+  const responsibleSigEvidence: StoredSignatureEvidence | null = React.useMemo(
+    () => getUniversalSignature(responsibleSigKey),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [responsibleSigKey, sigRefreshTick, formData.signedByResponsible]
+  );
+
+  const hasRealManagerSig = Boolean(
+    managerSigEvidence &&
+      (managerSigEvidence.signatureDataUrl || managerSigEvidence.physicalFileName || managerSigEvidence.physicalFileUrl)
+  );
+  const hasRealResponsibleSig = Boolean(
+    responsibleSigEvidence &&
+      (responsibleSigEvidence.signatureDataUrl ||
+        responsibleSigEvidence.physicalFileName ||
+        responsibleSigEvidence.physicalFileUrl)
+  );
+
   if (!isOpen) return null;
 
   const handleInputChange = (field: keyof SstResponsibleProfile, value: string | boolean) => {
@@ -158,9 +193,29 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    const hadSignatures = Boolean(formData.signedByManager || formData.signedByResponsible);
+    let nextVer = letterVersion;
+    if (hadSignatures) {
+      const currentNum = parseInt(letterVersion.replace(/\D/g, '') || '1', 10);
+      nextVer = `V${String(currentNum + 1).padStart(3, '0')}`;
+      setLetterVersion(nextVer);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(versionStorageKey, nextVer);
+        } catch {}
+      }
+    }
     const updatedProfile: SstResponsibleProfile = {
       ...formData,
-      appointmentDate: formData.appointmentDate || new Date().toISOString().split('T')[0]
+      appointmentDate: formData.appointmentDate || new Date().toISOString().split('T')[0],
+      ...(hadSignatures
+        ? {
+            signedByManager: false,
+            signedByResponsible: false,
+            isFormallyAssigned: false,
+            letterSignedAt: undefined
+          }
+        : {})
     };
     setFormData(updatedProfile);
     updateSstResponsible(updatedProfile);
@@ -168,7 +223,12 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
     setTimeout(() => {
       setShowSavedConfirmation(false);
     }, 3500);
-    showNotification('¡Cambios guardados con éxito! Información del Responsable del SG-SST actualizada.', 'success');
+    showNotification(
+      hadSignatures
+        ? `Cambios guardados. Se generó la nueva versión ${nextVer}; se requieren nuevamente las firmas.`
+        : '¡Cambios guardados con éxito! Información del Responsable del SG-SST actualizada.',
+      'success'
+    );
   };
 
   const handleRealFileUpload = async (
@@ -297,60 +357,173 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
     }
   };
 
-  const handleSignLetter = () => {
+  const handleCreateNewLetterVersion = () => {
+    const currentNum = parseInt(letterVersion.replace(/\D/g, '') || '1', 10);
+    const nextVer = `V${String(currentNum + 1).padStart(3, '0')}`;
+    setLetterVersion(nextVer);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(versionStorageKey, nextVer);
+      } catch {}
+    }
+    const updated: SstResponsibleProfile = {
+      ...formData,
+      signedByManager: false,
+      signedByResponsible: false,
+      isFormallyAssigned: false,
+      letterSignedAt: undefined
+    };
+    setFormData(updated);
+    updateSstResponsible(updated);
+    setSigRefreshTick(t => t + 1);
+    showNotification(`Versión ${nextVer} generada. Las firmas anteriores se conservan en historial y se requieren nuevas firmas.`, 'info');
+  };
+
+  const handleSignParty = (party: 'MANAGER' | 'RESPONSIBLE', evidence?: StoredSignatureEvidence) => {
     if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
       showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
       setActiveTab('PROFILE');
       return;
     }
     setIsSigning(true);
-    setTimeout(() => {
-      const now = new Date().toISOString().replace('T', ' ').substring(0, 16);
-      const todayIso = now.split(' ')[0];
+    const now = evidence?.signedAt || new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const todayIso = now.split(' ')[0];
+    const nextSignedMgr = party === 'MANAGER' ? true : Boolean(formData.signedByManager);
+    const nextSignedResp = party === 'RESPONSIBLE' ? true : Boolean(formData.signedByResponsible);
+    const bothSigned = nextSignedMgr && nextSignedResp;
 
-      // Register official letter as an approved Evidence
+    let evidenceId = formData.assignmentLetterEvidenceId;
+    if (bothSigned) {
       const letterEvidence = addEvidence({
-        title: `Carta Oficial de Asignación Responsable SG-SST - ${formData.fullName}`,
-        fileType: 'DOCUMENT',
-        fileName: `Carta_Asignacion_SST_${organization.nit.replace(/[^0-9]/g, '') || 'Empresa'}_${todayIso}.pdf`,
+        title: `Carta Oficial de Asignación Responsable SG-SST (${letterVersion}) - ${formData.fullName}`,
+        fileType: evidence?.physicalFileUrl ? 'DOCUMENT' : 'DOCUMENT',
+        fileName:
+          evidence?.physicalFileName ||
+          `Carta_Asignacion_SST_${cleanNitKey}_${letterVersion}_${todayIso}.pdf`,
         fileSize: '340 KB',
-        uploadedBy: formData.managerName || 'Representante Legal',
-        url: '#',
-        tags: ['SST', 'ESTANDAR_1.1.1', 'DEC_1072', 'ASIGNACION', 'LEGAL']
+        uploadedBy: evidence?.signerName || formData.managerName || 'Representante Legal',
+        url: evidence?.physicalFileUrl || '#',
+        tags: ['SST', 'ESTANDAR_1.1.1', 'DEC_1072', 'ASIGNACION', letterVersion]
       });
-
-      const updated: SstResponsibleProfile = {
-        ...formData,
-        appointmentDate: formData.appointmentDate || todayIso,
-        signedByManager: true,
-        signedByResponsible: true,
-        letterSignedAt: now,
-        isFormallyAssigned: true,
-        assignmentLetterEvidenceId: letterEvidence.id
-      };
-      setFormData(updated);
-      updateSstResponsible(updated);
+      evidenceId = letterEvidence.id;
       attachEvidenceToStandard('std-1.1.1', letterEvidence.id);
       updateStandardStatus(
         'std-1.1.1',
         'CUMPLE',
-        `Carta de asignación formal de ${formData.fullName} firmada electrónicamente el ${now}.`
+        `Carta de asignación formal (${letterVersion}) de ${formData.fullName} firmada por ambas partes el ${now}.`
       );
+    }
 
-      setIsSigning(false);
-      showNotification('¡Carta firmada exitosamente! Se actualizó el cumplimiento en el Dashboard Principal e Indicadores SG-SST.');
-    }, 500);
+    const updated: SstResponsibleProfile = {
+      ...formData,
+      appointmentDate: formData.appointmentDate || todayIso,
+      signedByManager: nextSignedMgr,
+      signedByResponsible: nextSignedResp,
+      letterSignedAt: bothSigned ? now : formData.letterSignedAt || now,
+      isFormallyAssigned: bothSigned,
+      assignmentLetterEvidenceId: evidenceId
+    };
+    setFormData(updated);
+    updateSstResponsible(updated);
+    setSigRefreshTick(t => t + 1);
+    setIsSigning(false);
+    showNotification(
+      bothSigned
+        ? `¡Carta ${letterVersion} firmada por ambas partes y bloqueada para integridad documental!`
+        : `Firma registrada (${letterVersion}). Falta la firma de la otra parte para completar la carta.`,
+      'success'
+    );
   };
 
   const handlePrint = () => {
-    document.body.classList.add('printing-isolated-report');
-    window.print();
-    const cleanup = () => {
-      document.body.classList.remove('printing-isolated-report');
-      window.removeEventListener('afterprint', cleanup);
+    const printEl = document.getElementById('printable-document');
+    if (!printEl) {
+      window.print();
+      return;
+    }
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!doc) {
+      document.body.removeChild(iframe);
+      window.print();
+      return;
+    }
+
+    const styleTags = Array.from(
+      document.querySelectorAll('link[rel="stylesheet"], style')
+    )
+      .map(node => node.outerHTML)
+      .join('\n');
+
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Carta Designación Responsable SG-SST (${letterVersion})</title>
+  ${styleTags}
+  <style>
+    @page {
+      size: letter portrait;
+      margin: 12mm 14mm;
+    }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      width: 100% !important;
+      height: auto !important;
+      overflow: visible !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    #printable-document {
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      font-size: 11.5px !important;
+      line-height: 1.42 !important;
+    }
+  </style>
+</head>
+<body>
+  ${printEl.outerHTML}
+</body>
+</html>`);
+    doc.close();
+
+    const triggerPrint = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } finally {
+        setTimeout(() => {
+          if (iframe.parentNode) {
+            iframe.parentNode.removeChild(iframe);
+          }
+        }, 1500);
+      }
     };
-    window.addEventListener('afterprint', cleanup);
-    setTimeout(cleanup, 2000);
+
+    if (iframe.contentDocument?.readyState === 'complete') {
+      setTimeout(triggerPrint, 250);
+    } else {
+      iframe.onload = () => setTimeout(triggerPrint, 250);
+    }
   };
 
   const hasValidHv = Boolean(
@@ -385,8 +558,8 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
   })();
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-slate-50 border border-slate-300 rounded-2xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 print:max-h-none print:h-auto print:border-none print:shadow-none print:bg-white print:overflow-visible">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
+      <div className="bg-slate-50 border border-slate-300 rounded-2xl max-w-4xl w-full max-h-[94vh] flex flex-col shadow-2xl overflow-hidden animate-in zoom-in-95 print:block print:max-w-none print:w-full print:rounded-none print:max-h-none print:h-auto print:border-none print:shadow-none print:bg-white print:overflow-visible">
         
         {/* Hidden Real File Inputs */}
         <input
@@ -468,7 +641,7 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto p-5 space-y-5 print:p-0 print:space-y-0 print:overflow-visible">
           {activeTab === 'PROFILE' ? (
             <form onSubmit={handleSaveProfile} className="space-y-5">
               
@@ -974,63 +1147,117 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
             </form>
           ) : (
             /* LETTER TAB: Live Official Assignment Letter Generator */
-            <div className="space-y-4">
+            <div className="space-y-4 print:space-y-0">
               {/* Action Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-white border border-slate-200 print:hidden">
                 <div className="text-xs">
-                  <span className="font-bold text-slate-900 block">Documento Legal Vigente:</span>
+                  <span className="font-bold text-slate-900 block">
+                    Documento Legal Vigente ({letterVersion})
+                  </span>
                   <span className="text-slate-600 text-[11px]">
-                    {formData.letterSignedAt
-                      ? `Firmado digitalmente el ${formData.letterSignedAt}`
-                      : 'Borrador generado automáticamente con datos empresariales'}
+                    {hasRealManagerSig && hasRealResponsibleSig
+                      ? `Versión ${letterVersion} firmada y bloqueada (${formData.letterSignedAt})`
+                      : 'Requiere firma en tablero digital o descarga, firma física y carga de evidencia por ambas partes'}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handlePrint}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold border border-slate-300 transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold border border-slate-300 transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    <span>Imprimir / PDF</span>
+                    <span>Descargar / Imprimir PDF</span>
                   </button>
 
-                  {!formData.signedByManager || !formData.signedByResponsible ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={isSigning}
-                        onClick={() => {
-                          if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
-                            showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
-                            setActiveTab('PROFILE');
-                            return;
-                          }
-                          setIsLetterSignModalOpen(true);
-                        }}
-                        className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all disabled:opacity-50 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{isSigning ? 'Firmando y Guardando...' : 'Firmar (Tablero / Físico) & Guardar'}</span>
-                      </button>
-                      <UniversalSignatureModal
-                        isOpen={isLetterSignModalOpen}
-                        title="Firma de Asignación de Responsable SG-SST (1.1.1)"
-                        signerName={formData.managerName || 'Representante Legal'}
-                        signerRole="Representante Legal"
-                        docKey={`responsible_${organization?.nit || 'default'}`}
-                        onClose={() => setIsLetterSignModalOpen(false)}
-                        onConfirmDigital={() => handleSignLetter()}
-                        onConfirmPhysical={() => handleSignLetter()}
-                      />
-                    </>
-                  ) : (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                  {!hasRealManagerSig && (
+                    <button
+                      type="button"
+                      disabled={isSigning}
+                      onClick={() => {
+                        if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
+                          showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
+                          setActiveTab('PROFILE');
+                          return;
+                        }
+                        setSigningRoleModal('MANAGER');
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                    >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Carta Firmada y en Custodia</span>
-                    </div>
+                      <span>Firmar Empleador</span>
+                    </button>
                   )}
+
+                  {!hasRealResponsibleSig && (
+                    <button
+                      type="button"
+                      disabled={isSigning}
+                      onClick={() => {
+                        if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
+                          showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
+                          setActiveTab('PROFILE');
+                          return;
+                        }
+                        setSigningRoleModal('RESPONSIBLE');
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Firmar Responsable SST</span>
+                    </button>
+                  )}
+
+                  {(hasRealManagerSig || hasRealResponsibleSig) && (
+                    <button
+                      type="button"
+                      onClick={handleCreateNewLetterVersion}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Nueva Versión</span>
+                    </button>
+                  )}
+
+                  <UniversalSignatureModal
+                    isOpen={signingRoleModal !== null}
+                    title={
+                      signingRoleModal === 'MANAGER'
+                        ? 'Firma del Representante Legal — Carta SG-SST (1.1.1)'
+                        : 'Firma del Responsable SG-SST — Aceptación (1.1.1)'
+                    }
+                    signerName={
+                      signingRoleModal === 'MANAGER'
+                        ? formData.managerName || 'Representante Legal'
+                        : formData.fullName || 'Responsable SG-SST'
+                    }
+                    signerIdNumber={
+                      signingRoleModal === 'MANAGER'
+                        ? formData.managerDocNumber || ''
+                        : formData.docNumber || ''
+                    }
+                    signerRole={
+                      signingRoleModal === 'MANAGER'
+                        ? 'Representante Legal (Empleador)'
+                        : 'Responsable Asignado del SG-SST'
+                    }
+                    docKey={signingRoleModal === 'MANAGER' ? managerSigKey : responsibleSigKey}
+                    docCode="FT-SST-001"
+                    docVersion={letterVersion}
+                    onClose={() => setSigningRoleModal(null)}
+                    onDownloadForPhysical={handlePrint}
+                    onConfirmDigital={(_url, ev) => {
+                      const role = signingRoleModal;
+                      setSigningRoleModal(null);
+                      if (role) handleSignParty(role, ev);
+                    }}
+                    onConfirmPhysical={(_f, _url, ev) => {
+                      const role = signingRoleModal;
+                      setSigningRoleModal(null);
+                      if (role) handleSignParty(role, ev);
+                    }}
+                  />
                 </div>
               </div>
 
@@ -1057,7 +1284,7 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                     <span className="inline-block px-2.5 py-1 bg-slate-100 text-slate-800 border border-slate-300 rounded font-sans text-[10px] font-bold tracking-wider">
                       CÓDIGO: FT-SST-001
                     </span>
-                    <span className="block text-[10px] font-sans text-slate-600 mt-1">Versión V001 — 2026</span>
+                    <span className="block text-[10px] font-sans text-slate-600 mt-1">Versión {letterVersion} — 2026</span>
                   </div>
                 </div>
 
@@ -1114,40 +1341,99 @@ export const SstResponsibleModal: React.FC<SstResponsibleModalProps> = ({ isOpen
                 </div>
 
                 {/* Signatures Block */}
-                <div className="grid grid-cols-2 gap-8 pt-12 mt-8 border-t border-slate-300 font-sans text-xs">
+                <div className="grid grid-cols-2 gap-8 pt-12 mt-8 border-t border-slate-300 font-sans text-xs print:pt-6 print:mt-6 break-inside-avoid">
                   {/* Employer Signature */}
-                  <div className="space-y-2">
-                    <div className="border-b border-slate-200 pb-1">
-                      {formData.signedByManager ? (
-                        <div className="font-mono text-emerald-800 font-bold text-xs">
-                          ✓ FIRMADO DIGITALMENTE POR EMPLEADOR<br />
-                          <span className="text-[10px] text-slate-600 font-sans">Huella criptográfica SHA-256 validada</span>
-                        </div>
+                  <div className="space-y-1.5">
+                    <div className="border-b border-slate-300 pb-1.5 min-h-[56px] flex flex-col justify-end">
+                      {hasRealManagerSig ? (
+                        managerSigEvidence?.signatureDataUrl ? (
+                          <div className="space-y-1">
+                            <img
+                              src={managerSigEvidence.signatureDataUrl}
+                              alt="Firma Representante Legal"
+                              className="h-12 object-contain"
+                            />
+                            <div className="text-[9px] text-emerald-800 font-sans">
+                              Firma en tablero digital • {managerSigEvidence.signedAt} • {letterVersion}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-emerald-800 font-semibold text-[10px] font-sans">
+                            ✓ Evidencia de firma física cargada
+                            {managerSigEvidence?.physicalFileName ? ` (${managerSigEvidence.physicalFileName})` : ''}
+                            <br />
+                            <span className="text-[9px] text-slate-600">
+                              {managerSigEvidence?.signedAt || ''} • {letterVersion}
+                            </span>
+                          </div>
+                        )
                       ) : (
-                        <div className="h-8 flex items-end text-slate-600 italic">Pendiente de firma</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500 italic text-[11px]">Pendiente de firma</span>
+                          <button
+                            type="button"
+                            onClick={() => setSigningRoleModal('MANAGER')}
+                            className="print:hidden px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Firmar (Tablero / Física)
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <p className="font-bold text-slate-900 leading-tight">{formData.managerName || 'Representante Legal'}</p>
+                    <p className="font-bold text-slate-900 leading-tight">{managerSigEvidence?.signerName || formData.managerName || 'Representante Legal'}</p>
                     <p className="text-[11px] text-slate-600">Representante Legal</p>
-                    <p className="text-[10px] text-slate-600 font-mono">C.C. {formData.managerDocNumber || 'Pendiente'}</p>
+                    <p className="text-[10px] text-slate-600 font-mono">C.C. {managerSigEvidence?.signerIdNumber || formData.managerDocNumber || 'Pendiente'}</p>
                     <p className="text-[10px] text-slate-600">{organization.name}</p>
                   </div>
 
                   {/* Responsible Signature */}
-                  <div className="space-y-2">
-                    <div className="border-b border-slate-200 pb-1">
-                      {formData.signedByResponsible ? (
-                        <div className="font-mono text-emerald-800 font-bold text-xs">
-                          ✓ ACEPTADO Y FIRMADO DIGITALMENTE<br />
-                          <span className="text-[10px] text-slate-600 font-sans">Aceptación de funciones y responsabilidades</span>
-                        </div>
+                  <div className="space-y-1.5">
+                    <div className="border-b border-slate-300 pb-1.5 min-h-[56px] flex flex-col justify-end">
+                      {hasRealResponsibleSig ? (
+                        responsibleSigEvidence?.signatureDataUrl ? (
+                          <div className="space-y-1">
+                            <img
+                              src={responsibleSigEvidence.signatureDataUrl}
+                              alt="Firma Responsable SG-SST"
+                              className="h-12 object-contain"
+                            />
+                            <div className="text-[9px] text-emerald-800 font-sans">
+                              Firma en tablero digital (Aceptación) • {responsibleSigEvidence.signedAt} • {letterVersion}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="text-emerald-800 font-semibold text-[10px] font-sans">
+                            ✓ Evidencia de firma física cargada (Aceptación)
+                            {responsibleSigEvidence?.physicalFileName ? ` (${responsibleSigEvidence.physicalFileName})` : ''}
+                            <br />
+                            <span className="text-[9px] text-slate-600">
+                              {responsibleSigEvidence?.signedAt || ''} • {letterVersion}
+                            </span>
+                          </div>
+                        )
                       ) : (
-                        <div className="h-8 flex items-end text-slate-600 italic">Pendiente de aceptación</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-500 italic text-[11px]">Pendiente de aceptación y firma</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!formData.fullName?.trim() || !formData.docNumber?.trim()) {
+                                showNotification('Completa primero el nombre y documento del Responsable SG-SST antes de firmar.', 'warning');
+                                setActiveTab('PROFILE');
+                                return;
+                              }
+                              setSigningRoleModal('RESPONSIBLE');
+                            }}
+                            className="print:hidden px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Firmar (Tablero / Física)
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <p className="font-bold text-slate-900 leading-tight">{formData.fullName || 'Responsable SG-SST'}</p>
+                    <p className="font-bold text-slate-900 leading-tight">{responsibleSigEvidence?.signerName || formData.fullName || 'Responsable SG-SST'}</p>
                     <p className="text-[11px] text-slate-600">Responsable Asignado del SG-SST</p>
-                    <p className="text-[10px] text-slate-600 font-mono">{formData.docType} No. {formData.docNumber || 'Pendiente'}</p>
+                    <p className="text-[10px] text-slate-600 font-mono">{formData.docType} No. {responsibleSigEvidence?.signerIdNumber || formData.docNumber || 'Pendiente'}</p>
                     <p className="text-[10px] text-slate-600 font-mono">Licencia SST: {formData.licenseNumber || 'Pendiente'}</p>
                   </div>
                 </div>

@@ -65,6 +65,7 @@ export interface Organization {
   activeModules: ModuleType[];
   /** Módulos del menú lateral habilitados (undefined = todos habilitados). */
   allowedSidebarModules?: string[] | null;
+  allowedSstTools?: string[] | null;
   /** Calculadora de huella de carbono habilitada en el plan (undefined = plan anterior, se asume habilitada). */
   huellaCarbonoHabilitada?: boolean;
   logoUrl?: string;

@@ -359,7 +359,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     category: 'INDUCCION_GENERAL',
     durationMinutes: 120,
     targetAudience: 'Todos los trabajadores de la empresa, contratistas y personal de nuevo ingreso',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    videoUrl: '/videos/induccion-sst.mp4',
     videoDurationSeconds: 420,
     minWatchPercentageRequired: 80,
     supplementaryMaterialUrls: [
@@ -452,7 +452,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     category: 'RIESGO_BIOMECANICO',
     durationMinutes: 120,
     targetAudience: 'Conductores, Auxiliares de Cargue, Bodegueros y Personal Administrativo',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+    videoUrl: '/videos/induccion-sst.mp4',
     videoDurationSeconds: 420,
     minWatchPercentageRequired: 85,
     supplementaryMaterialUrls: [
@@ -530,7 +530,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     category: 'SEGURIDAD_VIAL_PESV',
     durationMinutes: 180,
     targetAudience: 'Conductores y Operadores de Vehículos Automotores',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+    videoUrl: '/videos/riesgos-industriales.mp4',
     videoDurationSeconds: 380,
     minWatchPercentageRequired: 90,
     supplementaryMaterialUrls: [
@@ -603,7 +603,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     category: 'EMERGENCIAS_EXTINTORES',
     durationMinutes: 120,
     targetAudience: 'Brigadistas, Personal de Mantenimiento y Conductores',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+    videoUrl: '/videos/emergencias-sst.mp4',
     videoDurationSeconds: 300,
     minWatchPercentageRequired: 80,
     supplementaryMaterialUrls: [
@@ -670,7 +670,7 @@ export const INITIAL_VIRTUAL_COURSES: VirtualCourse[] = [
     category: 'RIESGO_PSICOSOCIAL',
     durationMinutes: 120,
     targetAudience: 'Todos los Colaboradores, Mandos Medios y Líderes de Proceso',
-    videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4',
+    videoUrl: '/videos/riesgos-industriales.mp4',
     videoDurationSeconds: 320,
     minWatchPercentageRequired: 80,
     supplementaryMaterialUrls: [

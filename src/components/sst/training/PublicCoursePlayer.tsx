@@ -39,6 +39,7 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
     organization,
     workers,
     trainingState,
+    adminVirtualCourses,
     completeVirtualCourseForWorker,
     showNotification
   } = useApp();
@@ -46,14 +47,19 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
   const [submittingQuiz, setSubmittingQuiz] = useState(false);
 
   // Find course by code, token or id; fallback to first published course
+  const allCourses = useMemo(() => {
+    const ids = new Set(trainingState.virtualCourses.map(c => c.id));
+    return [...trainingState.virtualCourses, ...adminVirtualCourses.filter(c => !ids.has(c.id))];
+  }, [trainingState.virtualCourses, adminVirtualCourses]);
+
   const selectedCourse = useMemo(() => {
-    if (!courseCode) return trainingState.virtualCourses[0] || null;
+    if (!courseCode) return allCourses[0] || null;
     const clean = courseCode.trim().toLowerCase();
-    const found = trainingState.virtualCourses.find(
+    const found = allCourses.find(
       c => (c.code || '').toLowerCase() === clean || (c.id || '').toLowerCase() === clean || (c.publicEnrollmentUrlToken || '').toLowerCase() === clean
     );
-    return found || trainingState.virtualCourses[0] || null;
-  }, [courseCode, trainingState.virtualCourses]);
+    return found || allCourses[0] || null;
+  }, [courseCode, allCourses]);
 
   const [activeCourse, setActiveCourse] = useState<VirtualCourse | null>(selectedCourse);
 
@@ -68,6 +74,18 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
   // Video playback data
   const [videoWatched, setVideoWatched] = useState(false);
   const [videoProgressPercent, setVideoProgressPercent] = useState(0);
+  const [videoLoadError, setVideoLoadError] = useState(false);
+
+  const resolvePlayableVideoUrl = (rawUrl?: string) => {
+    const u = (rawUrl || '').trim();
+    if (!u) return '/videos/induccion-sst.mp4';
+    if (u.includes('commondatastorage.googleapis.com/gtv-videos-bucket/sample')) {
+      if (u.includes('ForBiggerBlazes')) return '/videos/emergencias-sst.mp4';
+      if (u.includes('ElephantsDream') || u.includes('WeAreGoingOnBullrun')) return '/videos/riesgos-industriales.mp4';
+      return '/videos/induccion-sst.mp4';
+    }
+    return u;
+  };
 
   // Quiz data
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
@@ -79,18 +97,64 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
 
   const [urlIndId, setUrlIndId] = useState<string>('');
   const [urlNit, setUrlNit] = useState<string>('');
+  const [lookingUpWorker, setLookingUpWorker] = useState<boolean>(false);
+  const [workerVerifiedFromDb, setWorkerVerifiedFromDb] = useState<boolean>(false);
+  const lookupTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const normalizeDoc = (d?: string) => String(d || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
 
-  // Worker lookup by Cédula
+  const resolveLookupTenant = () => {
+    const raw =
+      urlNit ||
+      (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('nit') || '' : '') ||
+      organization?.nit ||
+      '';
+    return raw.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+  };
+
+  const lookupWorkerOnServer = (cleanDoc: string) => {
+    const tenantClean = resolveLookupTenant();
+    if (!tenantClean || cleanDoc.length < 4) return;
+    if (lookupTimerRef.current) clearTimeout(lookupTimerRef.current);
+    lookupTimerRef.current = setTimeout(async () => {
+      setLookingUpWorker(true);
+      try {
+        const res = await fetch(
+          `/api/estado-empresa.php?accion=aula_buscar_trabajador&tenant=${encodeURIComponent(tenantClean)}&doc=${encodeURIComponent(cleanDoc)}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (data?.ok && data.found && data.worker) {
+          setWorkerName(data.worker.name || '');
+          setWorkerPosition(data.worker.position || 'Colaborador');
+          setWorkerVerifiedFromDb(true);
+        } else {
+          setWorkerVerifiedFromDb(false);
+        }
+      } catch {
+        // ignore network error
+      } finally {
+        setLookingUpWorker(false);
+      }
+    }, 300);
+  };
+
+  // Worker lookup by Cédula (local o servidor público de la empresa)
   const handleDocChange = (val: string) => {
     setDocNumber(val);
+    setWorkerVerifiedFromDb(false);
     const clean = normalizeDoc(val);
     if (!clean) return;
     const matched = workers.find(w => normalizeDoc(w.docNumber) === clean);
     if (matched) {
-      setWorkerName(`${matched.firstName} ${matched.lastName}`);
+      setWorkerName(`${matched.firstName} ${matched.lastName}`.trim());
       setWorkerPosition(matched.position || 'Colaborador');
+      setWorkerVerifiedFromDb(true);
+      return;
+    }
+    if (clean.length >= 4) {
+      lookupWorkerOnServer(clean);
     }
   };
 
@@ -109,11 +173,15 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
         const clean = normalizeDoc(urlDoc);
         const matched = workers.find(w => normalizeDoc(w.docNumber) === clean);
         if (matched) {
-          setWorkerName(`${matched.firstName} ${matched.lastName}`);
+          setWorkerName(`${matched.firstName} ${matched.lastName}`.trim());
           setWorkerPosition(matched.position || 'Colaborador');
+          setWorkerVerifiedFromDb(true);
+        } else if (clean.length >= 4) {
+          lookupWorkerOnServer(clean);
         }
       }
     } catch { }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workers]);
 
   // Convert YouTube / Vimeo URL to Embed URL
@@ -330,8 +398,12 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
                   onChange={(e) => handleDocChange(e.target.value)}
                   className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100 transition-all bg-slate-50/50"
                 />
-                <span className="text-[10px] text-slate-500 mt-1 block">
-                  Si ya está registrado en la empresa, sus datos se completarán automáticamente.
+                <span className={`text-[10px] mt-1 block font-medium ${workerVerifiedFromDb ? 'text-emerald-700' : 'text-slate-500'}`}>
+                  {lookingUpWorker
+                    ? 'Verificando cédula en la base maestra de trabajadores...'
+                    : workerVerifiedFromDb
+                    ? '✓ Trabajador verificado en la empresa. Nombre y cargo completados.'
+                    : 'Si ya está registrado en la empresa, sus datos se completarán automáticamente.'}
                 </span>
               </div>
 
@@ -407,45 +479,64 @@ export const PublicCoursePlayer: React.FC<PublicCoursePlayerProps> = ({
             </div>
 
             {/* Video Player */}
-            <div className="rounded-2xl border-2 border-slate-300 bg-slate-950 overflow-hidden shadow-xl aspect-video relative flex items-center justify-center">
-              {activeCourse.videoUrl.includes('youtube.com') || activeCourse.videoUrl.includes('youtu.be') || activeCourse.videoUrl.includes('vimeo.com') ? (
-                <iframe
-                  src={getEmbedVideoUrl(activeCourse.videoUrl)}
-                  title={activeCourse.title}
-                  className="w-full h-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : activeCourse.videoUrl.endsWith('.mp4') || activeCourse.videoUrl.includes('commondatastorage') ? (
-                <video
-                  controls
-                  className="w-full h-full object-contain"
-                  src={activeCourse.videoUrl}
-                  poster={activeCourse.videoThumbnailUrl}
-                  onEnded={() => {
-                    setVideoWatched(true);
-                    setVideoProgressPercent(100);
-                  }}
-                >
-                  Tu navegador no soporta video HTML5.
-                </video>
-              ) : (
-                <div className="text-center p-6 text-white space-y-3">
-                  <Play className="w-12 h-12 mx-auto text-indigo-400" />
-                  <p className="text-sm font-bold">{activeCourse.title}</p>
-                  <p className="text-xs text-slate-300 max-w-md mx-auto">{activeCourse.description}</p>
-                  <button
-                    onClick={() => {
-                      setVideoWatched(true);
-                      setVideoProgressPercent(100);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
-                  >
-                    Marcar Video como Visto
-                  </button>
+            {(() => {
+              const playableUrl = resolvePlayableVideoUrl(activeCourse.videoUrl);
+              const isIframeVideo =
+                playableUrl.includes('youtube.com') ||
+                playableUrl.includes('youtu.be') ||
+                playableUrl.includes('vimeo.com');
+              const isDirectVideo =
+                !videoLoadError &&
+                (playableUrl.startsWith('/videos/') ||
+                  /\.(mp4|webm|mov)(\?.*)?$/i.test(playableUrl) ||
+                  playableUrl.startsWith('data:video/'));
+
+              return (
+                <div className="rounded-2xl border-2 border-slate-300 bg-slate-950 overflow-hidden shadow-xl aspect-video relative flex items-center justify-center">
+                  {isIframeVideo ? (
+                    <iframe
+                      src={getEmbedVideoUrl(playableUrl)}
+                      title={activeCourse.title}
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  ) : isDirectVideo ? (
+                    <video
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-contain"
+                      src={playableUrl}
+                      poster={activeCourse.videoThumbnailUrl}
+                      onError={() => setVideoLoadError(true)}
+                      onEnded={() => {
+                        setVideoWatched(true);
+                        setVideoProgressPercent(100);
+                      }}
+                    >
+                      Tu navegador no soporta video HTML5.
+                    </video>
+                  ) : (
+                    <div className="text-center p-6 text-white space-y-3">
+                      <Play className="w-12 h-12 mx-auto text-indigo-400" />
+                      <p className="text-sm font-bold">{activeCourse.title}</p>
+                      <p className="text-xs text-slate-300 max-w-md mx-auto">{activeCourse.description}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoWatched(true);
+                          setVideoProgressPercent(100);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Marcar Video como Visto
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
             {/* Controls & Advance to Quiz */}
             <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

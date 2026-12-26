@@ -81,8 +81,7 @@ async function deploy() {
   const client = new ftp.Client();
   client.ftp.verbose = false;
 
-  console.log(`>> Conectando con FTPS a ${FTP_HOST}...`);
-  try {
+  const connectFtp = async () => {
     await client.access({
       host: FTP_HOST,
       user: FTP_USER,
@@ -92,6 +91,11 @@ async function deploy() {
         rejectUnauthorized: false
       }
     });
+  };
+
+  console.log(`>> Conectando con FTPS a ${FTP_HOST}...`);
+  try {
+    await connectFtp();
     console.log('>> Conexión FTPS autenticada y segura.');
 
     if (process.argv.includes('--clean-db')) {
@@ -137,6 +141,9 @@ async function deploy() {
 
     for (const [remoteDir, files] of dirMap.entries()) {
       const absoluteRemoteDir = '/' + remoteDir.replace(/^\/+/, '');
+      if (client.closed) {
+        await connectFtp();
+      }
       await client.ensureDir(absoluteRemoteDir);
 
       const remoteList = await client.list();
@@ -181,12 +188,27 @@ async function deploy() {
         }
 
         try {
+          if (client.closed) {
+            await connectFtp();
+            await client.ensureDir(absoluteRemoteDir);
+          }
           await client.uploadFrom(file.fullPath, file.name);
           uploadedCount++;
           totalBytes += localSize;
           console.log(`  [SUBIDO] ${remoteDir}/${file.name} (${localSize.toLocaleString()} bytes)`);
         } catch (err) {
-          console.error(`  [ERROR] Falló subida de ${file.name}:`, err.message);
+          console.warn(`  [REINTENTO] Reconectando FTPS tras error en ${file.name}: ${err.message}`);
+          try {
+            client.close();
+            await connectFtp();
+            await client.ensureDir(absoluteRemoteDir);
+            await client.uploadFrom(file.fullPath, file.name);
+            uploadedCount++;
+            totalBytes += localSize;
+            console.log(`  [SUBIDO] ${remoteDir}/${file.name} (${localSize.toLocaleString()} bytes)`);
+          } catch (retryErr) {
+            console.error(`  [ERROR] Falló subida de ${file.name}:`, retryErr.message);
+          }
         }
       }
     }

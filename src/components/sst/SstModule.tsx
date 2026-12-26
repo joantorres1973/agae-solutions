@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import { useApp } from '@/lib/store';
+import { useAuth } from '@/lib/auth';
 import {
   HardHat,
   ShieldCheck,
@@ -110,6 +111,7 @@ export const SstModule: React.FC = () => {
     sstTargetSubTab,
     setSstTargetSubTab
   } = useApp();
+  const { user } = useAuth();
 
   // Navigation subtabs
   const [activeSubTab, setActiveSubTab] = useState<
@@ -442,19 +444,38 @@ export const SstModule: React.FC = () => {
   const totalPlannedBudget = activeBudgetItems.reduce((acc, curr) => acc + curr.plannedAmount, 0);
   const totalExecutedBudget = activeBudgetItems.reduce((acc, curr) => acc + curr.executedAmount, 0);
 
-  // Filtered processes based on search input
+  const orgAllowedSstTools = Array.isArray(organization.allowedSstTools)
+    ? organization.allowedSstTools
+    : null;
+  const userAllowedSstTools =
+    user?.modulosPermitidos?.mode === 'CUSTOM' && Array.isArray(user.modulosPermitidos.sstTools)
+      ? user.modulosPermitidos.sstTools
+      : null;
+
+  const isSstToolAuthorized = (toolId: string) => {
+    if (orgAllowedSstTools && !orgAllowedSstTools.includes(toolId)) return false;
+    if (userAllowedSstTools && !userAllowedSstTools.includes(toolId)) return false;
+    return true;
+  };
+
+  // Filtered processes based on authorization and search input
   const filteredProcesses = useMemo(() => {
-    if (!processSearchQuery.trim()) return SST_PROCESSES_CATALOG;
+    const authorizedCatalog = SST_PROCESSES_CATALOG.filter(proc =>
+      proc.tools.some(t => isSstToolAuthorized(t.id))
+    );
+    if (!processSearchQuery.trim()) return authorizedCatalog;
     const q = processSearchQuery.toLowerCase();
-    return SST_PROCESSES_CATALOG.filter(proc => {
+    return authorizedCatalog.filter(proc => {
       const matchTitle = (proc.title || '').toLowerCase().includes(q);
       const matchSub = (proc.subtitle || '').toLowerCase().includes(q);
       const matchRange = (proc.standardsRangeDisplay || '').toLowerCase().includes(q);
-      const matchTools = proc.tools.some(t => (t.name || '').toLowerCase().includes(q) || (t.shortDesc || '').toLowerCase().includes(q));
+      const matchTools = proc.tools.some(
+        t => isSstToolAuthorized(t.id) && ((t.name || '').toLowerCase().includes(q) || (t.shortDesc || '').toLowerCase().includes(q))
+      );
       const matchStds = proc.standardCodes.some(c => c.toLowerCase().includes(q));
       return matchTitle || matchSub || matchRange || matchTools || matchStds;
     });
-  }, [processSearchQuery]);
+  }, [processSearchQuery, orgAllowedSstTools, userAllowedSstTools]);
 
   const pendingActivitiesCount = useMemo(() => {
     if (isCleanClientEnvironment) {
